@@ -190,6 +190,7 @@ class Converter:
         self.index: list = []           # index.Place
         self.prose: list = []           # index.Prose
         self.case: Counter = Counter()
+        self.scope = ""
         self.cited: list[str] = []      # the works cited by the chapter, in order
         self.cited_all: set[str] = set()   # by the volume
         self.concepts = concepts        # concepts.Registry, or None for no concept checks
@@ -221,9 +222,11 @@ class Converter:
             self.diags.listed(self._path, self._line0 + i, col, code, msg, hint)
 
     # ------------------------------------------------------------------ chapters and files
-    def start_chapter(self, chap: str):
-        """Reset the counters of a chapter (its number, "A" for an appendix, "" for the front matter)."""
+    def start_chapter(self, chap: str, scope: str = ""):
+        """Reset the counters of a chapter (its number, "A" for an appendix, "" for the front matter). The scope
+        names a file of the front matter, so that the works it cites have anchors of their own."""
         self.chap = chap
+        self.scope = scope
         self.sec = chap
         self.cited = []
         self.used = set()
@@ -357,7 +360,7 @@ class Converter:
         return out
 
     def cite_anchor(self, key: str) -> str:
-        return f"ref-{self.chap or 'front'}-{key}".replace(".", "-")
+        return f"ref-{self.chap or self.scope or 'front'}-{key}".replace(".", "-")
 
     def ref_text(self, key: str, part: str = "") -> tuple[str, Label | None]:
         """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2"."""

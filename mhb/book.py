@@ -86,10 +86,12 @@ class Book:
         out = []
         vi = self.volumes.index(v)
         for f in v.front:
-            conv.start_chapter("")
+            conv.start_chapter("", f"front-{f.slug}")
             conv.at("", (vi, 0, 0))
             out.append(conv.heading(1, f, "", f"sec:{f.slug}"))
             out.append(conv.file(f, "front"))
+            if not conv.collect:
+                out.append(self._works_list(self._works(conv.cited, conv, f.rel), f"works-{f.slug}"))
         for ch in v.chapters:
             out.append(self._chapter(v, ch, conv))
         for i, f in enumerate(v.back):
@@ -100,6 +102,8 @@ class Book:
             out.append(conv.heading(1, File(f.path, f.rel, {**f.fm, "title": title}, f.body, f.line0, f.text), "",
                                     f"sec:{f.slug}"))
             out.append(conv.file(f, "back"))
+            if not conv.collect:
+                out.append(self._works_list(self._works(conv.cited, conv, f.rel), f"works-{letter}"))
         if not conv.collect:
             out += [a for a in (self._solutions(v, conv), self._notation(v, conv), self._index(conv)) if a]
         md = "\n\n".join(x.strip("\n") + "\n" for x in out if x.strip())
@@ -131,25 +135,28 @@ class Book:
             got = [b for b in conv.answers if b.chapter == n]
             if got:
                 out.append(solutions.answers(got, n, self.s))
-            works = self._works(ch, conv)
-            if works:
-                out.append(f"## {self.s('works_cited')} {{#works-{n} .unnumbered}}\n")
-                out.append("::: {.mhbrefs latex-env=\"mhbrefs\"}\n" + "\n\n".join(works) + "\n:::\n")
+            keys = list(conv.cited) + [k for k in ch.sources if k not in conv.cited]
+            out.append(self._works_list(self._works(keys, conv, ch.yaml_rel), f"works-{n}"))
         return "\n\n".join(x for x in out if x.strip())
 
-    def _works(self, ch: Chapter, conv: Converter) -> list[str]:
-        """The works of a chapter: those it cites, in the order of the text, then the other sources of
-        chapter.yaml."""
-        keys = list(conv.cited)
-        keys += [k for k in ch.sources if k not in keys]
+    def _works(self, keys: list[str], conv: Converter, rel: str) -> list[str]:
+        """The entries of the works with these keys (for a chapter: those it cites, in the order of the text, then
+        the other sources of chapter.yaml), each with the anchor its citations point at."""
         out = []
         for k in keys:
             r = self.refs.get(k)
             if r is None:
-                conv.diags.fault(ch.yaml_rel, 1, 1, "R005", f"the source {k} of chapter {ch.num} is not in refs/")
+                conv.diags.fault(rel, 1, 1, "R005", f"the source {k} is not in refs/")
                 continue
             out.append(f"[]{{#{conv.cite_anchor(k)}}}{r.cite()}")
         return out
+
+    def _works_list(self, works: list[str], ident: str) -> str:
+        """The section "Works cited" of a chapter or of a file of the front or back matter, or nothing."""
+        if not works:
+            return ""
+        return (f"## {self.s('works_cited')} {{#{ident} .unnumbered}}\n\n"
+                "::: {.mhbrefs latex-env=\"mhbrefs\"}\n" + "\n\n".join(works) + "\n:::\n")
 
     def _solutions(self, v: Volume, conv: Converter) -> str:
         heads = {str(ch.num): f"{ch.num} {conv.inline(ch.title)}" for ch in v.chapters}

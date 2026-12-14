@@ -4,6 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-15
+
+### Fixed
+
+- A citation in the front matter or in an appendix linked to an anchor that did not exist, because only chapters had a list "Works cited". Now each file of the front matter and each appendix that cites a work ends with its own list, and the anchors of the front matter carry the name of the file (`ref-front-<slug>-<key>`), so two files can cite the same work.
+- The web reader named only the number of links without a target. It now gives each one as `page#anchor`.
+
 ## [0.1.5] - 2026-12-15
 
 ### Fixed

@@ -419,20 +419,20 @@ def link_all(webs: list[Web], faults: list[str]) -> None:
         for pg in w.pages:
             for ident in re.findall(r'\sid="([^"]+)"', pg.html):
                 where.setdefault(ident, pg.url)
-    lost = 0
+    lost: list[str] = []
     for w in webs:
         for pg in w.pages:
             def one(m: re.Match, pg=pg) -> str:
-                nonlocal lost
                 url = where.get(html.unescape(m.group(1)))
                 if url is None:
-                    lost += 1
+                    lost.append(f"{pg.url}#{html.unescape(m.group(1))}")
                     return m.group(3)
                 href = f"#{m.group(1)}" if url == pg.url else f"{url}#{m.group(1)}"
                 return f'<a href="{href}"{m.group(2)}>{m.group(3)}</a>'
             pg.html = re.sub(r'<a href="#([^"]*)"([^>]*)>(.*?)</a>', one, pg.html, flags=re.S)
     if lost:
-        faults.append(f"warning: {lost} links point at no anchor of the pages; they keep only their text")
+        faults.append(f"warning: {len(lost)} links point at no anchor of the pages; they keep only their text")
+        faults.extend(f"warning: no anchor for the link {x}" for x in lost)
 
 
 # ------------------------------------------------------------------ the template

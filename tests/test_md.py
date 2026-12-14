@@ -92,6 +92,20 @@ def test_citations_and_works_cited(handbook):
     assert "[]{#ref-1-euclid300}Euclid. *Elements*." in md
 
 
+def test_a_citation_in_the_front_matter_has_a_list_of_its_own(handbook):
+    md = md_of(handbook({"content/Y1-counting/00-front/01-preface.md": """
+        ---
+        title: Preface
+        ---
+
+        The book follows Euclid [@euclid300].
+    """}))
+    assert "follows Euclid [[Euclid -300](#ref-front-preface-euclid300)]." in md
+    assert "## Works cited {#works-preface .unnumbered}" in md
+    assert "[]{#ref-front-preface-euclid300}Euclid. *Elements*." in md
+    assert "[]{#ref-1-euclid300}Euclid. *Elements*." in md
+
+
 def test_solutions_hints_and_answers_link_both_ways(handbook):
     md = md_of(handbook())
     assert "[[Solution](#sol-exr-to-three){.pageref} · [Hint](#hint-exr-to-three){.pageref}]" in md
