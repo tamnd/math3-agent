@@ -1,0 +1,26 @@
+# The concepts of the test volume Z0.
+- id: even-number
+  term: {en: even number}
+  forms: {en: [even numbers]}
+  home: Z0/01-parity/01-even-and-odd
+  lean: Even
+  mathlib: Mathlib.Algebra.Group.Even
+- id: odd-number
+  term: {en: odd number}
+  forms: {en: [odd numbers]}
+  home: Z0/01-parity/01-even-and-odd
+  requires: [even-number]
+  lean: Odd
+- id: parity
+  term: {en: parity}
+  home: Z0/01-parity/01-even-and-odd
+  requires: [even-number, odd-number]
+- id: square-number
+  term: {en: square number}
+  forms: {en: [square numbers]}
+  home: Z0/02-odd-sums/01-squares
+- id: gnomon
+  term: {en: gnomon}
+  forms: {en: [gnomons]}
+  home: Z0/02-odd-sums/02-adding-odd-numbers
+  requires: [square-number, odd-number]

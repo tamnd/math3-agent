@@ -1,0 +1,11 @@
+# The symbols of the test volume Z0.
+- latex: '\mathbb{Z}'
+  macro: '\Z'
+  meaning: the integers
+  volume: Z0
+- latex: '\operatorname{sq}(#1)'
+  macro: '\sq'
+  args: 1
+  meaning: the square of a whole number
+  concept: square-number
+  volume: Z0

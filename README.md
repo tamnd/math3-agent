@@ -108,6 +108,19 @@ reviewed_by: Duc-Tam Nguyen
 
 `mhb i18n status` gives each file one of four states: missing (no file), draft (no reviewer yet), current (reviewed, and the hash is the hash of the English file now) or stale (reviewed, but the English file has changed since). With `--files` it lists each file that is not current, with the hash to record.
 
+## The test volume
+
+`testdata/handbook/` is a handbook with one volume, Z0 "Even and Odd". Its two chapters are about the parity of whole numbers and the sums of odd numbers, and between them they use each block kind, each kind of note, each kind of reference, citations, index marks, concepts, both registries, two figure programs, a Lean box from `lean/book.json`, exercises of each level with solutions and hints, and the front and back matter. Each chapter has its own figure because the opening of every chapter needs one.
+
+`tests/test_z0.py` checks that the volume still uses each form, that `mhb check` finds no fault and no warning in it, and that it builds to a PDF. `scripts/ci.sh` checks and builds it too:
+
+```sh
+uv run mhb check --root testdata/handbook
+uv run mhb build --root testdata/handbook --volume Z0     # testdata/handbook/build/Z0-even-and-odd-<version>.pdf
+```
+
+When the format gets a new form, add it to Z0 and to the list in `tests/test_z0.py`.
+
 ## Layout
 
 | Path | What it holds |
@@ -118,6 +131,7 @@ reviewed_by: Duc-Tam Nguyen
 | `filters/mhb.lua` | The pandoc filter from the Markdown of a volume to LaTeX and EPUB |
 | `web/book.css` | The style of the EPUB |
 | `tests/` | The tests, run with pytest |
+| `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |
 | `scripts/style.py` | The text rules on the Markdown and YAML files of this repository |
 | `.github/` | The workflow, Dependabot and the pull request template |

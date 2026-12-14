@@ -1,0 +1,10 @@
+code: Z0
+slug: even-and-odd
+title: Even and Odd
+level: middle
+budget: 24
+prerequisites: []
+lean_lib: Math3.Z0
+chapters:
+  - 01-parity
+  - 02-odd-sums

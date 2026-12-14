@@ -1,0 +1,16 @@
+{
+  "decls": [
+    {
+      "label": "thm:odd-add-odd",
+      "name": "Math3.Z0.odd_add_odd",
+      "statement": "theorem odd_add_odd {m n : ℤ} (hm : Odd m) (hn : Odd n) : Even (m + n)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"]
+    },
+    {
+      "label": "thm:odd-sum",
+      "name": "Math3.Z0.sum_odd",
+      "statement": "theorem sum_odd (n : ℕ) : ∑ i ∈ Finset.range n, (2 * i + 1) = n ^ 2",
+      "axioms": ["propext", "sorryAx"]
+    }
+  ]
+}

@@ -25,3 +25,4 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The languages in `mhb/i18n/languages.yaml`: English first, then Vietnamese, Chinese (Simplified) and Japanese as planned, with their folders, plural rules and fonts.
 - The states of the translated files (current, stale, draft and missing) from the first 8 hexadecimal digits of the sha256 of the English file, and the command `mhb i18n status`.
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
+- The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
