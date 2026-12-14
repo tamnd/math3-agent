@@ -16,7 +16,7 @@ kind.equation: Công thức
 kind.section: Mục
 kind.chapter: Chương
 kind.appendix: Phụ lục
-kind.pitfall: Lỗi thường gặp
+kind.pitfall: Lỗi hay gặp
 kind.check: Tự kiểm tra
 kind.answer: Đáp án
 kind.proof: Chứng minh
@@ -25,7 +25,7 @@ kind.solution: Lời giải
 kind.hint: Gợi ý
 kind.lean: Trong Lean
 
-note.parents: Dành cho phụ huynh
+note.parents: Dành cho cha mẹ
 note.teachers: Dành cho giáo viên
 note.history: Bạn có biết?
 
