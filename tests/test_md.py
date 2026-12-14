@@ -133,6 +133,52 @@ def test_a_reference_to_no_label(handbook):
     assert sorted(got) == [("R002", 1, "@lem:none names no label"), ("R002", 1, "@thm:four names no label")]
 
 
+Y1_DRAFT = """
+    code: Y1
+    slug: counting
+    title: Counting
+    level: elementary
+    budget: 20
+    prerequisites: []
+    chapters:
+      - 01-small-numbers
+      - 02-later
+"""
+
+
+def test_an_open_reference_in_a_draft_volume(handbook):
+    """Y1 lists a chapter that is not written yet, so a reference to no label is R010, a warning, and the text of
+    the reference is the kind and the words of the label."""
+    root = handbook({PAIRS: page("Pairs", "By @thm:limit-algebra[(b)] and @eq:sum-rule."),
+                     "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    diags = check(Book(root))
+    got = sorted((d.code, d.level) for d in diags if d.code in ("R002", "R010"))
+    assert got == [("R010", "warning"), ("R010", "warning")]
+    assert any(d.msg.startswith("@thm:limit-algebra names no label yet") for d in diags if d.code == "R010")
+    assert counts(diags)[0] == 0
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert "By Theorem (limit algebra)(b) and Equation (sum rule)." in md
+    assert "??" not in md and "limit-algebra" not in md
+
+
+def test_an_open_reference_from_a_complete_volume_is_a_fault(handbook):
+    """Y1 is a draft, but Y2 is complete: a reference of Y2 to no label stays R002, and its text is still readable."""
+    two = "content/Y2-adding/01-sums/01-two-sets.md"
+    root = handbook({two: page("Two sets", "By @thm:limit-algebra."), "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    got = [(d.code, d.path) for d in check(Book(root)) if d.code in ("R002", "R010")]
+    assert got == [("R002", two)]
+    book = Book(root)
+    assert "By Theorem (limit algebra)." in book.markdown(book.volume("Y2"))[0]
+
+
+def test_a_reference_in_a_complete_volume_prints_no_question_marks(handbook):
+    root = handbook({PAIRS: page("Pairs", "By @thm:four.")})
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert "Theorem (four)" in md and "??" not in md
+
+
 def test_a_citation_needs_its_work(handbook):
     root = handbook({PAIRS: page("Pairs", "As [@nobody2020] says.")})
     assert ("R005", PAIRS, 5) in codes(root)

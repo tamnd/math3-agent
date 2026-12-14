@@ -268,7 +268,7 @@ class Converter:
 
     def __init__(self, volume, strings, state: State, refs: Refs, root: str, figdir: str = "",
                  collect: bool = False, diags: Diags | None = None, concepts=None, allowed: set[str] | None = None,
-                 codes: set[str] | None = None):
+                 codes: set[str] | None = None, drafts: set[str] | None = None):
         self.volume = volume            # content.Volume
         self.s = strings
         self.text_lang = strings.lang    # the language of the file being converted
@@ -296,6 +296,8 @@ class Converter:
         self.concepts = concepts        # concepts.Registry, or None for no concept checks
         self.allowed = allowed if allowed is not None else {volume.code}   # the volume and its prerequisites
         self.codes = codes or set()     # the volume codes of the series
+        # the volume codes that are drafts (volume.yaml lists a chapter that is not written yet)
+        self.drafts = drafts if drafts is not None else ({volume.code} if getattr(volume, "planned", None) else set())
         self.here = ""                  # the home key of the file: A1/03-bases/02-basis
         self.place: tuple = (0, 0, 0)   # its place in the reading order: volume, chapter, section
         self.bolded: set[str] = set()   # the concepts whose bold term the volume prints at their home
@@ -472,7 +474,7 @@ class Converter:
         """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2"."""
         lab = self.labels.get(key)
         if lab is None:
-            return f"**??{key}**", None
+            return self.open_text(key, part), None
         if lab.kind == "equation":
             text = self.s("ref.equation", number=lab.number + part)
         elif lab.kind == "section" and "." not in lab.number and lab.number:
@@ -488,6 +490,25 @@ class Converter:
             return self.s("ref.other_volume", volume=lab.volume, ref=text), lab
         return text, lab
 
+    def open_text(self, key: str, part: str = "") -> str:
+        """The text of an open reference, to a label that does not exist yet: "Theorem (limit algebra)", made of the
+        kind of its prefix and the words of the label. Never "??" or the label itself."""
+        prefix, _, words = key.partition(":")
+        kind = {"chk": "check", "pit": "pitfall"}.get(prefix) or PREFIXES.get(prefix, "")
+        word = self.s(f"kind.{kind}") if kind else ""
+        return self.s("ref.open", word=word, name=words.replace("-", " ")).strip() + part
+
+    def open_ref(self, i: int, key: str):
+        """A reference to no label. In a draft volume the label may come with a chapter that is not written yet
+        (writers write chapters in parallel), so it is an open reference (R010, a warning). In a complete volume it
+        is a fault (R002). A label that a release had and that is gone is R003 in any case."""
+        if self.volume.code in self.drafts:
+            self.warn(i, "R010", f"@{key} names no label yet: an open reference of the draft volume {self.volume.code}",
+                      f"the chapter that defines {key} is not merged yet; it is a fault (R002) once "
+                      f"{self.volume.code} is complete. Check the spelling of the label")
+        else:
+            self.fault(i, "R002", f"@{key} names no label")
+
     def _xref(self, m: re.Match, i: int) -> str:
         key, part = m[1], (m[2] or "")[1:-1]
         text, lab = self.ref_text(key, part)
@@ -498,7 +519,7 @@ class Converter:
                            "a Link section ties to another volume, and no other text may depend on it")
         if lab is None:
             if key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
-                self.fault(i, "R002", f"@{key} names no label")
+                self.open_ref(i, key)
                 return text
             return m.group(0)          # not a reference, as an address
         if lab.volume != self.volume.code:

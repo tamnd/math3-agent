@@ -4,6 +4,16 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-15
+
+### Changed
+
+- A reference to no label in a draft volume, a volume whose `volume.yaml` lists a chapter folder that does not exist yet, is now R010, a warning ("an open reference"), and not the fault R002. Writers write the chapters of a volume in parallel, so a later chapter often merges before the earlier chapter that defines what it cites; such references of N1 Chapter 4 to Chapters 2 and 3 (23 faults on the handbook before N1 Chapter 2 merged, 12 warnings at 945a33b) stopped `mhb release` and `mhb publish` for hours. In a complete volume a reference to no label is still the fault R002, and a label that a release had and that is gone is still the fault R003.
+
+### Fixed
+
+- The PDF, the EPUB and the web reader printed a reference to no label as `??` and the label. They now print the kind and the words of the label, as "Theorem (limit algebra)" for `@thm:limit-algebra`, from the new message `ref.open` of `strings.yaml` (in English and in Vietnamese).
+
 ## [0.2.1] - 2026-12-15
 
 ### Added

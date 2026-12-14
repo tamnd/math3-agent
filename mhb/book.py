@@ -73,7 +73,8 @@ class Book:
     def converter(self, v: Volume, collect: bool = False) -> Converter:
         return Converter(v, self.s, self.state, self.refs, self.root, self.figdir(v), collect=collect,
                          diags=self.diags, concepts=self.concepts,
-                         allowed=concepts.closure(self.volumes, v.code), codes=self.codes)
+                         allowed=concepts.closure(self.volumes, v.code), codes=self.codes,
+                         drafts={x.code for x in self.volumes if x.planned})
 
     def collect(self):
         """The first pass: the labels of the whole series."""

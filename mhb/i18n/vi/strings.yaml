@@ -33,6 +33,7 @@ ref.other_volume: "{volume}, {ref}"
 ref.equation: ({number})
 ref.number: "{word} {number}"
 ref.unnumbered: "{word} trong Mục {section}"
+ref.open: "{word} ({name})"
 
 stmt.head: "{word} {number}"
 exercise.lean: Lean
