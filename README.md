@@ -22,7 +22,7 @@ uv tool install --from git+https://github.com/tamnd/math3-agent mhb
 
 ## Usage
 
-Each command works on one handbook. Give its folder with `--root`; without it, `mhb` takes `$MHB_ROOT`, else the nearest folder above the current one with an `EDITION` file, else the current folder.
+Each command works on one handbook. Give its folder with `--root`; without it, `mhb` takes `$MHB_ROOT`, else the nearest folder above the current one with an `EDITION` file, else the current folder. When `agent_version` in `EDITION` names another version than this `mhb`, the first line of the output is a warning, and the command still runs.
 
 ```sh
 mhb check --root ../math3-handbook                 # all volumes
@@ -58,12 +58,14 @@ Each problem has a code, a file and a line. A fault makes the check fail; a warn
 | --- | --- |
 | S001 to S005 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules |
 | W001 to W005 | Dashes and the ellipsis character, words on the banned list, sentences of more than 35 words, too many passive sentences, informal words |
-| B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over |
+| B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over in pages counted by a build |
 | C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |
 | I003 | The strings of each language: each message parses and uses the values of the English message |
 | R001 to R005 | Labels, references, citations, released labels, works cited nowhere, and figures that come before the text refers to them |
 
-The pages of a chapter come from the last build when the chapter has not changed since, in `.cache/pages/<code>.json`; otherwise `mhb check` estimates them from the words, the displays and the figures.
+The pages of a chapter come from the last build when the chapter has not changed since, in `.cache/pages/<code>.json`; otherwise `mhb check` estimates them from the words, the displays and the figures. An estimate can be wrong by a third, so it gives only a warning; build the volume to count the pages.
+
+The writers plan the series before they write it. A volume of `series.yaml` with no folder in `content/` is not started, and a chapter of `volume.yaml` with no folder is not written yet: neither is a problem, and the written chapters keep the numbers of their places in `volume.yaml`.
 
 ### Concepts
 
@@ -74,14 +76,17 @@ Each concept is an entry in `concepts/<shelf>.yaml`:
   term: {en: linear map}
   forms: {en: [linear maps]}
   home: A1/03-maps/01-linear-maps
-  requires: [vector-space]
+  prerequisites: [vector-space]
+  first_met: A1
 ```
 
 The home section writes the term in bold once, as `**linear map**`. Every other place writes `[[linear-map]]`, or `[[linear-map|linear maps]]` for other words. The PDF prints the term with a link to its home, and at the first use in a chapter whose home is elsewhere, "A1 §3.1" in the margin. A reference before the home is a fault, unless it is marked forward: `[[linear-map>]]`. A concept of a volume that is not a prerequisite may appear only in a Link section, a heading with `{#sec:... link=A1}`.
 
+The `prerequisites` of the concepts make a graph with no cycle (C005); `requires` is an older name for the same field. A home in a chapter or a section that is not written yet is a warning, and the check of its bold term waits for the section. A home in a volume that is not in `series.yaml`, or in a chapter that `volume.yaml` does not list, is a fault, and so is a written home section without the bold term.
+
 ### Notation
 
-`notation/registry.yaml` lists each symbol with its LaTeX, its macro, its meaning, the volume that introduces it and the concept it belongs to. The macros are written out in the mathematics of the PDF and the EPUB. The table of symbols in the summary of a chapter must agree with the registry, and a meaning that differs in one chapter needs a `local` entry for that scope.
+`notation/registry.yaml` lists each symbol with its LaTeX, its macro, its meaning, the volume that introduces it and the concept it belongs to: a list, or a map whose `symbols:` holds the list. The macros are written out in the mathematics of the PDF and the EPUB. In the LaTeX, a dot stands for each argument, as `\operatorname{rank} .` or `\mathbf{.}`; a table finds such an entry with any argument. A macro that is a command of LaTeX itself, as `\le`, or the way the text writes the symbol, as `\{ \}`, only names the symbol and is not replaced. The table of symbols in the summary of a chapter must agree with the registry, and a meaning that differs in one chapter needs a `local` entry for that scope.
 
 ### Allowances
 
@@ -95,7 +100,7 @@ A comment with no reason is a fault, and a comment that allows nothing is a warn
 
 ## Languages
 
-English is the source, and the other languages follow it file by file. `mhb/i18n/languages.yaml` lists them in order: English, then Vietnamese, Chinese (Simplified, `zh-CN`) and Japanese, which are planned. A handbook can replace the list with its own `i18n/languages.yaml`.
+English is the source, and the other languages follow it file by file. `mhb/i18n/languages.yaml` lists them in order: English, then Vietnamese, Chinese (Simplified, `zh-CN`) and Japanese, which are planned. A handbook can replace the list with its own `i18n/languages.yaml`: a list, or a map whose `languages:` holds the list. Each language has a state: `source` for English, then `planned`, `active` or `released`. The handbook may also give `full_tag`, `terminology`, one `reviewer`, `url` and `order`, and a folder as `i18n/vi`.
 
 Every fixed word of the PDF and the EPUB, such as "Theorem", "Contents" or "Solution to Exercise 1.2", is a message in `mhb/i18n/en/strings.yaml`; the code and the LaTeX style hold none. A language gives its own messages in `mhb/i18n/<folder>/strings.yaml`, and a handbook can change them in `i18n/<folder>/strings.yaml`. A translated message must use the same values as the English one, or the check gives I003.
 

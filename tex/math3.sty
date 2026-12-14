@@ -150,17 +150,19 @@
   \vspace{28pt}%
   \@afterheading}
 
-% \mhbintro{title}{label}: an unnumbered chapter (the front matter, the appendices)
-\newcommand\mhbintro[2]{%
+% \mhbintro{title}{label}: an unnumbered chapter (the front matter, the appendices). \mhbintro* has no line in
+% the contents, only a bookmark: the contents do not list themselves.
+\newcommand\mhbintro{\@ifstar{\mhb@intro\@secondoftwo}{\mhb@intro\@firstoftwo}}
+\newcommand\mhb@intro[3]{%
   \cleardoublepage
   \thispagestyle{mhbplain}%
-  \phantomsection\label{#2}%
-  \addcontentsline{toc}{chapter}{#1}%
-  \markboth{#1}{#1}%
+  \phantomsection\label{#3}%
+  #1{\addcontentsline{toc}{chapter}{#2}}{\pdfbookmark[0]{#2}{#3-bookmark}}%
+  \markboth{#2}{#2}%
   \vspace*{0.6in}%
   {\noindent\color{mhbaccent}\rule{\textwidth}{1.2pt}\par}
   \vspace{12pt}%
-  {\noindent\raggedright\sffamily\bfseries\fontsize{26}{30}\selectfont #1\par}
+  {\noindent\raggedright\sffamily\bfseries\fontsize{26}{30}\selectfont #2\par}
   \vspace{28pt}%
   \@afterheading}
 
@@ -293,7 +295,7 @@
 
 % ------------------------------------------------------------------ contents
 \renewcommand\tableofcontents{%
-  \mhbintro{\mhbcontentsname}{contents}%
+  \mhbintro*{\mhbcontentsname}{contents}%
   \@starttoc{toc}}
 \renewcommand*\l@chapter[2]{%
   \addpenalty{-\@highpenalty}\vskip 9pt plus 1pt

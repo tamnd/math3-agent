@@ -7,6 +7,9 @@
                                        summary.md, exercises.md and solutions.md
     content/<code>-<slug>/99-back/     the appendices written by hand
 
+A volume of series.yaml with no folder is not started, and a chapter of volume.yaml with no folder is not written
+yet: the loader skips both, and a chapter keeps the number of its place in volume.yaml.
+
 Each Markdown file starts with a YAML front matter block with at least a title. The loader keeps the faults that
 it finds (S001 for the tree, S003 for the YAML) in `Book.diags`, so that `mhb check` prints them with the others.
 """
@@ -128,6 +131,7 @@ class Volume:
     dir: str
     yaml_rel: str
     chapters: list[Chapter] = field(default_factory=list)
+    planned: list[str] = field(default_factory=list)     # the chapter folders of volume.yaml not written yet
     front: list[File] = field(default_factory=list)
     back: list[File] = field(default_factory=list)
 
@@ -263,8 +267,7 @@ class Loader:
                 self.diags.fault(rel, _line_of(self.root, rel, name), 1, "S003", f"`{name}` is not a chapter folder")
                 continue
             if not os.path.isdir(cdir):
-                self.diags.fault(rel, _line_of(self.root, rel, name), 1, "S001",
-                                 f"the chapter folder {name} is missing")
+                vol.planned.append(name)       # a chapter that is not written yet keeps its number
                 continue
             ch = self.chapter(n, cdir)
             if ch:
@@ -326,9 +329,8 @@ class Loader:
         vols = []
         for code in series.volumes:
             if code not in found:
-                self.diags.fault("content/series.yaml", _line_of(self.root, "content/series.yaml", "volumes"), 1,
-                                 "S001", f"the volume {code} has no folder in content/")
-                continue
+                continue                       # a volume of the edition that is not started yet
+
             v = self.volume(found.pop(code))
             if v:
                 vols.append(v)

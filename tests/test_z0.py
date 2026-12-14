@@ -10,6 +10,7 @@ import glob
 import os
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -89,3 +90,7 @@ def test_z0_builds_a_pdf(tmp_path):
     assert os.path.getsize(pdf) > 50_000
     with open(pdf, "rb") as f:
         assert f.read(5) == b"%PDF-"
+    # the contents page has its heading, but it does not list itself
+    if shutil.which("pdftotext"):
+        text = subprocess.run(["pdftotext", pdf, "-"], capture_output=True, text=True).stdout
+        assert text.count("Contents") == 1

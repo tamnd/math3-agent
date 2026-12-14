@@ -46,7 +46,22 @@ def test_a_bad_list_of_languages(handbook):
         ("S003", 1, "language vi: the source language comes first, and only it has the state source"),
         ("S003", 3, "language en: `colour` is not a field of a language"),
         ("S003", 3, "language en: the source language comes first, and only it has the state source"),
-        ("S003", 6, "language ja: the state must be one of source, active, planned, not later")]
+        ("S003", 6, "language ja: the state must be one of source, active, released, planned, not later")]
+
+
+def test_the_languages_as_a_map(handbook):
+    # the form of the handbook: a map with `languages:`, its own names for some fields, and one reviewer as a string
+    langs = ("languages:\n"
+             "  - tag: en\n    full_tag: en-US\n    folder: content\n    url: /\n    name: English\n"
+             "    script: Latn\n    order: 1\n    state: source\n"
+             "  - tag: vi\n    full_tag: vi-VN\n    folder: i18n/vi\n    url: /vi/\n    name: Tiếng Việt\n"
+             "    script: Latn\n    order: 2\n    state: planned\n    terminology: i18n/vi/terms.yaml\n"
+             "    reviewer: someone\n")
+    root = handbook({"i18n/languages.yaml": langs})
+    assert [d for d in check(Book(root)) if d.code in ("S003", "I003")] == []
+    got = {x.tag: x for x in languages.load(root)}
+    assert list(got) == ["en", "vi"] and got["vi"].folder == "vi" and got["vi"].reviewers == ["someone"]
+    assert got["en"].full == "en-US"
 
 
 def test_the_pseudo_language_keeps_the_forms():

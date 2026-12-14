@@ -4,6 +4,23 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-14
+
+### Changed
+
+- Concepts take `prerequisites` and the optional `first_met`, and the graph check C005 uses `prerequisites`; `requires` is still read.
+- `notation/registry.yaml` may be a map with `symbols:`, and `i18n/languages.yaml` a map with `languages:`, as the handbook writes them.
+- The LaTeX of a symbol may have a dot for each argument, as `\operatorname{rank} .`; a macro may be a command of LaTeX itself, as `\le`, or the symbol as the text writes it, as `\{ \}`.
+- The languages take the fields of the handbook (`full_tag`, `terminology`, `reviewer`, `url`, `order`, a folder as `i18n/vi`) and the state `released`.
+- A volume of `series.yaml` with no folder is not started, and a chapter of `volume.yaml` with no folder is not written yet: neither is a fault (S001).
+- A concept whose home is not written yet gives a warning (C002); a written home without the bold term is still a fault.
+- A page budget gives a fault (B001, B002) only for pages counted in a build; an estimate from the words gives a warning.
+- When `agent_version` in `EDITION` differs from the version of `mhb`, the first line of the output is a warning.
+
+### Fixed
+
+- The table of contents no longer lists the page "Contents" itself; the page keeps its PDF bookmark.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
@@ -29,6 +46,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.1...HEAD
+
+[0.1.1]: https://github.com/tamnd/math3-agent/compare/v0.1.0...v0.1.1
 
 [0.1.0]: https://github.com/tamnd/math3-agent/releases/tag/v0.1.0

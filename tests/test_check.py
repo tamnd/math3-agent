@@ -96,7 +96,20 @@ def test_the_registry_is_checked(handbook):
     assert any(c == "C005" and "cycle" in m for c, _, m in got)
     assert ("S003", 11, "concept field: `colour` is not a field of a concept") in got
     assert any(c == "S003" and "`term`" in m for c, _, m in got)
-    assert any(c == "C002" and "is no section of the book" in m for c, _, m in got)
+    assert any(c == "C002" and "which the volume.yaml of Y1 does not list" in m for c, _, m in got)
+
+
+def test_prerequisites_and_homes_not_written(handbook):
+    extra = {CONCEPTS: SET + "- id: sum\n  term: sum\n  prerequisites: [set, ring]\n  first_met: Y1\n"
+                             "  home: Y1/01-small-numbers/09-later\n"
+                             "- id: pair\n  term: pair\n  home: Y8/01-x/01-y\n"
+                             "- id: both\n  term: both\n  prerequisites: [set]\n  requires: [set]\n"}
+    got = check(Book(handbook(extra)))
+    plain = [(d.code, d.level, d.msg) for d in got]
+    assert ("C005", "fault", "concept sum requires ring, which is no concept") in plain
+    assert ("C002", "warning", "the home Y1/01-small-numbers/09-later of concept sum is not written yet") in plain
+    assert any(c == "C002" and lv == "fault" and "Y8, which is not a volume" in m for c, lv, m in plain)
+    assert any(c == "S003" and "give the prerequisites once" in m for c, _, m in plain)
 
 
 def test_volumes_and_link_sections(handbook):
@@ -150,6 +163,37 @@ def test_the_tables_against_the_registry(handbook):
     # the macros become their LaTeX in the mathematics, for the PDF and the EPUB alike
     root = handbook({"notation/registry.yaml": REGISTRY, PAIRS: page("Pairs", "So $n \\in \\N$ and $\\abs{-2} = 2$.")})
     assert "So $n \\in {\\mathbb{N}}$ and ${\\lvert -2 \\rvert} = 2$." in md_of(root, "Y1")
+
+
+DOTS = """
+# the form of the handbook: a map, and a dot for each argument
+symbols:
+  - latex: '\\operatorname{rank} .'
+    macro: '\\rank'
+    meaning: the rank of a matrix
+    volume: Y1
+  - latex: '\\mathbf{.}'
+    meaning: a vector
+    volume: Y1
+  - latex: '\\le'
+    macro: '\\le'
+    meaning: less than or equal to
+    volume: Y1
+  - latex: '\\{ . \\}'
+    macro: '\\{ \\}'
+    meaning: the set of the things listed
+    volume: Y1
+"""
+
+
+def test_the_registry_as_a_map_with_dots(handbook):
+    rows = ("| $\\rank A$ | the rank of a matrix | @sec:sets |\n| $\\mathbf{v}$ | a vector | @sec:sets |\n"
+            "| $\\le$ | less than or equal to | @sec:sets |\n")
+    root = handbook({"notation/registry.yaml": DOTS, Y1SUM: page("Summary", "You can count." + TABLE + rows),
+                     PAIRS: page("Pairs", "So $\\rank A \\le \\rank{B}$ and $\\{3\\}$.")})
+    assert [(d.code, d.line, d.msg) for d in check(Book(root)) if d.level == "fault"] == []
+    # \rank is defined by its dot form; \le is the LaTeX command itself, so it stays
+    assert "So ${\\operatorname{rank} A} \\le {\\operatorname{rank} B}$ and $\\{3\\}$." in md_of(root, "Y1")
 
 
 def test_the_registry_entries(handbook):
@@ -206,8 +250,10 @@ def test_budgets_from_the_words(handbook):
     root = handbook({PAIRS: page("Pairs", words + "\n\n" + words),
                      Y1CH: "title: Small numbers\nbudget: 2\nconcepts: [set]\n"})
     got = [d for d in check(Book(root)) if d.code.startswith("B")]
-    assert [(d.code, d.level, d.path, d.line) for d in got] == [("B001", "fault", Y1CH, 2)]
+    # an estimate can be wrong, so it gives a warning; only pages counted in a build give a fault
+    assert [(d.code, d.level, d.path, d.line) for d in got] == [("B001", "warning", Y1CH, 2)]
     assert "estimated from the words" in got[0].msg and "over its budget of 2" in got[0].msg
+    assert got[0].hint == "build the volume to count the pages"
 
 
 def test_budgets_from_the_last_build(handbook):
@@ -225,6 +271,9 @@ def test_budgets_from_the_last_build(handbook):
     got = [(d.code, d.level, d.msg) for d in check(Book(root)) if d.code.startswith("B")]
     assert got == [("B002", "warning", "the volume Y1 has 23 pages (counted in the last build), 15% over its budget "
                                        "of 20")]
+    budget.record(root, vol, toc, 30)
+    got = [(d.code, d.level) for d in check(Book(root)) if d.code.startswith("B")]
+    assert got == [("B002", "fault")]
     # a change of the chapter: its pages are an estimate again
     root = handbook({PAIRS: page("Pairs", "A pair has two things, as @thm:three[(a)] and @sec:sets say.")})
     assert [d.code for d in check(Book(root)) if d.code.startswith("B")] == []

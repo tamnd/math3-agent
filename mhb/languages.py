@@ -17,7 +17,9 @@ Each English file has one of four states in each language:
 
 The list of languages is mhb/i18n/languages.yaml, or i18n/languages.yaml of the handbook when it has one. The check
 of the strings of each language (I003) is here too: a translated message must parse, must be a message of English,
-and must use the values of the English message; a language in the state `active` must translate every message.
+and must use the values of the English message; a language in the state `active` or `released` must translate every
+message. The file is a list of languages, or a map whose key `languages` holds it; the names `full_tag`, `terminology`
+and `reviewer` of the handbook are read as `full`, `terms` and `reviewers`.
 """
 
 from __future__ import annotations
@@ -31,8 +33,11 @@ from .content import front, source_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATES = ("current", "stale", "draft", "missing")
-LANG_STATES = ("source", "active", "planned")
+LANG_STATES = ("source", "active", "released", "planned")
 FIELDS = {"tag", "full", "folder", "name", "script", "state", "plural", "fonts", "terms", "reviewers"}
+# the names of the handbook's i18n/languages.yaml for the same fields, and its fields that mhb does not use
+ALIASES = {"full_tag": "full", "terminology": "terms", "reviewer": "reviewers"}
+OTHER = {"url", "order"}
 
 
 @dataclass
@@ -70,9 +75,12 @@ def load(root: str = "", diags=None) -> list[Language]:
     except yaml.YAMLError as e:
         bad(1, f"the YAML does not parse: {e}")
         return []
+    if isinstance(data, dict) and set(data) <= {"languages"}:
+        data = data.get("languages") or []        # the form `languages: [...]`
     if not isinstance(data, list):
-        bad(1, "the languages are a list")
+        bad(1, "the languages are a list, or a map with `languages:`")
         return []
+    own = {x.tag: x for x in load()} if root and p != path() else {}
     out: list[Language] = []
     for d in data:
         tag = str(d.get("tag") or "") if isinstance(d, dict) else ""
@@ -80,10 +88,17 @@ def load(root: str = "", diags=None) -> list[Language]:
         if not tag:
             bad(line, f"a language needs a tag: {d!r:.60}")
             continue
-        for k in sorted(set(d) - FIELDS):
+        for k in sorted(set(d) - FIELDS - set(ALIASES) - OTHER):
             bad(line, f"language {tag}: `{k}` is not a field of a language")
-        state, plural = d.get("state", "planned"), d.get("plural", "one-other")
-        folder = str(d.get("folder") or tag.lower())
+        d = {ALIASES.get(k, k): v for k, v in d.items()}
+        if isinstance(d.get("reviewers"), str):
+            d["reviewers"] = [d["reviewers"]] if d["reviewers"] else []
+        state = d.get("state", "planned")
+        plural = d.get("plural") or (own[tag].plural if tag in own else "one-other")
+        # the folder below i18n/, written as `vi` or `i18n/vi`; the source stays in content/
+        folder = str(d.get("folder") or tag.lower()).removeprefix("i18n/")
+        if state == "source" and folder == "content":
+            folder = tag.lower()
         if state not in LANG_STATES:
             bad(line, f"language {tag}: the state must be one of {', '.join(LANG_STATES)}, not {state}")
             continue
@@ -205,7 +220,7 @@ def check_strings(root: str, diags) -> None:
                 else:
                     done.add(key)
         lost = [k for k in english if k not in done]
-        if lang.state == "active" and lost:
+        if lang.state in ("active", "released") and lost:
             diags.fault(f"i18n/{lang.folder}/strings.yaml", 1, 1, "I003",
                         f"the language {lang.tag} is active but does not translate {len(lost)} messages: "
                         f"{', '.join(lost[:5])}{', ...' if len(lost) > 5 else ''}")

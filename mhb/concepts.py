@@ -7,7 +7,7 @@ Each file is a list of concepts:
       reading: {ja: きてい}
       forms: {en: [bases]}
       home: A1/03-bases/02-basis
-      requires: [span, linear-independence]
+      prerequisites: [span, linear-independence]
       lean: Basis
       mathlib: Mathlib.LinearAlgebra.Basis.Defs
       first_met: P2
@@ -19,8 +19,10 @@ concept with no home yet is a promise: the text can name it only with a forward 
 The registry gives the reading order of the homes: the order of the volumes in series.yaml, then the chapters of
 the volume, then the sections, with the opening (index.md) before the first section. The checks of the text (md.py)
 compare the place of each `[[id]]` with the place of its home (C003), and each bold term with the concepts homed in
-its section (C001). This module checks the registry itself: the fields (S003), the ids that `requires` names and the
-cycles of the graph (C005), and that each home is a section of the book (C002).
+its section (C001). This module checks the registry itself: the fields (S003), the ids that `prerequisites` names
+and the cycles of the graph (C005), and that each home is a section of the book (C002). The older name `requires`
+is read as `prerequisites`. `first_met` names the school volume where the reader meets the idea first, when the home
+is in a university volume.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from .diag import Diags
 
 ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 HOME = re.compile(r"^([A-Z][0-9]+)/([0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)(?:/([0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*|index))?$")
-FIELDS = {"id", "term", "reading", "forms", "home", "requires", "lean", "mathlib", "first_met"}
+FIELDS = {"id", "term", "reading", "forms", "home", "prerequisites", "requires", "lean", "mathlib", "first_met"}
 INDEX = 0          # the place of the opening of a chapter among its sections
 PARTS = 1000       # the place of notes, summary, exercises and solutions: after all sections
 
@@ -95,6 +97,9 @@ class Registry:
     concepts: dict[str, Concept] = field(default_factory=dict)
     by_term: dict[str, list[Concept]] = field(default_factory=dict)    # norm(name): concepts
     homes: dict[str, Home] = field(default_factory=dict)              # home key: Home, for every file of the book
+    series: set[str] = field(default_factory=set)                     # the volume codes of series.yaml
+    listed: dict[str, set[str]] = field(default_factory=dict)         # code: the chapter folders of volume.yaml
+    started: dict[str, bool] = field(default_factory=dict)            # code: the volume has a written chapter
 
     def get(self, cid: str) -> Concept | None:
         return self.concepts.get(cid)
@@ -142,7 +147,9 @@ def _lang_map(v, what: str, ok) -> dict | None:
 
 def load(root: str, book, diags: Diags) -> Registry:
     """Read concepts/*.yaml, resolve the homes against the book and check the graph."""
-    reg = Registry(homes=_homes(book))
+    reg = Registry(homes=_homes(book), series=set(book.series.volumes),
+                   listed={v.code: {ch.folder for ch in v.chapters} | set(v.planned) for v in book.volumes},
+                   started={v.code: bool(v.chapters) for v in book.volumes})
     for p in sorted(glob.glob(os.path.join(root, "concepts", "*.yaml"))):
         rel = os.path.relpath(p, root).replace(os.sep, "/")
         text = open(p, encoding="utf-8").read()
@@ -187,9 +194,12 @@ def _entry(reg: Registry, d, rel: str, lines: list[str], diags: Diags):
     if forms is None:
         bad("`forms` must be a map of languages to lists of texts")
         forms = {}
-    req = d.get("requires") or []
+    if "prerequisites" in d and "requires" in d:
+        bad("give the prerequisites once, in `prerequisites`")
+    key = "requires" if "requires" in d else "prerequisites"
+    req = d.get(key) or []
     if not isinstance(req, list) or not all(isinstance(x, str) for x in req):
-        bad("`requires` must be a list of concept ids")
+        bad(f"`{key}` must be a list of concept ids")
         req = []
     home = d.get("home") or ""
     if home and (not isinstance(home, str) or not HOME.match(home)):
@@ -199,11 +209,30 @@ def _entry(reg: Registry, d, rel: str, lines: list[str], diags: Diags):
     if home:
         key = home[:-len("/index")] if home.endswith("/index") else home
         c.home = reg.homes.get(key)
-        if c.home is None and key.split("/")[0] in {h.volume for h in reg.homes.values()}:
-            diags.fault(rel, line, 1, "C002", f"the home {home} of concept {cid} is no section of the book")
+        if c.home is None:
+            _unwritten(reg, key, home, cid, rel, line, diags)
     reg.concepts[cid] = c
     for name in c.names("en"):
         reg.by_term.setdefault(norm(name), []).append(c)
+
+
+def _unwritten(reg: Registry, key: str, home: str, cid: str, rel: str, line: int, diags: Diags):
+    """C002 for a home that is no file of the book. The writers register the concepts of a volume before they write
+    its chapters, so a home in a chapter of volume.yaml that is not written yet, or in a section file that a written
+    chapter does not have yet, is a warning; a volume that is not started gives nothing. A home in a volume that is
+    not in series.yaml, or in a chapter that volume.yaml does not list, is a fault."""
+    code, folder = key.split("/")[:2]
+    if code not in reg.series:
+        diags.fault(rel, line, 1, "C002", f"the home {home} of concept {cid} is in {code}, which is not a volume of "
+                    "series.yaml")
+    elif code not in reg.listed:
+        return
+    elif folder not in reg.listed[code]:
+        diags.fault(rel, line, 1, "C002", f"the home {home} of concept {cid} is in the chapter {folder}, which "
+                    f"the volume.yaml of {code} does not list")
+    elif reg.started.get(code):
+        diags.warn(rel, line, 1, "C002", f"the home {home} of concept {cid} is not written yet",
+                   "the check of its bold term waits for the section")
 
 
 def _graph(reg: Registry, diags: Diags):

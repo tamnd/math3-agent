@@ -1,7 +1,9 @@
 """The page budgets of the chapters and the volumes (B001, B002).
 
 chapter.yaml and volume.yaml give a budget in pages. The check compares the pages with the budget: a warning at
-more than 10 percent over, a fault at more than 25 percent over.
+more than 10 percent over, a fault at more than 25 percent over. Only pages counted in a build can give a fault: an
+estimate more than 10 percent over is a warning, because the words of a page vary from volume to volume (a school
+chapter with many figures has fewer words on a page).
 
 The pages come from the last PDF build when the source has not changed since: the build reads the page where each
 chapter starts from the table of contents and writes .cache/pages/<code>.json, with a hash of the source of each
@@ -101,8 +103,10 @@ def _judge(diags, rel: str, line: int, code: str, what: str, pages: float, budge
     over = pages / budget
     n = round(pages)
     msg = f"{what} has {n} pages ({how}), {round(100 * (over - 1))}% over its budget of {budget}"
-    if over > FAIL:
+    if over > FAIL and how.startswith("counted"):
         diags.fault(rel, line, 1, code, msg, "cut, or split the chapter")
+    elif over > FAIL:
+        diags.warn(rel, line, 1, code, msg, "build the volume to count the pages")
     elif over > WARN:
         diags.warn(rel, line, 1, code, msg)
 

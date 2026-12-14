@@ -63,10 +63,18 @@ def test_undergraduate_volumes_need_a_year(handbook):
     assert msgs == ["`year` must be 1 to 4 at the undergraduate level"]
 
 
-def test_a_listed_volume_needs_its_folder(handbook):
-    root = handbook({"content/series.yaml": "title: Math 3.0\nauthor: A\nvolumes: [Y1, Y2, Y3]\n"})
-    got = [(d.code, d.msg) for d in content.load(root).diags]
-    assert got == [("S001", "the volume Y3 has no folder in content/")]
+def test_volumes_and_chapters_not_written_yet(handbook):
+    # a volume of series.yaml with no folder is not started, and a chapter of volume.yaml with no folder is not
+    # written yet: neither is a fault, and the written chapters keep their numbers
+    y1 = ("code: Y1\nslug: counting\ntitle: Counting\nlevel: elementary\nbudget: 20\nprerequisites: []\n"
+          "chapters:\n  - 01-before\n  - 01-small-numbers\n")
+    root = handbook({"content/series.yaml": "title: Math 3.0\nauthor: A\nvolumes: [Y1, Y2, Y3]\n",
+                     "content/Y1-counting/volume.yaml": y1})
+    book = content.load(root)
+    assert [(d.code, d.msg) for d in book.diags] == []
+    assert book.volume("Y3") is None
+    vol = book.volume("Y1")
+    assert vol.planned == ["01-before"] and [c.num for c in vol.chapters] == [2]
 
 
 def test_the_hash_of_a_source():

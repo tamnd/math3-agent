@@ -573,12 +573,16 @@ def appendix(rows: list[Row], shared: list[Row] | None, inline, link, s) -> str:
 #         - scope: A1/05-eigenvalues
 #           meaning: an eigenvector
 #
-# `latex` is the symbol, and with `args` the body of its macro, where #1 is the first argument. `macro` is the command
-# that the text writes; the build defines it at the start of each volume, so that the PDF and the MathML of the EPUB
-# both show `latex`. A scope of `local` is a volume code or a chapter (CODE/NN-folder), where the symbol has another
-# meaning: a plain letter often does.
+# `latex` is the symbol, and with `args` the body of its macro, where #1 is the first argument. A dot can stand for
+# an argument instead, as `\operatorname{rank} .` or `\mathbf{.}`: a macro then takes one argument for each dot, and
+# a symbol of a table such as $\mathbf{v}$ matches the general form. `macro` is the command that the text writes;
+# the build replaces it by `latex` in the Markdown, so that the PDF and the MathML of the EPUB both show the same
+# thing. A macro that is a command of LaTeX (`\le` for `\le`) or the symbol as the text writes it (`\{ \}` for
+# `\{ . \}`) only names the symbol. A scope of `local` is a volume code or a chapter (CODE/NN-folder), where the
+# symbol has another meaning: a plain letter often does. The file is this list, or a map whose key `symbols` holds it.
 REG_FIELDS = {"latex", "macro", "args", "meaning", "concept", "volume", "local"}
 _MACRO = re.compile(r"^\\[A-Za-z]+$")
+_DOT = re.compile(r"(\{\.\}|(?<![0-9\\])\.(?![0-9]))")   # a dot that stands for an argument: \mathbf{.}, |.|
 _SCOPE = re.compile(r"^[A-Z][0-9]+(?:/[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)?$")
 
 
@@ -593,6 +597,7 @@ class Symbol:
     local: dict[str, str] = field(default_factory=dict)    # scope: meaning
     path: str = ""
     line: int = 0
+    body: str = ""         # the LaTeX that replaces the macro, with #1 for the first argument; `latex` when empty
 
     @property
     def keys(self) -> list[str]:
@@ -605,6 +610,13 @@ class Symbol:
     def meaning_in(self, volume: str, chapter_key: str) -> str:
         return self.local.get(chapter_key) or self.local.get(volume) or self.meaning
 
+    @property
+    def defines(self) -> bool:
+        """The macro is a command of its own, which the build replaces by `latex`. A macro that is a command of
+        LaTeX, as `\\le` for `\\le`, or the way the text writes the symbol, as `\\{ \\}` for `\\{ . \\}`, only names
+        the symbol."""
+        return bool(_MACRO.match(self.macro)) and norm_math(self.macro) != norm_math(self.latex)
+
     def newcommand(self) -> str:
         n = f"[{self.args}]" if self.args else ""
         return f"\\newcommand{{{self.macro}}}{n}{{{self.latex}}}"
@@ -614,18 +626,28 @@ class Symbol:
 class Notation:
     symbols: list[Symbol] = field(default_factory=list)
     keys: dict[str, Symbol] = field(default_factory=dict)
+    forms: list[tuple[re.Pattern, Symbol]] = field(default_factory=list)   # the symbols with a dot for an argument
 
     def find(self, sym: str) -> Symbol | None:
         """The entry of a symbol in normal form; a macro with an argument, as `\\abs{x}`, finds `\\abs`."""
         if sym in self.keys:
             return self.keys[sym]
         m = re.match(r"^(\\[A-Za-z]+)[{(]", sym)
-        return self.keys.get(m.group(1)) if m else None
+        if m:
+            return self.keys.get(m.group(1))
+        # the normal form has no spaces, so `\rank A` is `\rankA`: a macro with arguments followed by more
+        return next((s for k, s in self.keys.items() if s.args and k == norm_math(s.macro) and sym.startswith(k)
+                     and len(sym) > len(k)), None)
+
+    def find_form(self, sym: str) -> Symbol | None:
+        """The entry whose LaTeX has a dot for each argument and matches the symbol: `\\operatorname{rank} .` for
+        `\\operatorname{rank} A`."""
+        return next((s for rx, s in self.forms if rx.fullmatch(sym)), None)
 
     def expand(self, md: str) -> str:
         """Replace each macro of the registry in the mathematics of a Markdown text by its LaTeX, so that the PDF and
         the MathML of the EPUB show the same thing. Code blocks and inline code keep their text."""
-        macros = {s.macro: s for s in self.symbols if s.macro}
+        macros = {s.macro: s for s in self.symbols if s.defines}
         if not macros:
             return md
         rx = re.compile(r"(" + "|".join(re.escape(m) for m in sorted(macros, key=len, reverse=True)) + r")(?![A-Za-z])")
@@ -636,7 +658,7 @@ class Notation:
                 if x.start() < pos:
                     continue
                 sym = macros[x.group(1)]
-                body, end = sym.latex, x.end()
+                body, end = sym.body or sym.latex, x.end()
                 for k in range(1, sym.args + 1):
                     arg, end = _argument(text, end)
                     body = body.replace(f"#{k}", arg)
@@ -685,7 +707,7 @@ def _argument(text: str, pos: int) -> tuple[str, int]:
 
 def _reg_line(lines: list[str], text: str, start: int = 0) -> int:
     for i in range(start, len(lines)):
-        if text and text in lines[i]:
+        if text and text in lines[i] and not lines[i].lstrip().startswith("#"):
             return i + 1
     return 1
 
@@ -706,8 +728,10 @@ def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diag
         mark = getattr(e, "problem_mark", None)
         diags.fault(rel, mark.line + 1 if mark else 1, 1, "S003", f"the YAML does not parse: {e}")
         return reg
+    if isinstance(data, dict) and set(data) <= {"symbols"}:
+        data = data.get("symbols") or []          # the form `symbols: [...]`
     if not isinstance(data, list):
-        diags.fault(rel, 1, 1, "S003", "the notation registry is a list of symbols")
+        diags.fault(rel, 1, 1, "S003", "the notation registry is a list of symbols, or a map with `symbols:`")
         return reg
     at = 0
     for d in data:
@@ -730,8 +754,8 @@ def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diag
             bad(f"`volume` must be the code of a volume of the series, not {s.volume or 'nothing'}")
         if concept_ids is not None and s.concept and s.concept not in concept_ids:
             bad(f"the concept {s.concept} is not in concepts/")
-        if s.macro and not _MACRO.match(s.macro):
-            bad(f"the macro {s.macro} must be a backslash and letters")
+        if s.macro and not _MACRO.match(s.macro) and norm_math(s.macro) != norm_math(s.latex.replace(".", "")):
+            bad(f"the macro {s.macro} must be a backslash and letters, or the symbol as the text writes it")
             s.macro = ""
         args = d.get("args") or 0
         if not isinstance(args, int) or isinstance(args, bool) or not 0 <= args <= 9:
@@ -740,6 +764,14 @@ def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diag
         s.args = args
         if args and not s.macro:
             bad("a symbol with arguments needs a macro")
+        if _DOT.search(s.latex):
+            parts = _DOT.split(norm_math(s.latex))
+            reg.forms.append((re.compile("".join(re.escape(x) if k % 2 == 0 else r"(?:\{.+?\}|.+?)" if x == "{.}"
+                                                 else ".+?" for k, x in enumerate(parts))), s))
+            if s.defines and not args:
+                n = iter(range(1, 10))
+                s.body = _DOT.sub(lambda m, n=n: f"{{#{next(n)}}}" if m[1] == "{.}" else f"#{next(n)}", s.latex)
+                s.args = len(_DOT.findall(s.latex))
         for loc in d.get("local") or []:
             if not isinstance(loc, dict) or not _SCOPE.match(str(loc.get("scope") or "")) or not loc.get("meaning"):
                 bad("each `local` entry needs a scope (CODE or CODE/NN-chapter) and a meaning")
@@ -774,6 +806,10 @@ def check_tables(volume, rows: list[Row], reg: Notation, homes: dict[str, list[s
         ckey = f"{volume.code}/{ch.folder}" if ch else volume.code
         for sym, meaning, aligned in meanings(r):
             e = reg.find(sym)
+            form = reg.find_form(sym) if e is None else None
+            if form is not None:
+                seen.setdefault(r.chapter, set()).add(id(form))
+                continue       # a symbol of a general form, as \mathbf{v} of \mathbf{.}: its meaning is its own
             if e is None:
                 diags.fault(r.path, r.line, 1, "C007", f"the symbol {r.cell} of the table is not in "
                             "notation/registry.yaml")

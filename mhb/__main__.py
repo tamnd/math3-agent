@@ -8,7 +8,8 @@
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $MHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
-when a check or a build fails, and 2 for a wrong command line.
+when a check or a build fails, and 2 for a wrong command line. When `agent_version` in EDITION is another version
+than this mhb, the first line on stderr says so, and the command still runs.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import os
 import shutil
 import subprocess
 import sys
+
+import yaml
 
 from . import __version__
 from .paths import ASSETS, HERE
@@ -52,11 +55,27 @@ def version_of(root: str) -> str:
     return out[1:] if out.startswith("v") else out or "0.0.0"
 
 
+def edition_warning(root: str) -> str:
+    """A warning when EDITION pins another version of math3-agent than this mhb, else "". mhb still runs: the pin
+    decides which release the handbook expects, and a different version may report other faults."""
+    p = os.path.join(root, "EDITION")
+    try:
+        pin = str((yaml.safe_load(open(p, encoding="utf-8")) or {}).get("agent_version") or "")
+    except (OSError, yaml.YAMLError, AttributeError):
+        return ""
+    want = pin.removeprefix("v")
+    if not want or want == "pending" or want == __version__:
+        return ""
+    return f"mhb: warning: EDITION pins math3-agent {pin}, but this is mhb {__version__}"
+
+
 def load(args):
     from .book import Book
     root = find_root(args.root)
     if not os.path.isdir(os.path.join(root, "content")):
         raise SystemExit(f"mhb: {root} has no content/ folder; give the handbook with --root")
+    if w := edition_warning(root):
+        print(w, file=sys.stderr)
     return Book(root)
 
 
