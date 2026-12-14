@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-15
+
 ### Added
 
 - `mhb site pages` and `mhb site sync`: the web reader of the handbook, a page for each chapter or section with math, figures, solutions in place and links to the PDF and EPUB; `sync` takes the handbook at a ref and builds the site with it.
@@ -74,7 +76,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.4...HEAD
+
+[0.1.4]: https://github.com/tamnd/math3-agent/compare/v0.1.3...v0.1.4
 
 [0.1.3]: https://github.com/tamnd/math3-agent/compare/v0.1.2...v0.1.3
 
