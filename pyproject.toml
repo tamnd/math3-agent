@@ -1,0 +1,35 @@
+[project]
+name = "mhb"
+version = "0.0.0"
+description = "The builder of Math 3.0: checks the source of the handbook and writes its volumes as PDF and EPUB"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Duc-Tam Nguyen" }]
+dependencies = ["PyYAML>=6.0.4", "Pillow>=13", "fonttools>=4.69"]
+
+[project.scripts]
+mhb = "mhb.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=9.2", "ruff>=0.17"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mhb"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+extend-exclude = ["testdata"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E741"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
