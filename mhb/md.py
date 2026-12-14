@@ -82,6 +82,8 @@ _CODE = re.compile(r"`[^`\n]*`")
 _ALG_LINE = re.compile(r"^\s*(\d+)\.\s+((?:\|\s*)*)(.*?)\s*$")
 _RAW_HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _SECTION_FILE = re.compile(r"^[0-9]{2}-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
+_CONCEPT = re.compile(r"\[\[([a-z0-9]+(?:-[a-z0-9]+)*)(>)?(?:\|([^\[\]|\n]+))?\]\]")
+_COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
 
 
 def label_id(label: str) -> str:
@@ -114,6 +116,7 @@ class State:
     solved: dict[str, set[str]] = field(default_factory=dict)    # exr label: {"solution", "hint"}
     answered: set[str] = field(default_factory=set)              # chk labels
     lean: dict[str, dict] = field(default_factory=dict)          # label: entry of lean/book.json
+    link_sections: dict[str, list[str]] = field(default_factory=dict)   # sec label of a Link section: its volumes
 
 
 @dataclass
@@ -167,7 +170,8 @@ class Converter:
     """Converts the Markdown files of one volume. One converter for each volume and pass."""
 
     def __init__(self, volume, strings, state: State, refs: Refs, root: str, figdir: str = "",
-                 collect: bool = False, diags: Diags | None = None):
+                 collect: bool = False, diags: Diags | None = None, concepts=None, allowed: set[str] | None = None,
+                 codes: set[str] | None = None):
         self.volume = volume            # content.Volume
         self.s = strings
         self.state = state
@@ -186,7 +190,17 @@ class Converter:
         self.index: list = []           # index.Place
         self.prose: list = []           # index.Prose
         self.case: Counter = Counter()
-        self.cited: list[str] = []
+        self.cited: list[str] = []      # the works cited by the chapter, in order
+        self.cited_all: set[str] = set()   # by the volume
+        self.concepts = concepts        # concepts.Registry, or None for no concept checks
+        self.allowed = allowed if allowed is not None else {volume.code}   # the volume and its prerequisites
+        self.codes = codes or set()     # the volume codes of the series
+        self.here = ""                  # the home key of the file: A1/03-bases/02-basis
+        self.place: tuple = (0, 0, 0)   # its place in the reading order: volume, chapter, section
+        self.bolded: set[str] = set()   # the concepts whose bold term the volume prints at their home
+        self.used: set[str] = set()     # the concepts named with [[...]] in the chapter
+        self.seen: set[str] = set()     # the labels referred to so far, for R004
+        self._link: tuple | None = None   # the open Link section: (volumes, heading level, label)
         self.chap = ""
         self.sec = ""
         self.role = "section"
@@ -202,12 +216,17 @@ class Converter:
         if not self.collect:
             self.diags.warn(self._path, self._line0 + i, col, code, msg, hint)
 
+    def listed(self, i: int, code: str, msg: str, hint: str = "", col: int = 1):
+        if not self.collect:
+            self.diags.listed(self._path, self._line0 + i, col, code, msg, hint)
+
     # ------------------------------------------------------------------ chapters and files
     def start_chapter(self, chap: str):
         """Reset the counters of a chapter (its number, "A" for an appendix, "" for the front matter)."""
         self.chap = chap
         self.sec = chap
         self.cited = []
+        self.used = set()
         self._n = Counter()
 
     def number(self, counter: str) -> str:
@@ -235,7 +254,7 @@ class Converter:
         """The heading of a file: a chapter (level 1) or a section (level 2), with its label and number. A heading
         with no number is unnumbered; `ident` is its anchor when it has no label."""
         self._path, self._line0 = f.rel, 1
-        title = self.inline(f.title, 1) if f.title else ""
+        title = self.inline(f.title, 1, plain=True) if f.title else ""
         if level == 2 and number:
             self.sec = number
         if key:
@@ -250,11 +269,17 @@ class Converter:
         or back."""
         self._path, self._line0 = f.rel, f.line0
         self.role = role
+        self._link = None
         return self.text(f.body)
 
+    def at(self, here: str, place: tuple):
+        """Set the home key and the place in the reading order of the file that comes next."""
+        self.here, self.place = here, place
+
     # ------------------------------------------------------------------ inline
-    def inline(self, s: str, i: int = 0) -> str:
-        """Citations and cross references in a line of prose, outside code and mathematics."""
+    def inline(self, s: str, i: int = 0, plain: bool = False) -> str:
+        """Concept references, citations and cross references in a line of prose, outside code and mathematics.
+        `plain` is for a title or a name: a concept is its term there, with no link and no home reference."""
         keep: list[str] = []
 
         def hold(m: re.Match) -> str:
@@ -263,6 +288,8 @@ class Converter:
 
         s = _CODE.sub(hold, s)
         s = _MATH.sub(hold, s)
+        if "[[" in s:
+            s = _CONCEPT.sub(lambda m: self._concept(m, i, plain), s)
         s = CITE.sub(lambda m: self._cite(m, i), s)
         s = _XREF.sub(lambda m: self._xref(m, i), s)
         if "idx" in s:
@@ -282,9 +309,52 @@ class Converter:
                 continue
             if k not in self.cited:
                 self.cited.append(k)
+            self.cited_all.add(k)
             out.append(f"[{r.short}](#{self.cite_anchor(k)})")
         loc = f", {m[3]}" if m[3] else ""
         return "[" + "; ".join(out) + loc + "]"
+
+    def _concept(self, m: re.Match, i: int, plain: bool) -> str:
+        """`[[id]]`, `[[id|text]]` or `[[id>]]`: the term (or the text), with a link to the home in this volume, and
+        at the first use in a chapter a short reference to the home, as "A1 §3.2", in the margin of the PDF."""
+        cid, forward, alias = m[1], bool(m[2]), m[3]
+        reg = self.concepts
+        c = reg.get(cid) if reg is not None else None
+        if c is None:
+            self.fault(i, "C003", f"[[{cid}]] names no concept of the registry",
+                       "add the concept to concepts/<shelf>.yaml, or correct the id")
+            return alias or cid.replace("-", " ")
+        text = alias or c.term_of(self.s.lang)
+        h = c.home
+        if h is None:
+            if forward:
+                self.listed(i, "C009", f"[[{cid}>]] is a promise: the concept {cid} has no home yet")
+            else:
+                self.fault(i, "C003", f"the concept {cid} has no home yet", f"mark the reference forward: [[{cid}>]]")
+            return text
+        link = self._link[0] if self._link else []
+        if not forward:
+            # a Link section may use the concepts of its volume wherever that volume stands in the series
+            if h.volume in link:
+                pass
+            elif h.volume not in self.allowed:
+                self.fault(i, "C006", f"the concept {cid} has its home in {h.volume}, which is not a prerequisite of "
+                           f"{self.volume.code}", f"add {h.volume} to the prerequisites, or put the text in a Link "
+                           f"section: ## Title {{#sec:... link={h.volume}}}")
+            elif h.place > self.place and h.volume in self.codes:
+                self.fault(i, "C003", f"the concept {cid} is used before its home {c.home_key}",
+                           f"mark the reference forward: [[{cid}>]]")
+        if plain or self.collect:
+            return text
+        lab = self.labels.get(h.label)
+        local = lab is not None and lab.volume == self.volume.code
+        out = f"[{text}](#{lab.anchor})" if local else text
+        if lab is not None and cid not in self.used and (h.volume, str(h.chapter)) != (self.volume.code, self.chap):
+            where = self.s("concept.home", volume=h.volume, section=lab.number or lab.title)
+            where = f"[{where}](#{lab.anchor})" if local else where
+            out += f"[{where}]{{.homeref latex-cmd=\"mhbhomeref\"}}"
+        self.used.add(cid)
+        return out
 
     def cite_anchor(self, key: str) -> str:
         return f"ref-{self.chap or 'front'}-{key}".replace(".", "-")
@@ -312,6 +382,11 @@ class Converter:
     def _xref(self, m: re.Match, i: int) -> str:
         key, part = m[1], (m[2] or "")[1:-1]
         text, lab = self.ref_text(key, part)
+        if lab is not None and not self.collect:
+            self.seen.add(key)
+            if key in self.state.link_sections and (self._link is None or self._link[2] != key):
+                self.fault(i, "C006", f"@{key} refers to a Link section",
+                           "a Link section ties to another volume, and no other text may depend on it")
         if lab is None:
             if key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
                 self.fault(i, "R002", f"@{key} names no label")
@@ -338,11 +413,30 @@ class Converter:
         found = index.hits(ln)
         names = []
         for h in found:
+            if h.kind == "term" and self.concepts is not None:
+                self._bold(h.text, i, ln.find(h.text) + 1)
             names.append(f"idx-{len(self.index)}")
             self._place(h, names[-1], i, refs)
         for h, a in reversed(list(zip(found, names, strict=True))):
             ln = ln[:h.pos] + f"[]{{#{a}}}" + ln[h.pos:]
         return ln
+
+    def _bold(self, text: str, i: int, col: int):
+        """C001: a bold term is the term of a concept whose home is this section."""
+        cs = self.concepts.find(text)
+        mine = [c for c in cs if c.home and c.home.key == self.here]
+        if mine:
+            self.bolded.update(c.id for c in mine)
+            return
+        if cs:
+            c = cs[0]
+            self.fault(i, "C001", f"the bold term {text} is the term of the concept {c.id}, whose home is "
+                       f"{c.home_key or 'not set'}",
+                       f"write [[{c.id}]] here, or move the home of {c.id} to {self.here}", col=max(col, 1))
+        else:
+            self.fault(i, "C001", f"the bold term {text} is not the term of a concept of the registry",
+                       f"add a concept with home {self.here} to concepts/{self.volume.shelf}.yaml, or do not make it "
+                       "bold", col=max(col, 1))
 
     def _place(self, hit, anchor_id: str, i: int, refs: list[str] | None = None):
         if hit is None or self.collect or not self.chap:
@@ -421,6 +515,9 @@ class Converter:
     def _line(self, ln: str, i: int):
         """A line of text outside a code block."""
         s = ln.strip()
+        if self._display is None and _COMMENT.match(ln):
+            self._emit("")          # a comment, as <!-- mhb:allow W003 reason -->, is not printed
+            return
         if self._display is None and s.startswith("$$"):
             self._display = len(self._out)
             ends = s.count("$$") >= 2
@@ -484,10 +581,22 @@ class Converter:
             if not re.fullmatch(LABEL, key):
                 self.fault(i, "S004", f"{key} is not a label")
             self.register(key, "section", self.sec if self.chap else "", anchor_id, i, title)
+        if self._link and level <= self._link[1]:
+            self._link = None
         if "link" in a:
+            codes = [c.strip() for c in a["link"].split(",") if c.strip()]
+            for c in codes:
+                if self.codes and c not in self.codes:
+                    self.fault(i, "C006", f"link={c} names no volume of the series")
+            if not key:
+                self.fault(i, "S004", "a Link section needs a label, as {#sec:basis-link link=A1}")
+            self._link = (codes, level, key)
             self.links.append((key, a["link"], self._path, self._line0 + i))
+            if self.collect and key:
+                self.state.link_sections[key] = codes
         ident = f"#{anchor_id}" if anchor_id else ""
-        self._emit(f"{'#' * (level + 1)} {self.inline(title, i)} {{{ident} .unnumbered}}".replace("{ ", "{"))
+        self._emit(f"{'#' * (level + 1)} {self.inline(title, i, plain=True)} {{{ident} .unnumbered}}"
+                   .replace("{ ", "{"))
 
     # ------------------------------------------------------------------ blocks
     def _open(self, m: re.Match, i: int):
@@ -531,7 +640,7 @@ class Converter:
     def _head_text(self, word: str, number: str, name: str | None, i: int, extra: str = "") -> str:
         t = f"{word} {number}".strip() + extra
         if name:
-            t += f" ({self.inline(name, i)})"
+            t += f" ({self.inline(name, i, plain=True)})"
         return t + "."
 
     def _open_statement(self, o: _Open, name: str | None, k: Kind, i: int):
@@ -562,6 +671,7 @@ class Converter:
             self.fault(i, "R005", f"the source {src} of the exercise is not in refs/")
         if src and src not in self.cited and src in self.refs:
             self.cited.append(src)
+            self.cited_all.add(src)
         yes = ("true", "yes")
         ex = Exercise(o.label, num, level, src, o.attrs.get("lean") in yes, o.attrs.get("compute") in yes,
                       self._path, self._line0 + i)
@@ -580,6 +690,9 @@ class Converter:
             self.fault(i, "S004", "a figure needs the name of its program, as {fig=a1-planes-meet}")
         elif not self.collect:
             self.figures.append(prog)
+            if o.label and self.role != "index" and o.label not in self.seen:
+                self.warn(i, "R004", f"the figure {o.label} comes before the text refers to it",
+                          f"refer to it with @{o.label} before the figure")
             if not any(os.path.exists(os.path.join(self.root, "figs", self.volume.code, prog + e)) for e in (".py",)):
                 self.fault(i, "F001", f"the figure program figs/{self.volume.code}/{prog}.py does not exist")
         base = os.path.join(self.figdir, prog)
@@ -607,7 +720,7 @@ class Converter:
             self.register(o.label, o.kind, "", o.anchor, i)
         title = self.s(f"kind.{o.kind}")
         if name:
-            title += f" ({self.inline(name, i)})"
+            title += f" ({self.inline(name, i, plain=True)})"
         self._box(o, o.kind, title)
 
     def _open_note(self, o: _Open, name: str | None, k: Kind, i: int):
@@ -617,12 +730,12 @@ class Converter:
             who = "history"
         title = self.s(f"note.{who}")
         if name:
-            title += f" ({self.inline(name, i)})"
+            title += f" ({self.inline(name, i, plain=True)})"
         self._box(o, "note", title)
 
     def _open_proof(self, o: _Open, name: str | None, k: Kind, i: int):
         self._emit(f"{o.close} {{.proof latex-env=\"mhbproof\"}}")
-        title = self.inline(name, i) if name else self.s("kind.proof")
+        title = self.inline(name, i, plain=True) if name else self.s("kind.proof")
         o.head = f"[{title}.]{{.prooftitle latex-cmd=\"mhbprooftitle\"}}"
 
     def _open_lean(self, o: _Open, name: str | None, k: Kind, i: int):

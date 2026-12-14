@@ -16,3 +16,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - Cross references with the kind and number of the target, and with the volume code for a target in another volume (faults R001, R002, R005, E002 and S004).
 - The PDF through pandoc and Tectonic with `tex/math3.sty`: a cover, a title page and PDF metadata with the series "Math 3.0" and the author, the appendices Solutions, Notation and Index, and output names `<code>-<slug>-<version>.pdf` and `.epub`.
 - The figure programs in `figs/<code>/` with a cache by content hash.
+- The concept registry in `concepts/<shelf>.yaml`, the references `[[id]]`, `[[id|text]]` and `[[id>]]`, the check of bold terms, and Link sections with `{link=A1}` (faults C001 to C006 and C009).
+- The notation registry `notation/registry.yaml` with macros, meanings and local meanings, and the check of the tables of symbols against it (C007 and C008).
+- The prose checks W002 to W005 with the word lists in `mhb/i18n/en/style.yaml`, and an own banned list in `style/banned.yaml`.
+- The anatomy of a chapter (S002), released labels (R003), figures referred to before they appear (R004) and works cited nowhere (R005).
+- Page budgets for chapters and volumes (B001 and B002), from the pages of the last build or an estimate.
+- `<!-- mhb:allow CODE reason -->` on the line before a problem, and `mhb check --allowed`.

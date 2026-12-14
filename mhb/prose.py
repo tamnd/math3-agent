@@ -1,0 +1,173 @@
+"""The style checks of the prose of the content: the words a writer should not use, and the sentences that are hard
+to read.
+
+- W002 (fault): a word or phrase of the banned list. The list is style/banned.yaml of the handbook when it has one,
+  else the list of mhb (i18n/en/style.yaml). Each entry has a word, a reason and, where there is one, a replacement.
+- W003 (warning): a sentence of more than 35 words. A formula, a reference or a citation counts as one word.
+- W004 (warning): more than a quarter of the sentences of a file in the passive voice, in a file of at least eight
+  sentences. A sentence is passive when a form of "be" comes before a past participle: "is defined", "was given".
+- W005 (warning): an informal word or phrase: "a lot", "stuff", and "kind of" or "sort of" when no determiner
+  makes a noun of them ("this kind of matrix" is fine).
+
+The checks read only prose: the body of a Markdown file without its code blocks, displays, tables, block fences and
+comments, and in each line without its inline code, mathematics, references, citations, concept references, link
+targets and attributes. One paragraph is one line (S005), so a sentence never crosses a line.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+
+import yaml
+
+from .style import Fault, front_end
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LONG = 35
+PASSIVE_SHARE = 0.25
+PASSIVE_MIN = 8
+
+# the parts of a line that are not prose, in the order they are taken out
+_MASKS = [
+    re.compile(r"`[^`\n]*`"),                                    # inline code
+    re.compile(r"(?<![\\$])\$[^$\n]+\$"),                        # inline mathematics
+    re.compile(r"\[\[[^\]\n]*\]\]"),                             # [[concept]]
+    re.compile(r"\[@[^\]\n]*\]"),                                # [@key, p. 3]
+    re.compile(r"@[a-z]+:[a-z0-9-]+(?:\[[^\]\n]*\])?"),          # @thm:label[(b)]
+    re.compile(r"\]\([^)\n]*\)"),                                # ](target)
+    re.compile(r"\{[^{}\n]*\}"),                                 # {attributes}
+    re.compile(r"<[^<>\n]*>"),                                   # <https://...>
+    re.compile(r"https?://\S+"),
+]
+_SKIP = re.compile(r"^\s*(:::|\||<!--|\$\$)")
+
+
+@dataclass
+class Words:
+    banned: list[tuple[re.Pattern, str, str, str]]     # pattern, word, reason, replacement
+    informal: list[tuple[re.Pattern, str]]
+    participles: set[str]
+    determiners: set[str]
+    abbreviations: list[str]
+
+
+def _phrase(w: str) -> re.Pattern:
+    body = r"\s+".join(re.escape(x) for x in w.split())
+    return re.compile(r"(?<![\w'’-])" + body + r"(?![\w'’-])", re.I)
+
+
+def load_words(root: str = "", lang: str = "en") -> Words:
+    """The word lists of a language, with the banned list of the handbook when it has one."""
+    d = yaml.safe_load(open(os.path.join(HERE, "i18n", lang, "style.yaml"), encoding="utf-8")) or {}
+    banned = d.get("banned") or []
+    own = os.path.join(root, "style", "banned.yaml") if root else ""
+    if own and os.path.exists(own):
+        data = yaml.safe_load(open(own, encoding="utf-8")) or []
+        banned = data.get("banned", []) if isinstance(data, dict) else data
+    out = []
+    for e in banned:
+        e = e if isinstance(e, dict) else {"word": str(e)}
+        w = str(e.get("word") or "").strip()
+        if w:
+            out.append((_phrase(w), w, str(e.get("reason") or ""), str(e.get("use") or "")))
+    return Words(out, [(_phrase(w), w) for w in d.get("informal") or []], set(d.get("participles") or []),
+                 set(d.get("determiners") or []), list(d.get("abbreviations") or []))
+
+
+def mask(line: str) -> str:
+    """The line with each part that is not prose replaced by X and spaces, so that the columns stay."""
+    for rx in _MASKS:
+        line = rx.sub(lambda m: "X" + " " * (len(m.group(0)) - 1), line)
+    return line
+
+
+def prose_lines(text: str):
+    """(line number from 1, masked line) for each line of prose of a Markdown file."""
+    lines = text.split("\n")
+    front = front_end(lines)
+    fence, display = None, False
+    for i, ln in enumerate(lines, 1):
+        if i <= front:
+            continue
+        f = re.match(r"^\s*(`{3,}|~{3,})", ln)
+        if f:
+            if fence is None:
+                fence = f.group(1)[0]
+            elif fence == f.group(1)[0]:
+                fence = None
+            continue
+        if fence:
+            continue
+        s = ln.strip()
+        if display:
+            if "$$" in s:
+                display = False
+            continue
+        if s.startswith("$$"):
+            display = s.count("$$") < 2
+            continue
+        if not s or _SKIP.match(ln):
+            continue
+        yield i, mask(ln)
+
+
+def sentences(line: str, abbreviations: list[str]) -> list[tuple[int, str]]:
+    """The sentences of a line of prose, each with its column from 0."""
+    guard = line
+    for a in abbreviations:
+        guard = re.sub(r"(?<![\w])" + re.escape(a), lambda m: m.group(0).replace(".", "\x01"), guard)
+    out, start = [], 0
+    for m in re.finditer(r"[.?!:]\s+(?=[A-Z0-9X(\[*\"'])|[.?!]\s*$", guard):
+        if m.group(0).startswith(":"):
+            continue          # a colon goes on with the sentence
+        out.append((start, line[start:m.end()]))
+        start = m.end()
+    if line[start:].strip():
+        out.append((start, line[start:]))
+    return [(c + len(s) - len(s.lstrip()), s.strip()) for c, s in out if s.strip()]
+
+
+def _words(s: str) -> list[str]:
+    return re.findall(r"[^\W_](?:[\w'’-]*\w)?", s)
+
+
+def check(text: str, words: Words) -> list[Fault]:
+    out: list[Fault] = []
+    total, passive, first = 0, 0, 0
+    part_rx = re.compile(r"\b(?:is|are|was|were|be|been|being)\s+(?:(?:not|also|then|now|often|always|usually|"
+                         r"never|only|first|still|each|all)\s+)?(?:\w+ly\s+)?(\w+)\b", re.I)
+    for n, ln in prose_lines(text):
+        body = re.sub(r"^\s*(?:#+|[-*+]|\d+\.)\s+", lambda m: " " * len(m.group(0)), ln)
+        for rx, _word, reason, use in words.banned:
+            for m in rx.finditer(body):
+                hint = f"use {use}" if use else "leave it out or say it in plain words"
+                out.append(Fault(n, m.start() + 1, "W002", f"\"{m.group(0)}\" is on the banned list ({reason})",
+                                 hint))
+        for rx, w in words.informal:
+            for m in rx.finditer(body):
+                if w in ("kind of", "sort of"):
+                    before = re.findall(r"[\w']+", body[:m.start()].lower())
+                    if before and before[-1] in words.determiners:
+                        continue
+                out.append(Fault(n, m.start() + 1, "W005", f"\"{m.group(0)}\" is informal"))
+        if ln.lstrip().startswith("#"):
+            continue
+        for col, s in sentences(body, words.abbreviations):
+            ws = _words(s)
+            if len(ws) < 3:
+                continue
+            total += 1
+            if len(ws) > LONG:
+                out.append(Fault(n, col + 1, "W003", f"a sentence of {len(ws)} words; the limit is {LONG}"))
+            for m in part_rx.finditer(s):
+                p = m.group(1).lower()
+                if p in words.participles or (p.endswith("ed") and len(p) > 3):
+                    passive += 1
+                    first = first or n
+                    break
+    if total >= PASSIVE_MIN and passive / total > PASSIVE_SHARE:
+        out.append(Fault(first, 1, "W004", f"{passive} of {total} sentences ({round(100 * passive / total)}%) are in "
+                         f"the passive voice; the limit is {round(100 * PASSIVE_SHARE)}%"))
+    return out

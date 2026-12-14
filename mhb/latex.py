@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import time
 
+from . import budget
 from .book import Book
 from .content import Volume
 from .cover import cover_png
@@ -197,10 +198,12 @@ def run_tex(outdir: str, max_passes: int = 5):
         passes += 1
         if r.returncode or _aux_state(outdir) == before or passes >= max_passes:
             break
+    toc = os.path.join(outdir, "main.toc")
+    toc = open(toc, encoding="utf-8", errors="replace").read() if os.path.exists(toc) else ""
     for f in os.listdir(outdir):   # the intermediates are not part of the build
         if f.startswith("main.") and f not in ("main.tex", "main.pdf", "main.log", "main.epub"):
             os.remove(os.path.join(outdir, f))
-    return r, passes
+    return r, passes, toc
 
 
 def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str, pdf: bool = True) -> dict:
@@ -236,7 +239,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
     info = {"pandoc_s": round(t1 - t0, 1), "missing_glyphs": dict(sorted(fb.missing.items(), key=lambda x: -x[1]))}
     if pdf:
         t2 = time.time()
-        r, passes = run_tex(outdir)
+        r, passes, toc = run_tex(outdir)
         info["tectonic_s"] = round(time.time() - t2, 1)
         info["passes"] = passes
         info["ok"] = r.returncode == 0
@@ -250,4 +253,6 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
                 info["pages"] = int(next(l.split()[-1] for l in out.splitlines() if l.startswith("Pages")))
             except Exception:
                 pass
+            if r.returncode == 0 and info.get("pages"):
+                budget.record(book.root, vol, toc, info["pages"])   # for the budget check (B001, B002)
     return info

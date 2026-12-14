@@ -1,0 +1,247 @@
+"""Tests of the checks of concepts, notation, prose, anatomy, references, budgets and allowances.
+
+    uv run pytest
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+from mhb import budget, prose
+from mhb.__main__ import main
+from mhb.book import Book
+from mhb.check import check
+
+SETS = "content/Y1-counting/01-small-numbers/01-sets.md"
+PAIRS = "content/Y1-counting/01-small-numbers/02-pairs.md"
+Y1CH = "content/Y1-counting/01-small-numbers/chapter.yaml"
+Y1IDX = "content/Y1-counting/01-small-numbers/index.md"
+Y1SUM = "content/Y1-counting/01-small-numbers/summary.md"
+Y2SEC = "content/Y2-adding/01-sums/01-two-sets.md"
+Y2IDX = "content/Y2-adding/01-sums/index.md"
+Y2SUM = "content/Y2-adding/01-sums/summary.md"
+CONCEPTS = "concepts/Y.yaml"
+SET = """
+- id: set
+  term: {en: set}
+  forms: {en: [sets]}
+  home: Y1/01-small-numbers/01-sets
+"""
+
+
+def page(title: str, body: str) -> str:
+    return f"---\ntitle: {title}\n---\n\n{body}\n"
+
+
+def found(root: str, volumes=None) -> list[tuple[str, str, int]]:
+    return [(d.code, d.path, d.line) for d in check(Book(root), volumes)]
+
+
+def md_of(root: str, code: str) -> str:
+    book = Book(root)
+    return book.markdown(book.volume(code))[0]
+
+
+# ------------------------------------------------------------------ concepts
+def test_a_concept_prints_its_term_with_a_link_and_its_home(handbook):
+    body = "Two [[set|sets]] and one [[set]] make a [[set]] of things."
+    root = handbook({Y2SEC: page("Two sets", body)})
+    assert found(root) == []
+    md = md_of(root, "Y2")
+    # another volume: no link, and the home once in the chapter, in the margin of the PDF
+    assert ("Two sets[Y1 §1.1]{.homeref latex-cmd=\"mhbhomeref\"} and one set make a set of things." in md)
+    root = handbook({PAIRS: page("Pairs", "A pair is a [[set]] of two things, by @sec:sets.")})
+    md = md_of(root, "Y1")
+    # the same chapter: a link to the home and no home reference
+    assert "A pair is a [set](#sec-sets) of two things" in md and "homeref" not in md
+
+
+def test_concepts_before_their_home_and_promises(handbook):
+    idx = page("Small numbers", "::: figure fig:dots {fig=y1-dots}\nThree dots.\n:::\n\nYou count the dots of "
+               "@fig:dots and make a [[pair]], or a [[pair>]]. At the end you can:\n\n- count;\n- make pairs.")
+    extra = {CONCEPTS: SET + "- id: pair\n  term: pair\n  home: Y1/01-small-numbers/02-pairs\n"
+                             "- id: group\n  term: group\n",
+             Y1CH: "title: Small numbers\nbudget: 10\nconcepts: [set, pair]\n",
+             PAIRS: page("Pairs", "A **pair** has two things.\n\nThen [[group>]], and [[group]], and [[nothing]]."),
+             Y1IDX: idx}
+    got = check(Book(handbook(extra)))
+    assert [(d.code, d.path, d.line, d.level) for d in got] == [
+        ("C003", PAIRS, 7, "fault"),           # [[nothing]]: no concept
+        ("C003", PAIRS, 7, "fault"),           # [[group]]: no home and not forward
+        ("C009", PAIRS, 7, "listed"),          # [[group>]]: a promise
+        ("C003", Y1IDX, 9, "fault"),           # [[pair]] before its home; [[pair>]] is fine
+    ]
+    assert "used before its home Y1/01-small-numbers/02-pairs" in got[3].msg
+
+
+def test_bold_terms_and_their_homes(handbook):
+    extra = {PAIRS: page("Pairs", "A **pair** has two things, and a **set** has more.")}
+    got = check(Book(handbook(extra)))
+    assert [(d.code, d.line) for d in got] == [("C001", 5), ("C001", 5)]
+    assert "not the term of a concept" in got[0].msg and "whose home is Y1/01-small-numbers/01-sets" in got[1].msg
+    # the home without its bold term, and chapter.yaml without the concept
+    extra = {SETS: page("Sets", "A set is a collection of things, and @thm:none."),
+             Y1CH: "title: Small numbers\nbudget: 10\nconcepts: [sum]\n"}
+    got = [(d.code, d.path) for d in check(Book(handbook(extra))) if d.code.startswith("C")]
+    assert got == [("C002", CONCEPTS), ("C002", Y1CH), ("C002", Y1CH)]
+
+
+def test_the_registry_is_checked(handbook):
+    extra = {CONCEPTS: SET + "- id: sum\n  term: sum\n  requires: [set, group, ring]\n"
+                             "- id: group\n  term: group\n  requires: [sum]\n"
+                             "- id: field\n  home: Y1/09-none/01-x\n  colour: red\n"}
+    got = [(d.code, d.line, d.msg) for d in check(Book(handbook(extra)))]
+    assert ("C005", 5, "concept sum requires ring, which is no concept") in got
+    assert any(c == "C005" and "cycle" in m for c, _, m in got)
+    assert ("S003", 11, "concept field: `colour` is not a field of a concept") in got
+    assert any(c == "S003" and "`term`" in m for c, _, m in got)
+    assert any(c == "C002" and "is no section of the book" in m for c, _, m in got)
+
+
+def test_volumes_and_link_sections(handbook):
+    # Y1 has no prerequisite, so it cannot use a concept of Y2
+    y2 = {CONCEPTS: SET + "- id: sum\n  term: sum\n  home: Y2/01-sums/01-two-sets\n",
+          "content/Y2-adding/01-sums/chapter.yaml": "title: Sums\nbudget: 10\nconcepts: [sum]\n",
+          Y2SEC: page("Two sets", "A **sum** puts two sets together.")}
+    body = "A pair is two things.\n\n## Sums {#sec:sums-link link=Y2}\n\nA [[sum]] of two.\n\n## Later\n\nA [[sum]]."
+    root = handbook({**y2, PAIRS: page("Pairs", body)})
+    got = check(Book(root))
+    assert [(d.code, d.line) for d in got] == [("C006", 13)]      # line 9 is in the Link section
+    assert "which is not a prerequisite of Y1" in got[0].msg
+    # a reference to a Link section, and a link to no volume
+    body = "By @sec:sums-link.\n\n## Sums {#sec:sums-link link=Y2}\n\nA [[sum]].\n\n## More {#sec:more link=Y9}"
+    root = handbook({**y2, PAIRS: page("Pairs", body)})
+    got = check(Book(root))
+    assert [(d.code, d.line) for d in got] == [("C006", 5), ("C006", 11)]
+    assert "refers to a Link section" in got[0].msg and "Y9" in got[1].msg
+
+
+# ------------------------------------------------------------------ notation
+REGISTRY = """
+- latex: '\\mathbb{N}'
+  macro: '\\N'
+  meaning: the natural numbers
+  volume: Y1
+- latex: 'n'
+  meaning: a count
+  volume: Y1
+  local:
+    - scope: Y2/01-sums
+      meaning: the number of terms of a sum
+- latex: '\\lvert #1 \\rvert'
+  macro: '\\abs'
+  args: 1
+  meaning: the absolute value of a number
+  volume: Y2
+"""
+TABLE = "\n\n| Symbol | Meaning | Section |\n| --- | --- | --- |\n"
+
+
+def test_the_tables_against_the_registry(handbook):
+    rows = ("| $\\N$ | the natural numbers | @sec:sets |\n| $n$ | the count of dots | @sec:sets |\n"
+            "| $\\abs{x}$ | the absolute value of $x$ | @sec:sets |\n")
+    y2 = "| $n$ | the number of terms of a sum | @sec:two-sets |\n| $\\mathbb{Q}$ | the rational numbers | " \
+         "@sec:two-sets |\n| $n$ | the size of a set | @sec:two-sets |\n"
+    root = handbook({"notation/registry.yaml": REGISTRY, Y1SUM: page("Summary", "You can count." + TABLE + rows),
+                     Y2SUM: page("Summary", "You can add." + TABLE + y2)})
+    got = [(d.code, d.path, d.line) for d in check(Book(root))]
+    assert got == [("C007", Y2SUM, 10), ("C008", Y2SUM, 11)]
+    # the macros become their LaTeX in the mathematics, for the PDF and the EPUB alike
+    root = handbook({"notation/registry.yaml": REGISTRY, PAIRS: page("Pairs", "So $n \\in \\N$ and $\\abs{-2} = 2$.")})
+    assert "So $n \\in {\\mathbb{N}}$ and ${\\lvert -2 \\rvert} = 2$." in md_of(root, "Y1")
+
+
+def test_the_registry_entries(handbook):
+    reg = REGISTRY + "- latex: '\\mathbb{N}'\n  meaning: the counting numbers\n  volume: Y1\n" \
+                     "- latex: '\\mathcal{F}'\n  meaning: a family\n  volume: Y7\n  macro: 'F1'\n"
+    got = [(d.code, d.level, d.line) for d in check(Book(handbook({"notation/registry.yaml": reg})))]
+    assert got == [("C007", "warning", 16), ("C008", "fault", 16),       # the same symbol twice
+                   ("C007", "warning", 19), ("S003", "fault", 19), ("S003", "fault", 19)]   # no volume Y7, a bad macro
+
+
+# ------------------------------------------------------------------ prose
+def test_prose_rules():
+    w = prose.load_words()
+    text = page("T", "This is obviously true, and in order to see it we count a lot of `stuff`.\n\n"
+                     "This kind of set is fine, but it is kind of big.\n\n"
+                     "The $x$ and @thm:x are words, e.g. here. " + " ".join(["word"] * 36) + ".")
+    got = [(f.code, f.line, f.col) for f in prose.check(text, w)]
+    assert got == [("W002", 5, 9), ("W002", 5, 29), ("W005", 5, 57), ("W005", 7, 37), ("W003", 9, 1)]
+    passive = " ".join(["The set is given by a rule.", "A count is made."] * 3 + ["We count it."] * 3)
+    got = prose.check(page("T", passive), w)
+    assert [(f.code, f.line) for f in got] == [("W004", 5)] and "6 of 9 sentences (67%)" in got[0].message
+    assert prose.check(page("T", "```text\nobviously\n```\n\n$$\nx = obviously\n$$"), w) == []
+
+
+def test_the_banned_list_of_the_handbook(handbook):
+    root = handbook({"style/banned.yaml": "- {word: distinct, reason: a test}\n",
+                     PAIRS: page("Pairs", "Obviously, a pair has two things.")})
+    got = [(d.code, d.path, d.line, d.msg) for d in check(Book(root))]
+    assert got == [("W002", SETS, 8, '"distinct" is on the banned list (a test)')]
+
+
+# ------------------------------------------------------------------ anatomy and references
+def test_the_anatomy_of_a_chapter(handbook):
+    root = handbook({"content/Y1-counting/01-small-numbers/notes.md": None})
+    assert found(root) == [("S002", Y1CH, 1)]
+    idx = page("Small numbers", "- count\n\n::: figure fig:dots {fig=y1-dots}\nDots.\n:::")
+    assert found(handbook({"content/Y1-counting/01-small-numbers/index.md": idx})) == [
+        ("S002", "content/Y1-counting/01-small-numbers/index.md", 5)]
+
+
+def test_released_labels_and_figures_and_records(handbook):
+    extra = {".mhb/labels-released.txt": "# released in 0.1.0\nthm:three\nthm:gone\n",
+             PAIRS: page("Pairs", "::: figure fig:late {fig=y1-dots}\nLate.\n:::\n\nSee @fig:late."),
+             "refs/knuth1997.yaml": "key: knuth1997\ntype: book\nauthors: [Donald Knuth]\ntitle: Art\nyear: 1997\n"}
+    root = handbook(extra)
+    assert found(root) == [("R003", ".mhb/labels-released.txt", 3),
+                           ("R004", PAIRS, 5), ("R005", "refs/knuth1997.yaml", 1)]
+    assert ("R005", "refs/knuth1997.yaml", 1) not in found(root, ["Y1"])   # only a check of all volumes
+
+
+# ------------------------------------------------------------------ budgets
+def test_budgets_from_the_words(handbook):
+    words = " ".join(["word"] * 400)
+    root = handbook({PAIRS: page("Pairs", words + "\n\n" + words),
+                     Y1CH: "title: Small numbers\nbudget: 2\nconcepts: [set]\n"})
+    got = [d for d in check(Book(root)) if d.code.startswith("B")]
+    assert [(d.code, d.level, d.path, d.line) for d in got] == [("B001", "fault", Y1CH, 2)]
+    assert "estimated from the words" in got[0].msg and "over its budget of 2" in got[0].msg
+
+
+def test_budgets_from_the_last_build(handbook):
+    root = handbook()
+    book = Book(root)
+    vol = book.volume("Y1")
+    toc = ("\\contentsline {chapter}{Contents}{iii}{section*.1}%\n"
+           "\\contentsline {chapter}{\\numberline {1}Small numbers}{1}{section*.2}%\n"
+           "\\contentsline {section}{\\numberline {1.1}Sets}{2}{section*.3}%\n"
+           "\\contentsline {chapter}{Solutions}{12}{section*.9}%\n")
+    assert budget.toc_pages(toc, 22) == {"1": 11}
+    budget.record(root, vol, toc, 23)
+    data = json.load(open(os.path.join(root, ".cache", "pages", "Y1.json")))
+    assert data["pages"] == 23 and data["chapters"]["1"]["pages"] == 11
+    got = [(d.code, d.level, d.msg) for d in check(Book(root)) if d.code.startswith("B")]
+    assert got == [("B002", "warning", "the volume Y1 has 23 pages (counted in the last build), 15% over its budget "
+                                       "of 20")]
+    # a change of the chapter: its pages are an estimate again
+    root = handbook({PAIRS: page("Pairs", "A pair has two things, as @thm:three[(a)] and @sec:sets say.")})
+    assert [d.code for d in check(Book(root)) if d.code.startswith("B")] == []
+
+
+# ------------------------------------------------------------------ allowances
+def test_allowances(handbook, capsys):
+    long = " ".join(["word"] * 40) + "."
+    body = f"<!-- mhb:allow W003 the list reads best as one sentence -->\n{long}\n\n{long}\n\n" \
+           "<!-- mhb:allow W002 -->\nObviously.\n\n<!-- mhb:allow W005 nothing to allow -->\nPlain text."
+    root = handbook({PAIRS: page("Pairs", body)})
+    got = check(Book(root))
+    assert [(d.code, d.level, d.line) for d in got] == [("W003", "warning", 8), ("S004", "fault", 10),
+                                                         ("W002", "fault", 11), ("S004", "warning", 13)]
+    assert [(a.line, a.codes, a.used) for a in got.allowed] == [(5, ("W003",), 1)]
+    assert "mhb:allow" not in md_of(root, "Y1")
+    assert main(["check", "--root", root, "--allowed"]) == 1
+    out = capsys.readouterr()
+    assert f"{PAIRS}:5: W003 allowed (1): the list reads best as one sentence" in out.out
+    assert "2 faults, 2 warnings, 1 allowed" in out.err

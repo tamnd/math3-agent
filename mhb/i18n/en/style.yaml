@@ -1,0 +1,78 @@
+# The word lists of the style checks for English text. The handbook can replace the banned list with its own
+# style/banned.yaml, in the same form. Each entry is a word or a phrase, matched as whole words in any case.
+# Words that are banned only in one sense ("deep" as praise, "just" as "only easy", "navigate" outside graphs) are
+# not here: the check cannot tell the senses apart, so the second reading looks for them.
+banned:
+  - {word: beautiful, reason: hype, use: say what the result does}
+  - {word: elegant, reason: hype, use: say what the proof does}
+  - {word: powerful, reason: hype, use: say what the method can do}
+  - {word: remarkable, reason: hype}
+  - {word: striking, reason: hype}
+  - {word: stunning, reason: hype}
+  - {word: profound, reason: hype}
+  - {word: magic, reason: hype}
+  - {word: magical, reason: hype}
+  - {word: amazing, reason: hype}
+  - {word: crucial, reason: hype, use: needed}
+  - {word: vital, reason: hype, use: needed}
+  - {word: pivotal, reason: hype}
+  - {word: seamless, reason: hype}
+  - {word: clearly, reason: false ease}
+  - {word: obviously, reason: false ease}
+  - {word: trivially, reason: false ease}
+  - {word: simply, reason: false ease}
+  - {word: of course, reason: false ease}
+  - {word: it is easy to see, reason: false ease, use: give the step}
+  - {word: it is straightforward, reason: false ease, use: give the step}
+  - {word: the reader can easily verify, reason: false ease, use: give the step}
+  - {word: needless to say, reason: false ease}
+  - {word: delve, reason: machine style}
+  - {word: dive into, reason: machine style}
+  - {word: deep dive, reason: machine style}
+  - {word: unpack, reason: machine style}
+  - {word: unlock, reason: machine style}
+  - {word: leverage, reason: machine style, use: use}
+  - {word: harness, reason: machine style, use: use}
+  - {word: journey, reason: machine style}
+  - {word: landscape, reason: machine style}
+  - {word: realm, reason: machine style}
+  - {word: tapestry, reason: machine style}
+  - {word: embark, reason: machine style}
+  - {word: foster, reason: machine style}
+  - {word: underscore, reason: machine style, use: show}
+  - {word: showcase, reason: machine style, use: show}
+  - {word: intricate, reason: machine style}
+  - {word: nuanced, reason: machine style}
+  - {word: multifaceted, reason: machine style}
+  - {word: holistic, reason: machine style}
+  - {word: synergy, reason: machine style}
+  - {word: testament, reason: machine style}
+  - {word: in today's world, reason: machine style}
+  - {word: it is worth noting, reason: machine style}
+  - {word: it is important to note, reason: machine style}
+  - {word: let us explore, reason: machine style}
+  - {word: in this section we will explore, reason: machine style}
+  - {word: basically, reason: filler}
+  - {word: essentially, reason: filler}
+  - {word: actually, reason: filler}
+  - {word: really, reason: filler}
+  - {word: very, reason: filler}
+  - {word: quite, reason: filler}
+  - {word: in order to, reason: filler, use: to}
+  - {word: due to the fact that, reason: filler, use: because}
+  - {word: at this point in time, reason: filler, use: now}
+  - {word: a number of, reason: filler, use: some, or the number}
+  - {word: currently, reason: vague time, use: a year}
+  - {word: recently, reason: vague time, use: a year}
+  - {word: nowadays, reason: vague time, use: a year}
+# W005: informal words, a warning
+informal: [a lot, lots of, kind of, sort of, stuff, pretty much, a bunch of, tons of, gonna, wanna, okay]
+# W004: the past participles of irregular verbs, for the passive voice; the regular ones end in -ed
+participles: [known, given, shown, written, taken, made, seen, done, found, chosen, drawn, built, kept, left, put,
+  called, defined, proven, spent, sent, held, told, thought, brought, bought, met, read, run, begun, broken, hidden,
+  meant, understood, set, split, cut, laid, paid, said, sold, won, worn, torn, grown, thrown, bound, ground]
+# A determiner before "kind of" or "sort of" makes it a noun ("this kind of matrix"), which is not informal
+determiners: [this, that, these, those, each, every, one, the, a, an, any, some, which, what, same, other, another,
+  no, its, their, our, your, new, second, first, third, last, only]
+# Abbreviations whose full stop does not end a sentence
+abbreviations: [e.g., i.e., etc., cf., vs., Fig., Eq., Thm., Sec., Ch., Vol., No., pp., p., Dr., Mr., Mrs., Ms., St.]

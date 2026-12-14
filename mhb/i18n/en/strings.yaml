@@ -48,6 +48,8 @@ lean.missing: The statement of {label} is in math3-lean, but this copy of book.j
 chapter.title: Chapter {number}
 appendix.title: "Appendix {letter}: {title}"
 works_cited: Works cited
+# the home of a concept, after its first use in a chapter: A1 §3.2
+concept.home: "{volume} §{section}"
 
 solutions.title: Solutions
 solutions.intro: This appendix gives the solutions and the hints of the exercises, by chapter. The head of each one is a link back to its exercise.

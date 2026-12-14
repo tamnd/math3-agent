@@ -34,7 +34,7 @@ BASE = {
     "content/Y1-counting/01-small-numbers/chapter.yaml": """
         title: Small numbers
         budget: 10
-        concepts: []
+        concepts: [set]
         figures: [y1-dots]
         sources: []
     """,
@@ -43,11 +43,14 @@ BASE = {
         title: Small numbers
         ---
 
-        In this chapter you count the dots of @fig:dots.
-
         ::: figure fig:dots {fig=y1-dots width=0.5}
         Three dots in a row.
         :::
+
+        In this chapter you count the dots of @fig:dots. At the end of it you can:
+
+        - count the things of a small set;
+        - make pairs.
     """,
     "content/Y1-counting/01-small-numbers/01-sets.md": """
         ---
@@ -107,6 +110,13 @@ BASE = {
         Two shoes make a pair.
         :::
     """,
+    "content/Y1-counting/01-small-numbers/notes.md": """
+        ---
+        title: Notes
+        ---
+
+        People counted with marks on bones long before they wrote numbers.
+    """,
     "content/Y1-counting/01-small-numbers/summary.md": """
         ---
         title: Summary
@@ -163,7 +173,36 @@ BASE = {
         title: Sums
         ---
 
-        A sum counts two sets at once.
+        ::: figure fig:two-rows {fig=y2-rows width=0.5}
+        Two rows of dots.
+        :::
+
+        A sum counts two sets at once. At the end of the chapter you can:
+
+        - add two small numbers.
+    """,
+    "content/Y2-adding/01-sums/notes.md": """
+        ---
+        title: Notes
+        ---
+
+        The sign for plus came into print in the fifteenth century.
+    """,
+    "content/Y2-adding/01-sums/summary.md": """
+        ---
+        title: Summary
+        ---
+
+        You can add two small numbers.
+    """,
+    "content/Y2-adding/01-sums/exercises.md": """
+        ---
+        title: Exercises
+        ---
+
+        ::: exercise exr:two-and-one {level=4}
+        Add two and one.
+        :::
     """,
     "content/Y2-adding/01-sums/01-two-sets.md": """
         ---
@@ -185,6 +224,16 @@ BASE = {
         def tikz():
             return r"\\foreach \\x in {0,1,2} \\fill[accent] (\\x,0) circle (0.2);"
     ''',
+    "figs/Y2/y2-rows.py": '''
+        def tikz():
+            return r"\\foreach \\x in {0,1} \\fill[accent] (\\x,0) circle (0.2); \\fill[accent] (0,-1) circle (0.2);"
+    ''',
+    "concepts/Y.yaml": """
+        - id: set
+          term: {en: set}
+          forms: {en: [sets]}
+          home: Y1/01-small-numbers/01-sets
+    """,
 }
 
 

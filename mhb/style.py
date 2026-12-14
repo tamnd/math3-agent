@@ -25,6 +25,7 @@ class Fault:
     col: int
     code: str
     message: str
+    hint: str = ""
 
 
 def front_end(lines: list[str]) -> int:

@@ -44,8 +44,11 @@ What the check reports (`clashes`):
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
+
+import yaml
 
 from .md import _FENCE, _flip, label_id
 
@@ -548,3 +551,242 @@ def appendix(rows: list[Row], shared: list[Row] | None, inline, link, s) -> str:
             lines.append(f"| {_cell(inline(r.cell))} | {_cell(inline(r.meaning))} | {where} |")
         out.append("\n".join(lines) + "\n")
     return "\n".join(out)
+
+
+# ------------------------------------------------------------------ the registry
+# notation/registry.yaml lists each symbol of the series once:
+#
+#     - latex: '\mathbb{N}'
+#       macro: '\N'
+#       meaning: the natural numbers
+#       concept: natural-number
+#       volume: P1
+#     - latex: '\lvert #1 \rvert'
+#       macro: '\abs'
+#       args: 1
+#       meaning: the absolute value of a number
+#       volume: P2
+#     - latex: 'e'
+#       meaning: the base of the natural logarithm
+#       volume: P4
+#       local:
+#         - scope: A1/05-eigenvalues
+#           meaning: an eigenvector
+#
+# `latex` is the symbol, and with `args` the body of its macro, where #1 is the first argument. `macro` is the command
+# that the text writes; the build defines it at the start of each volume, so that the PDF and the MathML of the EPUB
+# both show `latex`. A scope of `local` is a volume code or a chapter (CODE/NN-folder), where the symbol has another
+# meaning: a plain letter often does.
+REG_FIELDS = {"latex", "macro", "args", "meaning", "concept", "volume", "local"}
+_MACRO = re.compile(r"^\\[A-Za-z]+$")
+_SCOPE = re.compile(r"^[A-Z][0-9]+(?:/[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)?$")
+
+
+@dataclass
+class Symbol:
+    latex: str
+    meaning: str
+    volume: str
+    concept: str = ""
+    macro: str = ""
+    args: int = 0
+    local: dict[str, str] = field(default_factory=dict)    # scope: meaning
+    path: str = ""
+    line: int = 0
+
+    @property
+    def keys(self) -> list[str]:
+        """The normal forms under which a symbol of a table finds this entry."""
+        out = [norm_math(self.macro)] if self.macro else []
+        if not self.args:
+            out.append(norm_math(self.latex))
+        return out
+
+    def meaning_in(self, volume: str, chapter_key: str) -> str:
+        return self.local.get(chapter_key) or self.local.get(volume) or self.meaning
+
+    def newcommand(self) -> str:
+        n = f"[{self.args}]" if self.args else ""
+        return f"\\newcommand{{{self.macro}}}{n}{{{self.latex}}}"
+
+
+@dataclass
+class Notation:
+    symbols: list[Symbol] = field(default_factory=list)
+    keys: dict[str, Symbol] = field(default_factory=dict)
+
+    def find(self, sym: str) -> Symbol | None:
+        """The entry of a symbol in normal form; a macro with an argument, as `\\abs{x}`, finds `\\abs`."""
+        if sym in self.keys:
+            return self.keys[sym]
+        m = re.match(r"^(\\[A-Za-z]+)[{(]", sym)
+        return self.keys.get(m.group(1)) if m else None
+
+    def expand(self, md: str) -> str:
+        """Replace each macro of the registry in the mathematics of a Markdown text by its LaTeX, so that the PDF and
+        the MathML of the EPUB show the same thing. Code blocks and inline code keep their text."""
+        macros = {s.macro: s for s in self.symbols if s.macro}
+        if not macros:
+            return md
+        rx = re.compile(r"(" + "|".join(re.escape(m) for m in sorted(macros, key=len, reverse=True)) + r")(?![A-Za-z])")
+
+        def once(text: str) -> str:
+            out, pos = [], 0
+            for x in rx.finditer(text):
+                if x.start() < pos:
+                    continue
+                sym = macros[x.group(1)]
+                body, end = sym.latex, x.end()
+                for k in range(1, sym.args + 1):
+                    arg, end = _argument(text, end)
+                    body = body.replace(f"#{k}", arg)
+                out.append(text[pos:x.start()] + "{" + body + "}")
+                pos = end
+            return "".join(out) + text[pos:]
+
+        def one(m: re.Match) -> str:
+            text = m.group(0)
+            for _ in range(5):           # a macro whose LaTeX holds another macro
+                if not rx.search(text):
+                    break
+                text = once(text)
+            return text
+
+        chunks = re.split(r"(^(?:`{3,}|~{3,})[^\n]*\n(?:.*?\n)?(?:`{3,}|~{3,})[ \t]*$)", md, flags=re.M | re.S)
+        for k in range(0, len(chunks), 2):
+            keep: list[str] = []
+
+            def hold(m: re.Match, keep=keep) -> str:
+                keep.append(m.group(0))
+                return f"\x00{len(keep) - 1}\x00"
+
+            t = _INLINE_CODE.sub(hold, chunks[k])
+            t = _MATHS.sub(one, t)
+            chunks[k] = re.sub(r"\x00(\d+)\x00", lambda m, keep=keep: keep[int(m[1])], t)
+        return "".join(chunks)
+
+
+_MATHS = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
+_INLINE_CODE = re.compile(r"`[^`\n]*`")
+
+
+def _argument(text: str, pos: int) -> tuple[str, int]:
+    """The argument of a macro at `pos`: a group in braces, or one character; with the place after it."""
+    while pos < len(text) and text[pos] == " ":
+        pos += 1
+    if pos < len(text) and text[pos] == "{":
+        depth = 0
+        for j in range(pos, len(text)):
+            depth += {"{": 1, "}": -1}.get(text[j], 0)
+            if depth == 0:
+                return text[pos + 1:j], j + 1
+    return text[pos:pos + 1], pos + 1
+
+
+def _reg_line(lines: list[str], text: str, start: int = 0) -> int:
+    for i in range(start, len(lines)):
+        if text and text in lines[i]:
+            return i + 1
+    return 1
+
+
+def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diags) -> Notation:
+    """Read notation/registry.yaml (S003 for its fields, C008 for a symbol given twice, C007 a warning for a symbol
+    other than a plain letter with no macro). An absent file is an empty registry."""
+    reg = Notation()
+    rel = "notation/registry.yaml"
+    path = os.path.join(root, rel)
+    if not os.path.exists(path):
+        return reg
+    text = open(path, encoding="utf-8").read()
+    lines = text.split("\n")
+    try:
+        data = yaml.safe_load(text) or []
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        diags.fault(rel, mark.line + 1 if mark else 1, 1, "S003", f"the YAML does not parse: {e}")
+        return reg
+    if not isinstance(data, list):
+        diags.fault(rel, 1, 1, "S003", "the notation registry is a list of symbols")
+        return reg
+    at = 0
+    for d in data:
+        if not isinstance(d, dict) or not isinstance(d.get("latex"), str) or not d["latex"].strip():
+            diags.fault(rel, 1, 1, "S003", f"a symbol needs `latex`: {d!r:.60}")
+            continue
+        line = _reg_line(lines, "latex:", at)
+        at = line
+        s = Symbol(d["latex"].strip(), str(d.get("meaning") or ""), str(d.get("volume") or ""),
+                   str(d.get("concept") or ""), str(d.get("macro") or ""), path=rel, line=line)
+
+        def bad(msg: str, code: str = "S003", line=line, s=s):
+            diags.fault(rel, line, 1, code, f"the symbol {s.latex}: {msg}")
+
+        for k in sorted(set(d) - REG_FIELDS):
+            bad(f"`{k}` is not a field of a symbol")
+        if not s.meaning:
+            bad("`meaning` is missing")
+        if s.volume not in codes:
+            bad(f"`volume` must be the code of a volume of the series, not {s.volume or 'nothing'}")
+        if concept_ids is not None and s.concept and s.concept not in concept_ids:
+            bad(f"the concept {s.concept} is not in concepts/")
+        if s.macro and not _MACRO.match(s.macro):
+            bad(f"the macro {s.macro} must be a backslash and letters")
+            s.macro = ""
+        args = d.get("args") or 0
+        if not isinstance(args, int) or isinstance(args, bool) or not 0 <= args <= 9:
+            bad("`args` must be a number from 0 to 9")
+            args = 0
+        s.args = args
+        if args and not s.macro:
+            bad("a symbol with arguments needs a macro")
+        for loc in d.get("local") or []:
+            if not isinstance(loc, dict) or not _SCOPE.match(str(loc.get("scope") or "")) or not loc.get("meaning"):
+                bad("each `local` entry needs a scope (CODE or CODE/NN-chapter) and a meaning")
+                continue
+            if loc["scope"] in s.local:
+                bad(f"two local meanings for the scope {loc['scope']}", "C008")
+            s.local[loc["scope"]] = str(loc["meaning"])
+        for k in s.keys:
+            old = reg.keys.get(k)
+            if old is not None:
+                bad(f"the symbol is in the registry twice, with two meanings in one scope; the first is at line "
+                    f"{old.line}", "C008")
+                break
+        else:
+            reg.symbols.append(s)
+            for k in s.keys:
+                reg.keys[k] = s
+        if not s.macro and not plain(norm_math(s.latex)):
+            diags.warn(rel, line, 1, "C007", f"the symbol {s.latex} has no macro",
+                       "give it a macro, so that the text and the tables write it one way")
+    return reg
+
+
+def check_tables(volume, rows: list[Row], reg: Notation, homes: dict[str, list[str]], diags):
+    """C007: each symbol of the table of a chapter is in the registry, and each symbol of the registry whose concept
+    has its home in a chapter is in the table of that chapter. C008: the meaning in the table is the meaning of the
+    registry in the scope of the chapter. `homes` gives the concept ids homed in each chapter number."""
+    chapters = {str(ch.num): ch for ch in volume.chapters}
+    seen: dict[str, set[int]] = {}
+    for r in rows:
+        ch = chapters.get(r.chapter)
+        ckey = f"{volume.code}/{ch.folder}" if ch else volume.code
+        for sym, meaning, aligned in meanings(r):
+            e = reg.find(sym)
+            if e is None:
+                diags.fault(r.path, r.line, 1, "C007", f"the symbol {r.cell} of the table is not in "
+                            "notation/registry.yaml")
+                continue
+            seen.setdefault(r.chapter, set()).add(id(e))
+            want = e.meaning_in(volume.code, ckey)
+            if aligned and not same_meaning(meaning, want):
+                diags.fault(r.path, r.line, 1, "C008", f"the symbol {r.cell} means \"{meaning}\" here, but the "
+                            f"registry gives \"{want}\"", f"add a local meaning for {ckey} to notation/registry.yaml")
+    for ch in volume.chapters:
+        ids = set(homes.get(str(ch.num), []))
+        for e in reg.symbols:
+            if e.concept in ids and e.volume == volume.code and id(e) not in seen.get(str(ch.num), set()):
+                where = ch.summary.rel if ch.summary else ch.yaml_rel
+                diags.fault(where, 1, 1, "C007", f"the chapter introduces the symbol {e.macro or e.latex} "
+                            f"({e.meaning}), but its table of symbols does not list it")

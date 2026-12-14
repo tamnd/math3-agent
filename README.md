@@ -49,12 +49,54 @@ The build reads the whole series twice. The first pass collects every label of e
 
 The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program or the style changes.
 
+## What `mhb check` checks
+
+Each problem has a code, a file and a line. A fault makes the check fail; a warning does not.
+
+| Codes | What they check |
+| --- | --- |
+| S001 to S005 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules |
+| W001 to W005 | Dashes and the ellipsis character, words on the banned list, sentences of more than 35 words, too many passive sentences, informal words |
+| B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over |
+| C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |
+| R001 to R005 | Labels, references, citations, released labels, works cited nowhere, and figures that come before the text refers to them |
+
+The pages of a chapter come from the last build when the chapter has not changed since, in `.cache/pages/<code>.json`; otherwise `mhb check` estimates them from the words, the displays and the figures.
+
+### Concepts
+
+Each concept is an entry in `concepts/<shelf>.yaml`:
+
+```yaml
+- id: linear-map
+  term: {en: linear map}
+  forms: {en: [linear maps]}
+  home: A1/03-maps/01-linear-maps
+  requires: [vector-space]
+```
+
+The home section writes the term in bold once, as `**linear map**`. Every other place writes `[[linear-map]]`, or `[[linear-map|linear maps]]` for other words. The PDF prints the term with a link to its home, and at the first use in a chapter whose home is elsewhere, "A1 §3.1" in the margin. A reference before the home is a fault, unless it is marked forward: `[[linear-map>]]`. A concept of a volume that is not a prerequisite may appear only in a Link section, a heading with `{#sec:... link=A1}`.
+
+### Notation
+
+`notation/registry.yaml` lists each symbol with its LaTeX, its macro, its meaning, the volume that introduces it and the concept it belongs to. The macros are written out in the mathematics of the PDF and the EPUB. The table of symbols in the summary of a chapter must agree with the registry, and a meaning that differs in one chapter needs a `local` entry for that scope.
+
+### Allowances
+
+A comment on the line before a problem allows it, with a reason:
+
+```markdown
+<!-- mhb:allow W003 the list of steps reads best as one sentence -->
+```
+
+A comment with no reason is a fault, and a comment that allows nothing is a warning. `mhb check --allowed` lists the allowances that were used.
+
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
 | `mhb/` | The Python package `mhb` |
-| `mhb/i18n/` | The fixed words of the outputs, one file for each language |
+| `mhb/i18n/` | The fixed words of the outputs and the word lists of the prose checks, one folder for each language |
 | `tex/math3.sty` | The LaTeX style of the PDF |
 | `filters/mhb.lua` | The pandoc filter from the Markdown of a volume to LaTeX and EPUB |
 | `web/book.css` | The style of the EPUB |

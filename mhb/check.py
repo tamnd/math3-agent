@@ -1,12 +1,26 @@
 """The checks of `mhb check`.
 
-The checks run in three steps, and each diagnostic has a code of the list of codes, a file, a line and a column:
+Each diagnostic has a code of the list of codes, a file, a line and a column. The checks run in these steps:
 
-1. The loader reads series.yaml, volume.yaml, chapter.yaml and the tree (S001, S003).
-2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005).
+1. The loader reads series.yaml, volume.yaml, chapter.yaml and the tree (S001, S003), the concept registry
+   concepts/*.yaml (S003, C002 for a home that is no section, C005 for the graph) and the notation registry
+   notation/registry.yaml (S003, C007, C008).
+2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), and the prose
+   checks of prose.py on each Markdown file (W002 to W005).
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels
-   with a wrong prefix or defined twice (R001), references to no label (R002), citations of works that are not in
-   refs/ (R005), an exercise with two solutions or two hints (E002), and figures with no program (F001).
+   with a wrong prefix or defined twice (R001), references to no label (R002), figures that come before the text
+   refers to them (R004), citations of works that are not in refs/ (R005), an exercise with two solutions or two
+   hints (E002), figures with no program (F001), bold terms that are not at the home of their concept (C001),
+   concepts used before their home (C003) or from a volume that is not a prerequisite (C006), references to a Link
+   section (C006), and the promises, forward references to concepts with no home (C009, listed).
+4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
+   in the `concepts` of its chapter (C002); the tables of symbols agree with the notation registry (C007, C008); each
+   chapter has the parts of its anatomy (S002); and the pages keep to the budgets (B001, B002).
+5. For the whole series: each released label still exists (R003), and each record of refs/ is cited (R005, a
+   warning).
+
+A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
+diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
 
 The diagnostics come out sorted by file and line. A fault fails the check; a warning does not.
 """
@@ -14,35 +28,191 @@ The diagnostics come out sorted by file and line. A fault fails the check; a war
 from __future__ import annotations
 
 import os
+import re
+from dataclasses import dataclass
 
-from . import style
+from . import budget, notation, prose, style
 from .book import Book
+from .content import _line_of
 from .diag import FAULT, WARNING, Diags
 
+ALLOW = re.compile(r"^\s*(?:<!--|#)\s*mhb:allow\s+([A-Z][0-9]{3}(?:\s*,\s*[A-Z][0-9]{3})*)\s*(.*?)\s*(?:-->)?\s*$")
+WARNINGS = ("W003", "W004", "W005")
 
-def _style(book: Book, diags: Diags):
+
+@dataclass(frozen=True)
+class Allowance:
+    path: str
+    line: int          # the line of the comment
+    codes: tuple[str, ...]
+    reason: str
+    used: int = 0      # the diagnostics it allowed
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {', '.join(self.codes)} allowed ({self.used}): {self.reason}"
+
+
+def _files(book: Book):
+    """(path, relative path) of each Markdown and YAML file under content/."""
     base = os.path.join(book.root, "content")
     for d, dirs, files in os.walk(base):
         dirs.sort()
         for name in sorted(files):
-            if not name.endswith((".md", ".yaml")):
+            if name.endswith((".md", ".yaml")):
+                path = os.path.join(d, name)
+                yield path, os.path.relpath(path, book.root).replace(os.sep, "/")
+
+
+def _style(book: Book, diags: Diags):
+    words = prose.load_words(book.root, book.s.lang)
+    for path, rel in _files(book):
+        text = open(path, encoding="utf-8").read()
+        found = style.check_text(text, rel.endswith(".md"))
+        if rel.endswith(".md"):
+            found += prose.check(text, words)
+        for f in found:
+            add = diags.warn if f.code in WARNINGS else diags.fault
+            add(rel, f.line, f.col, f.code, f.message, f.hint)
+
+
+def _concepts(book: Book, v, conv, diags: Diags):
+    """C002: each concept homed in the volume has its bold term at its home, and chapter.yaml lists the concepts
+    homed in the chapter."""
+    reg = book.concepts
+    for c in reg.concepts.values():
+        if c.home and c.home.volume == v.code and c.id not in conv.bolded:
+            diags.fault(c.path, c.line, 1, "C002", f"the concept {c.id} has no bold term **{c.term_of()}** at its "
+                        f"home {c.home_key}", f"write **{c.term_of()}** where {c.home.file} defines it")
+    for ch in v.chapters:
+        homed = {c.id for c in reg.concepts.values() if c.home and c.home.volume == v.code
+                 and c.home.chapter == ch.num}
+        for cid in ch.concepts:
+            c = reg.get(cid)
+            line = _line_of(book.root, ch.yaml_rel, cid)
+            if c is None:
+                diags.fault(ch.yaml_rel, line, 1, "C002", f"`concepts` names {cid}, which is not in concepts/")
+            elif cid not in homed:
+                diags.fault(ch.yaml_rel, line, 1, "C002", f"`concepts` names {cid}, whose home is "
+                            f"{c.home_key or 'not set'}, not this chapter")
+        for cid in sorted(homed - set(ch.concepts)):
+            diags.fault(ch.yaml_rel, _line_of(book.root, ch.yaml_rel, "concepts"), 1, "C002",
+                        f"the chapter is the home of the concept {cid}, but `concepts` does not list it")
+
+
+def _anatomy(v, diags: Diags):
+    """S002: a chapter has its opening (index.md) with a figure and then a list of goals, at least one section,
+    notes, a summary and exercises."""
+    for ch in v.chapters:
+        missing = [name for name, f in (("index.md", ch.index), ("notes.md", ch.notes), ("summary.md", ch.summary),
+                                        ("exercises.md", ch.exercises)) if f is None]
+        if not ch.sections:
+            missing.insert(0, "section file")
+        if missing:
+            diags.fault(ch.yaml_rel, 1, 1, "S002", f"chapter {ch.num} has no {', no '.join(missing)}",
+                        "a chapter has an opening, sections, notes, a summary and exercises")
+        if ch.index is None:
+            continue
+        body = ch.index.body
+        fig = re.search(r"^:::+\s*figure\b", body, re.M)
+        goals = re.search(r"^(?:[-*+]|\d+\.)\s+\S", body, re.M)
+        if not fig:
+            diags.fault(ch.index.rel, 1, 1, "S002", "the opening of the chapter has no figure")
+        if not goals:
+            diags.fault(ch.index.rel, 1, 1, "S002", "the opening of the chapter has no list of goals")
+        if fig and goals and goals.start() < fig.start():
+            line = ch.index.line0 + body[:goals.start()].count("\n")
+            diags.fault(ch.index.rel, line, 1, "S002", "the goals come before the opening figure")
+
+
+def _released(book: Book, diags: Diags):
+    """R003: each label of .mhb/labels-released.txt is still defined."""
+    rel = ".mhb/labels-released.txt"
+    p = os.path.join(book.root, rel)
+    if not os.path.exists(p):
+        return
+    for i, ln in enumerate(open(p, encoding="utf-8").read().split("\n"), 1):
+        key = ln.split("#")[0].strip()
+        if key and key not in book.state.labels:
+            diags.fault(rel, i, 1, "R003", f"the released label {key} is gone",
+                        "a released label stays: put it back, or keep it on the block that took its place")
+
+
+def _uncited(book: Book, cited: set[str], diags: Diags):
+    """R005 (warning): each record of refs/ is cited by the text, an exercise or a chapter.yaml."""
+    for v in book.volumes:
+        for ch in v.chapters:
+            cited.update(ch.sources)
+    for key, r in sorted(book.refs.refs.items()):
+        if key not in cited:
+            diags.warn(os.path.relpath(r.path, book.root).replace(os.sep, "/"), 1, 1, "R005",
+                       f"the record {key} is cited nowhere")
+
+
+def allowances(book: Book, diags: Diags) -> tuple[Diags, list[Allowance]]:
+    """Drop the diagnostics that a comment on the line before allows. A comment with no reason is a fault, and a
+    comment that allows nothing is a warning."""
+    texts: dict[str, list[str]] = {}
+
+    def lines(rel: str) -> list[str]:
+        if rel not in texts:
+            try:
+                texts[rel] = open(os.path.join(book.root, rel), encoding="utf-8").read().split("\n")
+            except OSError:
+                texts[rel] = []
+        return texts[rel]
+
+    found: dict[tuple[str, int], Allowance] = {}
+    keep = Diags()
+    for d in diags:
+        ls = lines(d.path) if d.line > 1 else []
+        m = ALLOW.match(ls[d.line - 2]) if 1 < d.line <= len(ls) + 1 else None
+        codes = tuple(c.strip() for c in m.group(1).split(",")) if m else ()
+        if m and d.code in codes and m.group(2):
+            a = found.get((d.path, d.line - 1)) or Allowance(d.path, d.line - 1, codes, m.group(2))
+            found[(d.path, d.line - 1)] = Allowance(a.path, a.line, a.codes, a.reason, a.used + 1)
+            continue
+        keep.append(d)
+    for _, rel in _files(book):
+        for i, ln in enumerate(lines(rel), 1):
+            if "mhb:allow" not in ln:
                 continue
-            path = os.path.join(d, name)
-            rel = os.path.relpath(path, book.root).replace(os.sep, "/")
-            text = open(path, encoding="utf-8").read()
-            for f in style.check_text(text, name.endswith(".md")):
-                diags.fault(rel, f.line, f.col, f.code, f.message)
+            m = ALLOW.match(ln)
+            if not m:
+                keep.fault(rel, i, 1, "S004", "an mhb:allow comment needs a code, as <!-- mhb:allow W003 reason -->")
+            elif not m.group(2):
+                keep.fault(rel, i, 1, "S004", "an mhb:allow comment needs a reason after the code")
+            elif (rel, i) not in found:
+                keep.warn(rel, i, 1, "S004", f"the mhb:allow comment allows nothing: the next line has no "
+                          f"{m.group(1)}")
+    return keep, sorted(found.values(), key=lambda a: (a.path, a.line))
 
 
 def check(book: Book, codes: list[str] | None = None) -> Diags:
     """All diagnostics of the volumes `codes` (all volumes when None). The loader and the first pass always read the
-    whole series, because references cross volumes."""
+    whole series, because references cross volumes. The allowances are in the attribute `allowed` of the result."""
     _style(book, book.diags)
     book.collect()
+    cited: set[str] = set()
+    all_codes = [v.code for v in book.volumes]
     for v in book.volumes:
-        if codes is None or v.code in codes:
-            book.markdown(v)
-    out = Diags(sorted(set(book.diags), key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
+        if codes is not None and v.code not in codes:
+            continue
+        _, _, conv = book.markdown(v)
+        cited |= conv.cited_all
+        _concepts(book, v, conv, book.diags)
+        homes: dict[str, list[str]] = {}
+        for c in book.concepts.concepts.values():
+            if c.home and c.home.volume == v.code:
+                homes.setdefault(str(c.home.chapter), []).append(c.id)
+        notation.check_tables(v, notation.collect(v), book.notation, homes, book.diags)
+        _anatomy(v, book.diags)
+        budget.check(book.root, v, all_codes, book.diags)
+    _released(book, book.diags)
+    if codes is None:
+        _uncited(book, cited, book.diags)
+    kept, allowed = allowances(book, Diags(dict.fromkeys(book.diags)))
+    out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
+    out.allowed = allowed
     return out
 
 

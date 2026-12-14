@@ -16,7 +16,7 @@ import json
 import os
 import re
 
-from . import content, index, notation, solutions
+from . import concepts, content, index, notation, solutions
 from .content import Chapter, File, Volume
 from .diag import Diags
 from .md import Converter, State
@@ -35,6 +35,9 @@ class Book:
         self.refs = Refs(os.path.join(self.root, "refs"))
         self.state = State()
         self.state.lean = self._lean()
+        self.codes = {v.code for v in self.volumes}
+        self.concepts = concepts.load(self.root, self.content, self.diags)
+        self.notation = notation.load_registry(self.root, self.codes, set(self.concepts.concepts), self.diags)
         self._collected = False
 
     def _lean(self) -> dict[str, dict]:
@@ -57,7 +60,8 @@ class Book:
 
     def converter(self, v: Volume, collect: bool = False) -> Converter:
         return Converter(v, self.s, self.state, self.refs, self.root, self.figdir(v), collect=collect,
-                         diags=self.diags)
+                         diags=self.diags, concepts=self.concepts,
+                         allowed=concepts.closure(self.volumes, v.code), codes=self.codes)
 
     def collect(self):
         """The first pass: the labels of the whole series."""
@@ -80,8 +84,10 @@ class Book:
     # ------------------------------------------------------------------ the parts of a volume
     def _volume(self, v: Volume, conv: Converter) -> str:
         out = []
+        vi = self.volumes.index(v)
         for f in v.front:
             conv.start_chapter("")
+            conv.at("", (vi, 0, 0))
             out.append(conv.heading(1, f, "", f"sec:{f.slug}"))
             out.append(conv.file(f, "front"))
         for ch in v.chapters:
@@ -90,24 +96,30 @@ class Book:
             letter = chr(ord("A") + i)
             conv.start_chapter(letter)
             title = self.s("appendix.title", letter=letter, title=f.title)
+            conv.at(concepts.file_key(v.code, "99-back", os.path.basename(f.path)), (vi, 10**6, i))
             out.append(conv.heading(1, File(f.path, f.rel, {**f.fm, "title": title}, f.body, f.line0, f.text), "",
                                     f"sec:{f.slug}"))
             out.append(conv.file(f, "back"))
         if not conv.collect:
             out += [a for a in (self._solutions(v, conv), self._notation(v, conv), self._index(conv)) if a]
-        return "\n\n".join(x.strip("\n") + "\n" for x in out if x.strip())
+        md = "\n\n".join(x.strip("\n") + "\n" for x in out if x.strip())
+        return md if conv.collect else self.notation.expand(md)   # the macros of the registry, for LaTeX and MathML
 
     def _chapter(self, v: Volume, ch: Chapter, conv: Converter) -> str:
         n = str(ch.num)
         conv.start_chapter(n)
+        vi = self.volumes.index(v)
         head = File(os.path.join(ch.dir, "chapter.yaml"), ch.yaml_rel, {"title": ch.title}, "", 1, "")
         out = [conv.heading(1, head, n, ch.label)]
         if ch.index:
+            conv.at(concepts.file_key(v.code, ch.folder, "index.md"), (vi, ch.num, concepts.INDEX))
             out.append(conv.file(ch.index, "index"))
         for k, f in enumerate(ch.sections, 1):
+            conv.at(concepts.file_key(v.code, ch.folder, os.path.basename(f.path)), (vi, ch.num, k))
             out.append(conv.heading(2, f, f"{n}.{k}", f"sec:{f.slug}"))
             out.append(conv.file(f, "section"))
         conv.sec = n
+        conv.at(f"{v.code}/{ch.folder}/parts", (vi, ch.num, concepts.PARTS))
         for f, part in ((ch.notes, "notes"), (ch.summary, "summary"), (ch.exercises, "exercises")):
             if f is None:
                 continue

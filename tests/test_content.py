@@ -21,7 +21,7 @@ def test_the_sample_loads(handbook):
     ch = y1.chapters[0]
     assert (ch.num, ch.folder, ch.title, ch.label) == (1, "01-small-numbers", "Small numbers", "sec:small-numbers")
     assert [f.slug for f in ch.sections] == ["sets", "pairs"]
-    assert ch.figures == ["y1-dots"] and ch.solutions is not None and ch.notes is None
+    assert ch.figures == ["y1-dots"] and ch.solutions is not None and ch.notes is not None
     assert ch.sections[0].line0 == 4
 
 

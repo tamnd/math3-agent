@@ -1,6 +1,6 @@
 """mhb: check the source of the handbook and build its volumes.
 
-    mhb check  [--volume A1,A2|all] [--format text|json|github]
+    mhb check  [--volume A1,A2|all] [--format text|json|github] [--allowed]
     mhb build  [--volume A1|all] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
     mhb figs   [--volume A1|all] [--only NAME] [--force]
     mhb number [--volume A1|all]
@@ -82,8 +82,13 @@ def cmd_check(args) -> int:
     book = load(args)
     diags = check(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)])
     print_diags(diags, args.format)
+    allowed = getattr(diags, "allowed", [])
+    if args.allowed:
+        for a in allowed:
+            print(a)
     faults, warns = counts(diags)
-    print(f"{faults} faults, {warns} warnings", file=sys.stderr)
+    extra = f", {sum(a.used for a in allowed)} allowed" if allowed else ""
+    print(f"{faults} faults, {warns} warnings{extra}", file=sys.stderr)
     return 1 if faults else 0
 
 
@@ -200,6 +205,7 @@ def main(argv=None) -> int:
     c = sub.add_parser("check", parents=[common], help="check the source and print the diagnostics")
     c.add_argument("--volume", default="all")
     c.add_argument("--format", choices=("text", "json", "github"), default="text")
+    c.add_argument("--allowed", action="store_true", help="list the mhb:allow comments and what each allows")
     b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
     b.add_argument("--volume", default="all")
     b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")
