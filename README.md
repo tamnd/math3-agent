@@ -121,6 +121,22 @@ uv run mhb build --root testdata/handbook --volume Z0     # testdata/handbook/bu
 
 When the format gets a new form, add it to Z0 and to the list in `tests/test_z0.py`.
 
+## The website
+
+The site https://math3.tamnd.com is built and deployed from here. Its static sources (the HTML, CSS, JavaScript, fonts and page layout in `shell/`, and `wrangler.jsonc`) are in [tamnd/math3](https://github.com/tamnd/math3); the tools that turn them into the deployed folder are in `site/` of this repository. Give the checkout of tamnd/math3 with `--site`, or set `$MATH3_SITE`, or run the command in that folder.
+
+```sh
+git clone https://github.com/tamnd/math3 ../math3
+mhb site gen --site ../math3            # write the computed figures of the home page into shell/index.html
+mhb site build --site ../math3 --check  # assemble ../math3/public/, render the math with KaTeX, check the pages
+mhb site check --site ../math3          # check public/ as it is
+mhb site deploy --site ../math3         # build, check, then npx -y wrangler@4 deploy
+```
+
+The build needs Python 3, rsync, and Node with npm. It installs KaTeX from `site/package-lock.json` with `npm ci` into `$MHB_NODE_DIR` (default `~/.cache/mhb/node`), once for each version of the lock file. `tex.mjs` replaces each `<span class="tex">` and `<div class="tex-d">` of a page with the output of KaTeX, and keeps the punctuation after a formula on its line in a `<span class="nobr">`. `check_site.py` fails on a broken local link, a page without language, title or main landmark, an inline script or style, math that KaTeX did not render, a dash, or a word of the banned list.
+
+The deploy needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. When they are not in the environment, `site/deploy.sh` reads them from `$HOME/data/.env`, or from the file in `MATH3_ENV`, and never prints them. Each script also runs without `mhb`, for example `bash site/build.sh --check ../math3`.
+
 ## Layout
 
 | Path | What it holds |
@@ -130,6 +146,7 @@ When the format gets a new form, add it to Z0 and to the list in `tests/test_z0.
 | `tex/math3.sty` | The LaTeX style of the PDF |
 | `filters/mhb.lua` | The pandoc filter from the Markdown of a volume to LaTeX and EPUB |
 | `web/book.css` | The style of the EPUB |
+| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `gen.py` (the computed figures of the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |

@@ -5,6 +5,7 @@
     mhb figs   [--volume A1|all] [--only NAME] [--force]
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
+    mhb site build|check|gen|deploy [--site DIR]   (the website, see mhb/website.py)
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $MHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
@@ -23,7 +24,7 @@ import shutil
 import subprocess
 import sys
 
-from . import __version__
+from . import __version__, website
 from .paths import ASSETS, HERE
 
 
@@ -254,12 +255,14 @@ def main(argv=None) -> int:
     t.add_argument("--lang", default="all", help="a list of language tags (default all but English)")
     t.add_argument("--volume", default="all")
     t.add_argument("--files", action="store_true", help="list each file that is not current, with its hash")
+    website.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return int(e.code or 0) and 2
     args.root = getattr(args, "root", "")
-    cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n}
+    cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
+            "site": website.cmd_site}
     return cmds[args.cmd](args)
 
 
