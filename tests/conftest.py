@@ -218,6 +218,7 @@ BASE = {
         type: book
         authors: [Euclid]
         title: Elements
+        publisher: Green Lion Press
         year: -300
     """,
     "figs/Y1/y1-dots.py": '''

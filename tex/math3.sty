@@ -225,6 +225,9 @@
 
 % ------------------------------------------------------------------ code
 \DefineVerbatimEnvironment{mhbverbatim}{Verbatim}{fontsize=\small,commandchars=\\\{\}}
+% the file of a Go listing, over it in small grey type, and kept on the page of the listing as a heading is
+\newcommand\mhbcodesrc[1]{\par\addvspace{6pt plus 2pt}\noindent{\footnotesize\color{mhbmuted}#1}\par\nobreak
+  \vspace{1pt}\@afterheading}
 
 % ------------------------------------------------------------------ the boxes of a chapter
 % \begin{mhbpitfall}{Title} ... \end{mhbpitfall}: a box with its title set on the frame

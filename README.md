@@ -48,6 +48,19 @@ The version in the file names comes from `git describe --tags` in the handbook, 
 
 The build reads the whole series twice. The first pass collects every label of every volume, so that a reference from A2 to a theorem of A1 prints as "A1, Theorem 4.2". The second pass writes the Markdown of the volume: the chapters with their numbered blocks, the answers to the checks at the end of each chapter, the works cited, and then the appendices Solutions, Notation and Index. Pandoc and `filters/mhb.lua` turn it into LaTeX for `tex/math3.sty`, and Tectonic runs until the cross references are stable. The EPUB uses the same Markdown with `web/book.css`.
 
+A Go listing is a fence with the region of a file of `examples/`:
+
+~~~md
+```go file=examples/A1/mat/vec.go region=dot
+// Dot returns the dot product u1*v1 + ... + un*vn.
+...
+```
+~~~
+
+Pandoc does not read such a fence as code, so mhb writes it as `{.go data-file="..." data-region="..."}`, and the PDF, the EPUB and the web reader all show a listing in colour with the name of its file over it in small grey type.
+
+A work of `refs/<key>.yaml` gives its fields as the docstring of `mhb/refs.py` lists them. `journal` (of an article) and `booktitle` (of a chapter in a book) are other names for `venue`, so the list of works cited prints them.
+
 The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program or the style changes.
 
 ## What `mhb check` checks
@@ -56,12 +69,13 @@ Each problem has a code, a file and a line. A fault makes the check fail; a warn
 
 | Codes | What they check |
 | --- | --- |
-| S001 to S005 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules |
+| S001 to S006 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules. S006 is a `$` that pandoc does not read as inline math, so the page prints the dollar sign: an opening `$` must have no space after it, a closing `$` no space before it and no digit after it. Code, display math and `\$` are not checked |
 | W001 to W006 | Dashes and the ellipsis character, words on the banned list (the handbook's `style/banned.yaml` with `entries:`, else the list of mhb), sentences of more than 35 words, too many passive sentences, informal words, and words banned only in one sense (a warning) |
 | B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over in pages counted by a build |
 | C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |
 | I003 | The strings of each language: each message parses and uses the values of the English message |
-| R001 to R005 | Labels, references, citations, released labels, works cited nowhere, and figures that come before the text refers to them |
+| R001 to R006 | Labels, references, citations, released labels, works cited nowhere, figures that come before the text refers to them, and the records of `refs/`. R006 is a fault for a record that is not YAML or whose `key` is not its file name, and a warning for a record with no title, year or authors, with no doi, url, isbn or publisher, or with a field that is not in the schema of `mhb/refs.py` (mhb does not print such a field) |
+| X001 | Each Go listing is a region of a file of `examples/`: the fence gives `file=` and `region=`, the file has the lines `// region <name>` and `// endregion`, and the listing is the same as the lines between them, apart from the indent of the whole listing. The fault gives the first line that differs |
 | L001 | In a volume with `lean_lib`, each definition, theorem, proposition, lemma and corollary has a tie in `lean/book.json` or `lean="none: <reason>"` with a reason, but not both. An entry with `deprecated: true` is no tie |
 | L002 | Each entry of `book.json` whose volume is in the series names a label of that volume, of a matching kind: a definition takes a Lean definition, inductive type, structure, instance or `def ... : Prop`; a theorem, proposition, lemma or corollary takes a theorem or a `def ... : Prop`; an algorithm takes a definition or a theorem; an exercise takes an exercise or a solution. Entries of other volumes and deprecated entries are not checked |
 | L003 | At the elementary, middle, high and undergraduate levels, each tie is complete, has no `sorry` and uses only `propext`, `Classical.choice` and `Quot.sound`; a theorem, proposition, lemma or corollary has a proof, not only a `def ... : Prop` (a theorem with the same label, or one whose `proves` names it). The stubs of the library Exercises are exempt |

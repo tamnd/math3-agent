@@ -1,0 +1,12 @@
+key: zagier1990
+type: article
+authors: [Don Zagier]
+title: A one-sentence proof that every prime p ≡ 1 (mod 4) is a sum of two squares
+journal: The American Mathematical Monthly
+volume: 97
+number: 2
+pages: "144"
+year: 1990
+doi: 10.2307/2323918
+open: false
+note: A proof in one sentence, by an involution on a finite set whose size is odd.

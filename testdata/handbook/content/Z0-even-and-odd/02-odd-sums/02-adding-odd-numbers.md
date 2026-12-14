@@ -32,6 +32,16 @@ $$
 
 The formula @eq:odd-sum turns a long sum into one multiplication. The sum of the odd numbers from $1$ to $99$ has $50$ terms, so it is $50^2 = 2500$. Many books prove it with the picture and no algebra [@nelsen1993].
 
+The listing adds the first $n$ odd numbers one at a time, as the table above does. The test beside it checks @thm:odd-sum for each $n$ up to $100$.
+
+```go file=examples/Z0/oddsum/oddsum.go region=sum
+s := 0
+for k := 1; k <= n; k++ {
+    s += 2*k - 1 // the k-th odd number
+}
+return s
+```
+
 ::: pitfall pit:last-term
 The last odd number of the sum is $2n - 1$, not $n$. The sum $1 + 3 + 5 + 7$ ends at $7$ and has $n = 4$ terms.
 :::

@@ -21,8 +21,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    (L003, L004), and the Lean boxes agree with the ties (L006).
 5. For the whole series: each entry of lean/book.json names a label of a matching kind (L002), book.json is clean
    and comes from the pin of EDITION (L005), each released label still exists (R003), each record of refs/ is cited
-   (R005, a warning), the list of languages is well formed (S003), and the strings of each language agree with
-   English (I003, in languages.py).
+   (R005, a warning) and keeps to the schema of refs.py (R006), the list of languages is well formed (S003), and the
+   strings of each language agree with English (I003, in languages.py).
 
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
@@ -173,6 +173,19 @@ def _uncited(book: Book, cited: set[str], diags: Diags):
                        f"the record {key} is cited nowhere")
 
 
+def _records(book: Book, diags: Diags):
+    """R006: each record of refs/ is YAML whose key is the name of its file (a fault), and has a title, a year, the
+    authors and a way to find the work, and only the fields of the schema in refs.py (a warning)."""
+    for err in book.refs.errors:
+        path, _, msg = err.partition(": ")
+        diags.fault(os.path.relpath(path, book.root).replace(os.sep, "/"), 1, 1, "R006", msg)
+    for _, r in sorted(book.refs.refs.items()):
+        for line, msg in book.refs.check(r):
+            hint = "the fields are in the docstring of mhb/refs.py; journal and booktitle are other names for venue"
+            diags.warn(os.path.relpath(r.path, book.root).replace(os.sep, "/"), line, 1, "R006", msg.split(": ", 1)[1],
+                       hint if "the field" in msg else "")
+
+
 def allowances(book: Book, diags: Diags) -> tuple[Diags, list[Allowance]]:
     """Drop the diagnostics that a comment on the line before allows. A comment with no reason is a fault, and a
     comment that allows nothing is a warning."""
@@ -240,6 +253,7 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
     languages.check_strings(book.root, book.diags)
     if codes is None:
         _uncited(book, cited, book.diags)
+        _records(book, book.diags)
     kept, allowed = allowances(book, Diags(dict.fromkeys(book.diags)))
     out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
     out.allowed = allowed

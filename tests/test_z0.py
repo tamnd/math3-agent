@@ -56,6 +56,7 @@ def test_z0_uses_each_form():
         "a reference to an equation": r"@eq:[a-z0-9-]+",
         "a reference to a figure": r"@fig:[a-z0-9-]+",
         "a code block": r"^```text$",
+        "a Go listing of a region of examples/": r"^```go file=examples/Z0/\S+\.go region=[a-z]+$",
         "a table": r"^\| --- \|",
         "a block quote": r"^> ",
         "an algorithm with a comment": r"^\d+\. \| .+ ▷ ",
@@ -94,3 +95,8 @@ def test_z0_builds_a_pdf(tmp_path):
     if shutil.which("pdftotext"):
         text = subprocess.run(["pdftotext", pdf, "-"], capture_output=True, text=True).stdout
         assert text.count("Contents") == 1
+        # the Go listing is code under the name of its file, not a run of text
+        assert re.search(r"examples/Z0/oddsum/oddsum\.go\s+s := 0\nfor k := 1; k <= n; k\+\+ \{", text)
+        # a URL with ~ prints as it is, and the journal of an article is printed
+        assert "https://mathcs.clarku.edu/~djoyce/java/elements/bookIX/bookIX.html" in text
+        assert re.search(r"The American\s+Mathematical Monthly 97\(2\), 144, 1990", text)

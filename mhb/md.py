@@ -84,6 +84,9 @@ _RAW_HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _SECTION_FILE = re.compile(r"^[0-9]{2}-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 _CONCEPT = re.compile(r"\[\[([a-z0-9]+(?:-[a-z0-9]+)*)(>)?(?:\|([^\[\]|\n]+))?\]\]")
 _COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
+_INFO = re.compile(r"^(`{3,}|~{3,})\s*([A-Za-z0-9_+#-]+)\s+(\S.*?)\s*$")   # ```go file=... region=...
+_REGION = re.compile(r"^\s*//\s*region\s+(\S+)\s*$")
+_ENDREGION = re.compile(r"^\s*//\s*endregion\b")
 
 
 def label_id(label: str) -> str:
@@ -167,6 +170,90 @@ class _Open:
     out_at: int = 0       # where the output of the block starts
     attrs: dict = field(default_factory=dict)
     depth: int = 0        # the blocks open inside a captured block
+
+
+@dataclass
+class _Listing:
+    """A Go listing that copies a region of a file of examples/, while the converter reads its code."""
+    file: str
+    region: str
+    start: int
+    lines: list[str] = field(default_factory=list)
+
+
+def _code_lines(lines: list[str]) -> list[str]:
+    """Code as the text and the file are compared: tabs as four spaces, no trailing space, no blank line at either
+    end, and the common indent removed."""
+    out = [ln.expandtabs(4).rstrip() for ln in lines]
+    while out and not out[0]:
+        out.pop(0)
+    while out and not out[-1]:
+        out.pop()
+    ind = min((len(ln) - len(ln.lstrip()) for ln in out if ln), default=0)
+    return [ln[ind:] for ln in out]
+
+
+def region(text: str, name: str) -> tuple[list[str], int] | None:
+    """The lines of a file of examples/ between `// region <name>` and the next `// endregion`, with the number of
+    the line of the marker; None when the file has no such region."""
+    lines = text.split("\n")
+    for k, ln in enumerate(lines):
+        m = _REGION.match(ln)
+        if m and m.group(1) == name:
+            body = []
+            for x in lines[k + 1:]:
+                if _ENDREGION.match(x):
+                    return body, k + 1
+                body.append(x)
+            return None
+    return None
+
+
+def dollars(ln: str) -> int | None:
+    """The index of the first dollar sign of a line that pandoc does not read as the start or the end of inline
+    mathematics, or None. Pandoc's rule: an opening $ has no space after it, and math ends at the next $ that has no
+    space before it and no digit after it. A $ escaped with a backslash, display math $$ ... $$ and code are left
+    alone. Math that runs on to the next line is not checked (the line ends inside it)."""
+    ln = _CODE.sub(lambda m: " " * len(m.group(0)), ln)
+    i, n = 0, len(ln)
+    while i < n:
+        c = ln[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c != "$":
+            i += 1
+            continue
+        if ln.startswith("$$", i):
+            j = ln.find("$$", i + 2)
+            if j < 0:
+                return None
+            i = j + 2
+            continue
+        if i + 1 >= n or ln[i + 1].isspace():
+            return i
+        j = i + 1
+        while j < n:
+            if ln[j] == "\\":
+                j += 2
+                continue
+            if ln[j].isspace():
+                k = j
+                while k < n and ln[k].isspace():
+                    k += 1
+                if k < n and ln[k] == "$":
+                    return i
+                j = k
+                continue
+            if ln[j] == "$":
+                break
+            j += 1
+        if j >= n:
+            return None
+        if j + 1 < n and ln[j + 1].isdigit():
+            return i
+        i = j + 1
+    return None
 
 
 def _flip(fence: str | None, ln: str) -> str | None:
@@ -465,6 +552,7 @@ class Converter:
         self._out: list[str] = []
         self._stack: list[_Open] = []
         self._display: int | None = None   # the output line where an open display starts
+        self._listing: _Listing | None = None   # the open Go listing
         fence: str | None = None
         for i, ln in enumerate(lines):
             top = self._stack[-1] if self._stack else None
@@ -484,7 +572,13 @@ class Converter:
                 was = fence
                 fence = _flip(fence, ln)
                 if was is None and fence:
-                    self._code_open(ln, i)
+                    ln = self._code_open(ln, i)
+                elif was and fence is None and self._listing is not None:
+                    self._emit(ln)
+                    self._code_close(i)
+                    continue
+                elif self._listing is not None:
+                    self._listing.lines.append(ln)
                 self._emit(ln)
                 continue
             if _CLOSE.match(ln):
@@ -522,10 +616,71 @@ class Converter:
                 ln = f"{head} {ln}"
         self._out.append(ln)
 
-    def _code_open(self, ln: str, i: int):
+    def _code_open(self, ln: str, i: int) -> str:
+        """Check the line that opens a code block, and give the line that pandoc reads. Pandoc takes an info string
+        of one word, or attributes in braces: ```go file=examples/A1/lu/lu.go region=factor is no code block for it,
+        so a Go listing becomes ```{.go data-file="..." data-region="..."}."""
         lang = re.sub(r"^(`{3,}|~{3,})\s*", "", ln).strip("{} .")
         if not lang:
             self.fault(i, "S004", "a code block needs a language, as ```text")
+        m = _INFO.match(ln)
+        if m:
+            fence, lang, rest = m.groups()
+            a = attrs(rest)
+            if not a or _ATTR.sub("", rest).strip():
+                self.fault(i, "S004", f"pandoc cannot read the code block ```{lang} {rest}",
+                           "write the language alone, as ```go, then file=... and region=... for a Go listing")
+                return f"{fence}{lang}"
+            self._listing = _Listing(a.get("file", ""), a.get("region", ""), i)
+            if a.get("file"):   # the name of the file, over the listing
+                self._emit(f'::: codesrc\n[`{a["file"]}`]{{latex-cmd="mhbcodesrc"}}\n:::\n')
+            return f"{fence}{{.{lang} " + " ".join(f'data-{k}="{v}"' for k, v in a.items()) + "}"
+        if lang == "go":
+            self.fault(i, "X001", "a Go listing needs file= and region=",
+                       "the Go code of the text comes from examples/: write ```go file=examples/<code>/<pkg>/<file>.go "
+                       "region=<name>, with the code between // region <name> and // endregion in that file")
+        return ln
+
+    def _code_close(self, i: int):
+        """The end of a Go listing: check it against its region."""
+        lst, self._listing = self._listing, None
+        self._check_listing(lst)
+
+    def _check_listing(self, lst: _Listing):
+        if self.collect:
+            return
+        i, name, f = lst.start, lst.region, lst.file
+        hint = f"the code between ``` and ``` is a copy of the lines between // region {name} and // endregion in {f}"
+        if not f or not name:
+            self.fault(i, "X001", "a Go listing needs file= and region=", hint)
+            return
+        path = os.path.normpath(os.path.join(self.root, f))
+        if not f.startswith("examples/") or not path.startswith(os.path.join(os.path.normpath(self.root), "examples")):
+            self.fault(i, "X001", f"the listing names {f}, which is not under examples/", hint)
+            return
+        if not os.path.isfile(path):
+            self.fault(i, "X001", f"the listing names {f}, which does not exist", hint)
+            return
+        got = region(open(path, encoding="utf-8").read(), name)
+        if got is None:
+            self.fault(i, "X001", f"{f} has no region {name}",
+                       f"mark the code in {f} with a line // region {name} before it and // endregion after it")
+            return
+        want, at = got
+        text, code = _code_lines(lst.lines), _code_lines(want)
+        if text == code:
+            return
+        k = next((k for k, (a, b) in enumerate(zip(text, code, strict=False)) if a != b), min(len(text), len(code)))
+        off = next((j for j, ln in enumerate(lst.lines) if ln.strip()), 0)   # the first line of code in the text
+        line = i + 1 + off + min(k, len(text) - 1) if text else i
+        fl = at + 1 + next((j for j, ln in enumerate(want) if ln.strip()), 0) + k
+        if k < len(text) and k < len(code):
+            msg = f"the listing differs from region {name} of {f}:{fl}: the file has {code[k].strip()!r}"
+        elif k < len(code):
+            msg = f"the listing stops before the end of region {name} of {f}: the file goes on at line {fl}"
+        else:
+            msg = f"the listing has more lines than region {name} of {f}"
+        self.fault(line, "X001", msg, hint + "; copy the region again")
 
     def _line(self, ln: str, i: int):
         """A line of text outside a code block."""
@@ -566,6 +721,17 @@ class Converter:
             self.fault(i, "S004", "footnotes are not allowed: put the note into the text or into notes.md")
         if re.search(r"!\[[^\]]*\]\(", bare):
             self.fault(i, "S004", "images are not allowed: draw a figure with a figure program")
+        self._dollars(ln, i)
+
+    def _dollars(self, ln: str, i: int):
+        """S006: a dollar sign that pandoc does not take for inline mathematics prints as it is."""
+        if self.collect:
+            return
+        k = dollars(ln)
+        if k is not None:
+            self.fault(i, "S006", "pandoc does not read this $ as inline math, and the page prints the dollar sign",
+                       "write no space after the opening $ and none before the closing $, and no digit right after "
+                       "it, as $c_1 =$ or $c_1 = 0$; write \\$ for a dollar sign", col=k + 1)
 
     def _equation(self, m: re.Match, i: int):
         key = m.group(2)
@@ -829,6 +995,7 @@ class Converter:
                 self._out.append(self.inline(ln, o.start + 1 + j))
                 continue
             num, bars, text = m.groups()
+            self._dollars(text, o.start + 1 + j)
             cm = ""
             if " ▷ " in text:
                 text, c = text.split(" ▷ ", 1)

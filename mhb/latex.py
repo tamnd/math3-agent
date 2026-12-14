@@ -93,10 +93,12 @@ def break_names(tex: str) -> str:
     margin."""
     tex = _TT.sub(lambda m: r"\texttt{" + _breaks(m[1]) + "}", tex)
     tex = _HREF.sub(lambda m: m[1] + "{" + _breaks(m[2]) + "}", tex)
-    return _PATH.sub(lambda m: _breaks(m[0]), tex)
+    # \url and the target of \href print their argument as it is, so a break there would print as text
+    return _URL_OR_PATH.sub(lambda m: m[0] if m[1] else _breaks(m[0]), tex)
 
 
-_PATH = re.compile(r"(?<![\\{\w/])[A-Z][A-Za-z0-9]*(?:/[A-Z][A-Za-z0-9]*)+(?![\w}])")
+_PATH = r"(?<![\\{\w/])[A-Z][A-Za-z0-9]*(?:/[A-Z][A-Za-z0-9]*)+(?![\w}])"
+_URL_OR_PATH = re.compile(r"(\\(?:url|href)\{(?:[^{}\\]|\\.)*\})|" + _PATH)
 
 
 _BARE_SCRIPT = re.compile(r"(?<!\\)([_^])(\\(?:math[a-z]+|operatorname\*?|text[a-z]*|boldsymbol)\{[^{}]*\})")

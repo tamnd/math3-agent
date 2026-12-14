@@ -3,17 +3,24 @@
     key: axler2024
     type: book            # book | article | inproceedings | thesis | report | standard | software | web | chapter
     authors: [Sheldon Axler]
+    last_names: []        # the last names, when they are not the last words of the authors
     title: Linear Algebra Done Right
     edition: 4
     publisher: Springer
+    school: ""            # the university of a thesis
     year: 2024
-    venue: ""             # the journal or the proceedings of an article
+    venue: ""             # the journal or the proceedings of an article; journal and booktitle are other names for it
     volume: ""
+    number: ""            # the issue, printed after the volume
     pages: ""
     doi: ""
     url: ""
     isbn: ""
     note: ""              # one line on what the reader gets from the work
+
+These fields are allowed and not printed: series (the series of a book), address (of the publisher), version and
+commit (of software), accessed (the date a web page was read) and open (the work is free to read). `mhb check` warns
+on any other field (R006).
 
 A citation in the text is [@axler2024], [@axler2024, Chapter 3] or [@axler2024; @strang2023]. It prints as
 "[Axler 2024, Chapter 3]" and links to the entry in the works cited at the end of the chapter.
@@ -50,6 +57,11 @@ def _last(name: str) -> str:
         if p in ("de", "van", "von", "der", "do", "da", "di", "le", "la") and i > 0:
             return " ".join(parts[i:])
     return parts[-1] if parts else name
+
+
+FIELDS = frozenset(("key", "type", "authors", "last_names", "title", "edition", "publisher", "school", "year",
+                    "venue", "journal", "booktitle", "volume", "number", "pages", "doi", "url", "isbn", "note",
+                    "series", "address", "version", "commit", "accessed", "open"))
 
 
 @dataclass
@@ -103,7 +115,7 @@ class Ref:
             parts.append(", ".join(x for x in (pub, d("year")) if x) + ".")
         else:
             parts.append(f"{title}.")
-            venue = d("venue")
+            venue = d("venue") or d("journal") or d("booktitle")
             if venue:
                 v = f"*{venue}*"
                 if d("volume"):
@@ -146,13 +158,19 @@ class Refs:
     def get(self, k: str) -> Ref | None:
         return self.refs.get(k)
 
-    def check(self, r: Ref) -> list[str]:
+    def check(self, r: Ref) -> list[tuple[int, str]]:
+        """The problems of a record, each with its line in the file (1 when it has none)."""
         out = []
         for k in ("title", "year"):
             if not r.get(k):
-                out.append(f"{r.key}: no {k}")
+                out.append((1, f"{r.key}: no {k}"))
         if not r.authors and r.get("type") not in ("standard", "software", "web"):
-            out.append(f"{r.key}: no authors")
+            out.append((1, f"{r.key}: no authors"))
         if not (r.get("doi") or r.get("url") or r.get("isbn") or r.get("publisher")):
-            out.append(f"{r.key}: no doi, url, isbn or publisher")
+            out.append((1, f"{r.key}: no doi, url, isbn or publisher"))
+        lines = open(r.path, encoding="utf-8").read().split("\n") if r.path else []
+        for k in r.data:
+            if str(k) not in FIELDS:
+                line = next((n for n, ln in enumerate(lines, 1) if ln.startswith(f"{k}:")), 1)
+                out.append((line, f"{r.key}: the field {k} is not in the schema of refs/, so mhb does not print it"))
         return out

@@ -4,6 +4,21 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-15
+
+### Added
+
+- S006 (fault): a `$` that pandoc does not read as inline math, so the page prints the dollar sign. Pandoc opens inline math only at a `$` with no space after it, and closes it only at a `$` with no space before it and no digit after it, so `the lines $c_1 = $ constant` printed two dollar signs in the PDF of A1. The check skips code, display math and `\$`, and it reads each line on its own. On the handbook at main it finds nothing; at the commit before the fix of A1, Chapter 5, it finds that line.
+- X001 (fault): a Go listing is the region of its file. The fence names `file=` and `region=`, the file is in `examples/` and has the lines `// region <name>` and `// endregion`, and the listing is the same as the lines between them, apart from the indent of the whole listing. The fault gives the first line that differs and the line of the file, and says to copy the region again. On the handbook at main the 10 listings of A1 match their regions.
+- R006: the records of `refs/` are checked. A record that is not YAML, or whose `key` is not its file name, is a fault. A record with no title, year or authors, or with no doi, url, isbn or publisher, or with a field out of the schema, gives a warning. The schema is in the docstring of `mhb/refs.py`, and it now lists `last_names`, `school`, `number`, `isbn`, `accessed` and `open`, and the fields that are allowed and not printed (`series`, `address`, `version`, `commit`). On the handbook at main it finds nothing.
+- Z0 has a Go listing of `examples/Z0/oddsum/oddsum.go`, a web page with `~` in its URL, and an article with `journal:`.
+
+### Fixed
+
+- A Go listing written as ```` ```go file=... region=... ```` printed as one line of inline code in the PDF, the EPUB and the web reader, because pandoc does not read a fence with more than one word as code. mhb now writes the fence as `{.go data-file="..." data-region="..."}`, so each format shows a listing in colour, with the name of its file over it in small grey type. A fence whose words are not all `key=value` is a fault (S004).
+- `journal` and `booktitle` are other names for `venue`, so the works cited now give the journal of an article. Before, 14 works of the handbook, such as turing1948 in A1, printed with no journal.
+- `break_names` could put a break into the argument of `\url` or into the target of `\href`, where it prints as text. It now leaves both as they are, so a URL such as `https://mathcs.clarku.edu/~djoyce/java/elements/bookI/bookI.html` prints as it is. The URLs of joyce1996 print correctly in the PDFs of 0.1.8 too, so this was not the cause of the report about them; it is the one way mhb could break such a URL.
+
 ## [0.1.8] - 2026-12-15
 
 ### Changed
@@ -116,7 +131,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.9...HEAD
+
+[0.1.9]: https://github.com/tamnd/math3-agent/compare/v0.1.8...v0.1.9
 
 [0.1.8]: https://github.com/tamnd/math3-agent/compare/v0.1.7...v0.1.8
 

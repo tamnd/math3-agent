@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+
+import pytest
 
 from mhb import budget, prose
 from mhb.__main__ import main
@@ -237,7 +240,8 @@ def test_the_anatomy_of_a_chapter(handbook):
 def test_released_labels_and_figures_and_records(handbook):
     extra = {".mhb/labels-released.txt": "# released in 0.1.0\nthm:three\nthm:gone\n",
              PAIRS: page("Pairs", "::: figure fig:late {fig=y1-dots}\nLate.\n:::\n\nSee @fig:late."),
-             "refs/knuth1997.yaml": "key: knuth1997\ntype: book\nauthors: [Donald Knuth]\ntitle: Art\nyear: 1997\n"}
+             "refs/knuth1997.yaml": "key: knuth1997\ntype: book\nauthors: [Donald Knuth]\ntitle: Art\npublisher: AW\n"
+                                    "year: 1997\n"}
     root = handbook(extra)
     assert found(root) == [("R003", ".mhb/labels-released.txt", 3),
                            ("R004", PAIRS, 5), ("R005", "refs/knuth1997.yaml", 1)]
@@ -305,3 +309,43 @@ def test_the_banned_list_with_entries(handbook):
                      SETS: "---\ntitle: Sets\n---\n\nA distinct and deep idea.\n"})
     got = [(d.code, d.level) for d in check(Book(root)) if d.path == SETS and d.code.startswith("W")]
     assert got == [("W002", "fault"), ("W006", "warning")]
+
+
+# ------------------------------------------------------------------ the records of refs/ (R006)
+def test_journal_and_booktitle_are_names_of_the_venue(tmp_path):
+    from mhb.refs import Ref
+    art = {"type": "article", "authors": ["Alan M. Turing"], "title": "Rounding-off errors in matrix processes",
+           "journal": "The Quarterly Journal of Mechanics and Applied Mathematics", "volume": 1, "number": 1,
+           "pages": "287-308", "year": 1948}
+    assert ("*The Quarterly Journal of Mechanics and Applied Mathematics* 1(1), 287-308, 1948."
+            in Ref("turing1948", art).cite())
+    paper = {"type": "inproceedings", "authors": ["A. B"], "title": "T", "booktitle": "Proceedings of X", "year": 2000}
+    assert "T. *Proceedings of X*, 2000." in Ref("b2000", paper).cite()
+    assert "*V*" in Ref("v", {**art, "venue": "V"}).cite()   # venue comes first
+
+
+def test_a_field_out_of_the_schema_is_a_warning(handbook):
+    rec = ("key: knuth1997\ntype: article\nauthors: [Donald Knuth]\ntitle: Art\njournal: J\nyear: 1997\n"
+           "doi: 10.1/x\nnumber: 2\nopen: false\naccessed: 2026-12-15\nmonth: May\n")
+    extra = {"refs/knuth1997.yaml": rec, PAIRS: page("Pairs", "See [@knuth1997].")}
+    root = handbook(extra)
+    got = [d for d in check(Book(root)) if d.code == "R006"]
+    assert [(d.path, d.line, d.level) for d in got] == [("refs/knuth1997.yaml", 11, "warning")]
+    assert "month" in got[0].msg and "journal" in got[0].hint
+    root = handbook({"refs/knuth1997.yaml": "key: knuth\ntitle: [", PAIRS: None})
+    assert [(d.code, d.level) for d in check(Book(root)) if d.code == "R006"] == [("R006", "fault")]
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_a_url_with_a_tilde_stays_as_it_is():
+    from mhb.latex import brace_scripts, break_names, guard_scripts, pandoc_latex
+    from mhb.refs import Ref
+    url = "https://mathcs.clarku.edu/~djoyce/java/elements/bookIX/bookIX.html"
+    r = Ref("joyce1996b", {"type": "web", "authors": ["David E. Joyce"], "title": "Book IX", "url": url})
+    tex = pandoc_latex(r.cite() + "\n")
+    tex = guard_scripts(break_names(brace_scripts(tex)))
+    assert f"\\url{{{url}}}" in tex
+    # a run of capitals after the ~ is a path for break_names, but not inside \url and \href
+    odd = "https://x.edu/~Joyce/Java/Elements.html"
+    assert break_names(f"\\url{{{odd}}} and \\href{{{odd}}}{{text}}") == f"\\url{{{odd}}} and \\href{{{odd}}}{{text}}"
+    assert break_names("See Foo/Bar.") == "See Foo/\\allowbreak{}Bar."

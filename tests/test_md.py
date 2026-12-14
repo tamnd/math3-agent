@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 
 import pytest
 
@@ -206,3 +207,78 @@ def test_front_and_back_matter(handbook):
     assert '# Appendix A: Tables {#sec-tables}' in md
     assert md.index("# Preface") < md.index("# Small numbers") < md.index("# Appendix A") < md.index("# Solutions")
     assert "see [Preface](#sec-preface)." in md
+
+
+# ------------------------------------------------------------------ Go listings (X001)
+GO = """package count
+
+// Count returns the number of things.
+func Count(xs []int) int {
+\t// region count
+\tn := 0
+\tfor range xs {
+\t\tn++
+\t}
+\treturn n
+\t// endregion
+}
+"""
+LISTING = ("Text.\n\n```go file=examples/Y1/count/count.go region=count\n"
+           "n := 0\nfor range xs {\n    n++\n}\nreturn n\n```")
+
+
+def test_a_go_listing_is_a_code_block_with_its_file(handbook):
+    root = handbook({PAIRS: page("Pairs", LISTING), "examples/Y1/count/count.go": GO})
+    md = md_of(root)
+    assert '```{.go data-file="examples/Y1/count/count.go" data-region="count"}\nn := 0\n' in md
+    assert '::: codesrc\n[`examples/Y1/count/count.go`]{latex-cmd="mhbcodesrc"}\n:::' in md
+    assert md.index("::: codesrc") < md.index("```{.go")
+    assert codes(root) == []
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_pandoc_reads_the_go_listing_as_code():
+    # the form of the content format is no code block for pandoc; the form mhb writes is
+    from mhb.latex import pandoc_latex
+    assert "\\begin{Highlighting}" not in pandoc_latex("```go file=x.go region=a\nfunc f() {}\n```\n")
+    tex = pandoc_latex('```{.go data-file="x.go" data-region="a"}\nfunc f() {}\n```\n')
+    assert "\\begin{Highlighting}" in tex and "\\KeywordTok{func}" in tex
+
+
+@pytest.mark.parametrize("files, body, line, words", [
+    ({}, LISTING, 7, "does not exist"),
+    ({"examples/Y1/count/count.go": GO.replace("region count", "region other")}, LISTING, 7, "has no region count"),
+    ({"examples/Y1/count/count.go": GO}, LISTING.replace("n++", "n += 1"), 10, "the file has 'n++'"),
+    ({"examples/Y1/count/count.go": GO}, LISTING.replace("\nreturn n", ""), 11, "stops before the end"),
+    ({"examples/Y1/count/count.go": GO}, LISTING.replace("return n", "return n\n// more"), 13, "more lines"),
+    ({}, LISTING.replace(" region=count", ""), 7, "needs file= and region="),
+    ({}, "Text.\n\n```go\nfunc f() {}\n```", 7, "needs file= and region="),
+    ({}, LISTING.replace("examples/Y1", "../Y1"), 7, "not under examples/"),
+])
+def test_a_go_listing_that_is_not_its_region(handbook, files, body, line, words):
+    root = handbook({PAIRS: page("Pairs", body), **files})
+    got = [d for d in check(Book(root)) if d.code == "X001"]
+    assert [(d.path, d.line) for d in got] == [(PAIRS, line)]
+    assert words in got[0].msg and got[0].hint
+
+
+# ------------------------------------------------------------------ inline math that pandoc does not read (S006)
+@pytest.mark.parametrize("text, col", [
+    ("the lines $c_1 = $ constant and $c_2 = $ constant", 11),
+    ("a $ x$ here", 3),
+    ("it costs $5 and $x$", 10),
+    ("$x$5 is wrong", 1),
+    ("$x$, $y$ and $$z$$ are right", None),
+    ("a dollar \\$5 and `$ x` in code are right", None),
+    ("$\\{x \\mid x > 0\\}$ is right", None),
+])
+def test_dollars_that_pandoc_does_not_read(text, col):
+    from mhb.md import dollars
+    assert dollars(text) == (None if col is None else col - 1)
+
+
+def test_inline_math_with_a_space_is_a_fault(handbook):
+    body = "Line five.\n\nThe lines $c_1 = $ constant and $c_2 = $ constant.\n\n$$\nx = $ y\n$$\n\n```text\n$ x\n```"
+    root = handbook({PAIRS: page("Pairs", body)})
+    got = [(d.code, d.path, d.line, d.col) for d in check(Book(root))]
+    assert got == [("S006", PAIRS, 7, 11)]
