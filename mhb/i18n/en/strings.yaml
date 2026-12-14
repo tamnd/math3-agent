@@ -82,3 +82,26 @@ book.prerequisites: "Before this volume: {list}."
 book.no_prerequisites: This volume has no prerequisites.
 figure.missing: figure not drawn
 book.about: About this book
+
+# the web reader (mhb site pages)
+site.home: Home
+site.read: Read
+site.read_title: Read Math 3.0
+site.read_intro: The volumes that have written chapters. Each chapter is on the web as it is in the PDF, with the solutions and the Lean statements that open in place.
+site.contents: Contents
+site.in_chapter: In this chapter
+site.of_chapter: "{part} of Chapter {num}"
+site.previous: Previous
+site.next: Next
+site.pager: Previous and next page
+site.source: Source
+site.page_source: The source of this page
+site.pdf: PDF
+site.epub: EPUB
+site.download: "The whole volume: {links}."
+site.download_draft: "A draft of the whole volume, with the chapters written so far: {links}."
+site.draft: "{written}, a draft"
+site.no_release: The PDF and the EPUB of this volume come with the first release of the handbook.
+site.written: "{done, plural, one {# chapter} other {# chapters}} of {total} written"
+site.all_written: "All {total} chapters written"
+site.built: "Built from math3-handbook {commit} on {date}."

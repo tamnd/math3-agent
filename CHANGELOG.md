@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb site pages` and `mhb site sync`: the web reader of the handbook, a page for each chapter or section with math, figures, solutions in place and links to the PDF and EPUB; `sync` takes the handbook at a ref and builds the site with it.
+
 ## [0.1.3] - 2026-12-14
 
 ### Added

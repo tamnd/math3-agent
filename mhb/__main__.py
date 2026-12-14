@@ -5,7 +5,7 @@
     mhb figs   [--volume A1|all] [--only NAME] [--force]
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
-    mhb site build|check|gen|deploy [--site DIR]   (the website, see mhb/website.py)
+    mhb site build|check|gen|deploy|pages|sync [--site DIR]   (the website, see mhb/website.py)
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $MHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1

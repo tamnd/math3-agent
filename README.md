@@ -154,6 +154,17 @@ The build needs Python 3, rsync, and Node with npm. It installs KaTeX from `site
 
 The deploy needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. When they are not in the environment, `site/deploy.sh` reads them from `$HOME/data/.env`, or from the file in `MATH3_ENV`, and never prints them. Each script also runs without `mhb`, for example `bash site/build.sh --check ../math3`.
 
+### The reader
+
+`mhb site pages` turns the handbook into web pages under `site/read/` of the site checkout: a page for each chapter (or for each section, when the sections are long; `--split section|chapter` sets it), a page for each volume with its contents and the links to its PDF and EPUB (marked as a draft until all its chapters are written), and `/read/` with the list of volumes. Math goes to KaTeX at build time, figures are the SVG files of `mhb figs` with a link to their program, hints, solutions, answers and Lean code open in place, and each page has a link to its source. `site/read/volumes.json` lists the written chapters; `site/home.py` puts them on the home page between the markers `<!-- read:CODE -->` and `<!-- read:more -->`. The generated pages are not committed to tamnd/math3.
+
+```sh
+mhb site sync --site ../math3                  # the handbook at main (in ~/.cache/mhb/handbook), its figures, the reader, build --check
+mhb site sync --site ../math3 --ref v0.1.0     # the same at a tag or a commit
+mhb site pages --site ../math3 --root ../math3-handbook --downloads no   # the reader of a local checkout only
+mhb site deploy --site ../math3                # then deploy
+```
+
 ## Layout
 
 | Path | What it holds |
@@ -162,8 +173,9 @@ The deploy needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. When they a
 | `mhb/i18n/` | The list of languages, and for each language the fixed words of the outputs and the word lists of the prose checks |
 | `tex/math3.sty` | The LaTeX style of the PDF |
 | `filters/mhb.lua` | The pandoc filter from the Markdown of a volume to LaTeX and EPUB |
+| `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
-| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `gen.py` (the computed figures of the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
+| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |

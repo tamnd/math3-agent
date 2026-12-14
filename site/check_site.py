@@ -10,7 +10,9 @@ It fails on:
   - an inline script or style, which the Content-Security-Policy blocks
     (KaTeX sets style attributes inside its .katex spans; the policy allows
     style attributes, and the check allows them there only);
-  - math source that KaTeX did not render.
+  - math source that KaTeX did not render, or a dollar sign of TeX left in the text;
+  - a link to a fragment (#id) that the target page does not have;
+  - an <img> without alt text.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 BANNED = [
     "delve", "leverage", "seamless", "comprehensive", "crucial", "pivotal", "showcase",
@@ -45,6 +47,8 @@ class Page(HTMLParser):
         self.svg_title = 0
         self.stack: list[str] = []  # the open elements
         self.katex: int | None = None  # the depth of the open .katex span
+        self.ids: set[str] = set()
+        self.prose: list[str] = []  # the text outside code and outside KaTeX
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -55,6 +59,10 @@ class Page(HTMLParser):
             self.stack.append(tag)
         if "tex" in classes or "tex-d" in classes:
             self.problems.append("math source not rendered by KaTeX")
+        if a.get("id"):
+            self.ids.add(a["id"])
+        if tag == "img" and a.get("alt") is None:
+            self.problems.append(f"<img src={a.get('src')!r}> has no alt text")
         if tag == "html" and a.get("lang"):
             self.lang = True
         if tag == "title":
@@ -89,6 +97,8 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if not self.skip:
             self.text.append(data)
+            if self.katex is None:
+                self.prose.append(data)
 
 
 def local_target(root: Path, page: Path, ref: str) -> Path | None:
@@ -109,6 +119,8 @@ def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "public").resolve()
     faults: list[str] = []
     pages = sorted(root.rglob("*.html"))
+    ids: dict[Path, set[str]] = {}
+    links: list[tuple[str, Path, str]] = []
     for page in pages:
         rel = page.relative_to(root)
         p = Page()
@@ -123,7 +135,10 @@ def main() -> int:
             faults.append(f"{rel}: no <main>")
         if p.svg_img != p.svg_title:
             faults.append(f"{rel}: an SVG with role=img has no <title>")
+        ids[page.resolve()] = p.ids
         text = " ".join(p.text)
+        if re.search(r"\$[^$\s]", " ".join(p.prose)):
+            faults.append(f"{rel}: a dollar sign of TeX in the text")
         for ch, name in DASHES.items():
             if ch in text:
                 faults.append(f"{rel}: {name} in the text")
@@ -135,6 +150,12 @@ def main() -> int:
             target = local_target(root, page, ref)
             if target and not target.exists():
                 faults.append(f"{rel}: broken link {ref}")
+            elif "#" in ref and len(ref.split("#", 1)[1]) > 0:
+                links.append((str(rel), target or page.resolve(), ref))
+    for rel, target, ref in links:
+        frag = unquote(ref.split("#", 1)[1])
+        if target.suffix == ".html" and target.resolve() in ids and frag not in ids[target.resolve()]:
+            faults.append(f"{rel}: the link {ref} names no id of its page")
     for css in sorted(root.rglob("*.css")):
         for ref in re.findall(r"url\(([^)]+)\)", css.read_text()):
             ref = ref.strip("'\"")

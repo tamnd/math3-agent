@@ -1,0 +1,650 @@
+"""mhb site pages: the web reader. Each volume with written chapters becomes a set of HTML pages for the site.
+
+    mhb site pages [--site DIR] [--out DIR] [--volume all] [--split auto|section|chapter] [--downloads auto|yes|no]
+
+The pages use the same Markdown as the PDF and the EPUB (book.py and md.py: the numbers, the cross references, the
+concepts and the macros of the notation registry), so the three outputs agree. Pandoc with filters/site.lua turns the
+Markdown of a volume into one HTML text with a marker in front of each chapter, section and appendix; this module
+cuts it into pages, puts each solution, hint and answer in a <details> element after its exercise or check, points
+each link at the page of its target, copies the figures, and fills the page template of the site
+(shell/layout/page.html). The math stays as <span class="tex"> and <div class="tex-d"> for the KaTeX step of the
+site build.
+
+The pages, under <out>/ (default <site>/site/read/):
+
+    index.html                       the volumes with written chapters
+    <code>/index.html                a volume: its contents and the links to its PDF and EPUB
+    <code>/<chapter>/index.html      a chapter: its opening text and its sections (or the whole chapter)
+    <code>/<chapter>/<section>/      a section; notes/, summary/ and exercises/ for the parts of the chapter
+    <code>/<front or back file>/     the front and back matter
+    <code>/notation/, <code>/index/  the appendices Notation and Index
+    <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site
+    volumes.json                     for the home page: each volume, its URL and its written chapters
+
+A chapter goes on one page when its sections are short (--split auto, under 600 words on average), else each section
+has its own page.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.request
+
+from .content import Chapter, Volume
+from .md import label_id
+from .paths import asset
+from .util import shelf_hue
+
+SITE_URL = "https://math3.tamnd.com"
+RELEASE_URL = "https://github.com/tamnd/math3-handbook/releases/latest/download/"
+SOURCE_URL = "https://github.com/tamnd/math3-handbook/blob/main/"
+BLUE = (0x1F, 0x4E, 0x8A)
+SHORT = 600     # the mean words of a section under which --split auto puts the chapter on one page
+
+LEAN_KEYWORDS = ("theorem", "lemma", "def", "example", "instance", "structure", "class", "inductive", "where",
+                 "fun", "by", "have", "show", "let", "in", "if", "then", "else", "match", "with", "do", "at",
+                 "open", "namespace", "section", "end", "variable", "noncomputable", "abbrev", "calc", "from",
+                 "import", "universe")
+
+
+@dataclasses.dataclass
+class Part:
+    """A piece of the volume that starts at a heading: the chapter opening, a section, a part, a front or back file,
+    an appendix."""
+    ident: str
+    kind: str              # front, chapter, section, part, works, answers, back, solutions, notation, index
+    slug: str
+    chapter: Chapter | None = None
+    source: str = ""       # the Markdown file, relative to the root of the handbook
+    html: str = ""
+
+
+@dataclasses.dataclass
+class Page:
+    url: str
+    kind: str
+    parts: list[Part]
+    chapter: Chapter | None = None
+    title_html: str = ""
+    title_text: str = ""
+    long_html: str = ""           # the title with its chapter, for a part such as Exercises
+    long_text: str = ""
+    html: str = ""
+    source: str = ""
+
+
+@dataclasses.dataclass
+class Web:
+    """The pages of one volume."""
+    volume: Volume
+    url: str
+    pages: list[Page]
+    figures: list[str]
+    titles: dict[str, str]        # the HTML title of each chapter by its number
+
+
+class Fault(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ the plan of a volume
+def plan(v: Volume) -> list[Part]:
+    out = []
+    for f in v.front:
+        out.append(Part(label_id(f"sec:{f.slug}"), "front", f.slug, source=f.rel))
+    for ch in v.chapters:
+        n = str(ch.num)
+        out.append(Part(label_id(ch.label), "chapter", ch.slug, ch, ch.index.rel if ch.index else ch.yaml_rel))
+        for f in ch.sections:
+            out.append(Part(label_id(f"sec:{f.slug}"), "section", f.slug, ch, f.rel))
+        for name in ("notes", "summary", "exercises"):
+            f = getattr(ch, name)
+            if f is not None:
+                out.append(Part(f"{name}-{n}", "part", name, ch, f.rel))
+        out.append(Part(f"answers-{n.lower()}", "answers", "", ch))
+        out.append(Part(f"works-{n}", "works", "", ch))
+    for f in v.back:
+        out.append(Part(label_id(f"sec:{f.slug}"), "back", f.slug, source=f.rel))
+    out += [Part("solutions", "solutions", ""), Part("notation", "notation", "notation"),
+            Part("index", "index", "index")]
+    return out
+
+
+def mark(md: str, parts: list[Part]) -> tuple[str, list[Part]]:
+    """Put a marker in front of the heading of each part; drop the parts the Markdown does not have."""
+    lines = md.split("\n")
+    at = {}
+    rx = re.compile(r"^#{1,2} .*\{#([^\s}]+)[\s}]")
+    for i, ln in enumerate(lines):
+        m = rx.match(ln)
+        if m:
+            at.setdefault(m.group(1), i)
+    have = [p for p in parts if p.ident in at]
+    for p in have:
+        i = at[p.ident]
+        lines[i] = f"\n<!-- mhb-page {p.ident} -->\n\n{lines[i]}"
+    return "\n".join(lines), have
+
+
+def blocks_md(conv, expand) -> str:
+    """The solutions, the hints and the answers, each between two markers, for the end of the Markdown."""
+    out = []
+    for b in conv.solutions + conv.answers:
+        out.append(f"\n<!-- mhb-block {b.anchor} -->\n\n{expand(b.text.strip())}\n\n<!-- /mhb-block -->\n")
+    return "\n".join(out)
+
+
+def pandoc(md: str) -> str:
+    cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "html5", "--wrap=none",
+           "--syntax-highlighting=none", "--lua-filter", asset("filters", "site.lua")]
+    r = subprocess.run(cmd, input=md, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise Fault(f"pandoc failed: {r.stderr.strip()[:2000]}")
+    return r.stdout
+
+
+def split(text: str, parts: list[Part]) -> dict[str, str]:
+    """The HTML of the blocks by anchor; the HTML of the parts goes into each Part."""
+    blocks = {}
+
+    def take(m: re.Match) -> str:
+        blocks[m.group(1)] = m.group(2).strip()
+        return ""
+
+    text = re.sub(r"<!-- mhb-block (\S+) -->(.*?)<!-- /mhb-block -->", take, text, flags=re.S)
+    pieces = re.split(r"<!-- mhb-page (\S+) -->", text)
+    got = {pieces[i]: pieces[i + 1].strip() for i in range(1, len(pieces) - 1, 2)}
+    for p in parts:
+        p.html = got.get(p.ident, "")
+    return blocks
+
+
+# ------------------------------------------------------------------ the HTML of a page
+def heading(part: Part) -> tuple[str, str]:
+    """The HTML and the plain text of the title of a part, from its first heading."""
+    m = re.search(r"<h[12][^>]*>(.*?)</h[12]>", part.html, re.S)
+    inner = m.group(1).strip() if m else part.slug
+    return inner, plain(inner)
+
+
+def plain(s: str) -> str:
+    """Text of an HTML title, with the TeX of the math made readable: \\mathbb{R}^n gives R^n."""
+    s = re.sub(r'<span class="num">(.*?)</span>', r"\1", s)
+    s = re.sub(r'<span class="tex">(.*?)</span>', lambda m: tex_text(html.unescape(m.group(1))), s, flags=re.S)
+    s = re.sub(r"<[^>]+>", "", s)
+    return re.sub(r"\s+", " ", html.unescape(s)).strip()
+
+
+def tex_text(t: str) -> str:
+    t = re.sub(r"\\(?:mathbb|mathbf|mathrm|mathit|operatorname|text|mathcal)\{([^{}]*)\}", r"\1", t)
+    t = re.sub(r"\\([A-Za-z]+)", r"\1", t)
+    return t.replace("{", "").replace("}", "").replace("\\", "")
+
+
+def shift(text: str, by: int) -> str:
+    """Raise each heading by `by` levels: on a section page the h2 of the section is the h1 of the page."""
+    if by <= 0:
+        return text
+    return re.sub(r"<(/?)h([1-6])\b", lambda m: f"<{m.group(1)}h{max(1, int(m.group(2)) - by)}", text)
+
+
+def levels(text: str) -> str:
+    """No heading skips a level: a ### of a file right under its section heading becomes the next level."""
+    last = 0
+
+    def one(m: re.Match) -> str:
+        nonlocal last
+        n = int(m.group(2))
+        if m.group(1) == "":
+            n = min(n, last + 1)
+            last = n
+            one.open.append(n)
+            return f"<h{n}"
+        return f"</h{one.open.pop() if one.open else n}"
+    one.open = []
+    return re.sub(r"<(/?)h([1-6])\b", one, text)
+
+
+def anchors(text: str) -> str:
+    """An anchor that is the only thing in a paragraph (the label of a display) needs no paragraph of its own."""
+    return re.sub(r'<p><span id="([^"]+)"></span></p>', r'<span id="\1" class="anchor"></span>', text)
+
+
+def details(blocks: dict[str, str], s) -> callable:
+    """The hint, the solution or the answer of the block before a marker, in <details> elements."""
+    def put(m: re.Match) -> str:
+        ident = m.group(1)
+        out = []
+        for kind, anchor in (("hint", f"hint-{ident}"), ("solution", f"sol-{ident}"), ("answer", f"ans-{ident}")):
+            body = blocks.get(anchor)
+            if body is None:
+                continue
+            cls = {"solution": "sol", "hint": "hint", "answer": "ans"}[kind]
+            out.append(f'<details class="{cls}" id="{anchor}">\n<summary>{s(f"kind.{kind}")}</summary>\n{body}\n'
+                       "</details>")
+        return "\n".join(out)
+    return put
+
+
+def lean(text: str) -> str:
+    """Colour the keywords and the attributes of the Lean code."""
+    def code(m: re.Match) -> str:
+        body = m.group(2)
+        body = re.sub(r"(@\[[^\]\n]*\])", r'<span class="tok-a">\1</span>', body)
+        body = re.sub(r"(?<![\w.])(" + "|".join(LEAN_KEYWORDS) + r")(?![\w.'])", r'<span class="tok-k">\1</span>', body)
+        return m.group(1) + body + "</code></pre>"
+    return re.sub(r'(<pre class="lean"><code>)(.*?)</code></pre>', code, text, flags=re.S)
+
+
+def stars(text: str) -> str:
+    def wrap(m: re.Match) -> str:
+        n = len(m.group(1))
+        word = ["One star", "Two stars", "Three stars", "Four stars"][min(n, 4) - 1]
+        return f'<span class="stars" aria-label="{word}">{m.group(1)}</span>'
+    return re.sub(r"(★+)", wrap, text)
+
+
+# ------------------------------------------------------------------ figures
+def _rgb(c: str) -> tuple[float, ...] | None:
+    m = re.fullmatch(r"rgb\(\s*([\d.]+)%\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)", c)
+    if m:
+        return tuple(float(x) * 2.55 for x in m.groups())
+    m = re.fullmatch(r"#([0-9a-fA-F]{6})", c)
+    if m:
+        return tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))
+    return None
+
+
+def recolour(svg: str, hue: str) -> str:
+    """The hue of the shelf, and its tints and shades, in the blue of the site. The ink and the greys stay."""
+    acc = tuple(int(hue[i:i + 2], 16) for i in (0, 2, 4))
+
+    def mix(c):
+        for toward in (255.0, 0.0):
+            ts = [(toward - x) / (toward - a) for x, a in zip(c, acc, strict=True) if abs(toward - a) > 1]
+            if ts and max(ts) - min(ts) < 0.02 and 0.05 < sum(ts) / len(ts) <= 1.001:
+                t = sum(ts) / len(ts)
+                return tuple(round(toward + t * (b - toward)) for b in BLUE)
+        return None
+
+    def sub(m: re.Match) -> str:
+        c = _rgb(m.group(2))
+        if c is None:
+            return m.group(0)
+        new = mix(c)
+        if new is None:
+            return m.group(0)
+        return f'{m.group(1)}"#{new[0]:02x}{new[1]:02x}{new[2]:02x}"'
+
+    svg = re.sub(r'((?:fill|stroke|stop-color)=)"([^"]+)"', sub, svg)
+    return re.sub(r"((?:fill|stroke|stop-color):\s*)(rgb\([^)]*\)|#[0-9a-fA-F]{6})",
+                  lambda m: m.group(1) + ((lambda n: f"#{n[0]:02x}{n[1]:02x}{n[2]:02x}" if n else m.group(2))(
+                      (lambda c: mix(c) if c else None)(_rgb(m.group(2))))), svg)
+
+
+def svg_size(svg: str) -> tuple[int, int] | None:
+    m = re.search(r'<svg[^>]*\swidth="([\d.]+)(pt|px)?"[^>]*\sheight="([\d.]+)(pt|px)?"', svg)
+    if not m:
+        return None
+    k = 4 / 3 if m.group(2) == "pt" else 1
+    return round(float(m.group(1)) * k), round(float(m.group(3)) * k)
+
+
+def figure_file(book, v: Volume, name: str) -> str | None:
+    for base in (os.path.join(book.figdir(v), name), os.path.join(book.root, "figs", v.code, name)):
+        if os.path.exists(base + ".svg"):
+            return base + ".svg"
+    return None
+
+
+# ------------------------------------------------------------------ one volume
+def volume_url(prefix: str, v: Volume) -> str:
+    return f"{prefix}{v.code.lower()}/"
+
+
+def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str]) -> Web:
+    from .book import Book
+    assert isinstance(book, Book)
+    md, _, conv = book.markdown(v)
+    md, parts = mark(md, plan(v))
+    md += "\n\n" + blocks_md(conv, book.notation.expand)
+    blocks = split(pandoc(md), parts)
+    s = book.s
+    vurl = volume_url(prefix, v)
+
+    # the pages, in the order of reading
+    pages: list[Page] = []
+    by_ch: dict[int, list[Part]] = {}
+    for p in parts:
+        if p.chapter is not None:
+            by_ch.setdefault(p.chapter.num, []).append(p)
+    done: set[int] = set()
+    for p in parts:
+        if p.kind in ("answers", "solutions") or not p.html:
+            continue
+        if p.chapter is None:
+            pages.append(Page(f"{vurl}{p.slug}/", p.kind, [p], source=p.source))
+            continue
+        ch = p.chapter
+        if ch.num in done:
+            continue
+        done.add(ch.num)
+        mine = [x for x in by_ch[ch.num] if x.html and x.kind != "answers"]
+        curl = f"{vurl}{ch.slug}/"
+        secs = [x for x in mine if x.kind == "section"]
+        words = [len(re.findall(r"\w+", re.sub(r"<[^>]+>", " ", x.html))) for x in secs]
+        whole = split_mode == "chapter" or (split_mode == "auto" and (not secs or sum(words) / len(words) < SHORT))
+        if whole:
+            pages.append(Page(curl, "chapter", mine, ch, source=os.path.dirname(ch.yaml_rel) + "/"))
+            continue
+        chapter_pages = []
+        for x in mine:
+            if x.kind == "chapter":
+                chapter_pages.append(Page(curl, "chapter", [x], ch, source=x.source))
+            elif x.kind == "works":
+                chapter_pages[-1].parts.append(x)
+            else:
+                chapter_pages.append(Page(f"{curl}{x.slug}/", x.kind, [x], ch, source=x.source))
+        pages += chapter_pages
+
+    titles = {}
+    for pg in pages:
+        pg.title_html, pg.title_text = heading(pg.parts[0])
+        pg.long_html, pg.long_text = pg.title_html, pg.title_text
+        if pg.kind in ("part", "works") and pg.chapter is not None:
+            pg.long_html = s("site.of_chapter", part=pg.title_html, num=pg.chapter.num)
+            pg.long_text = s("site.of_chapter", part=pg.title_text, num=pg.chapter.num)
+        if pg.kind == "chapter":
+            titles[pg.chapter.num] = pg.title_html
+        body = "\n".join(x.html for x in pg.parts)
+        top = re.search(r"<h([12])", body)
+        if top and top.group(1) == "2":
+            body = shift(body, 1)
+        if pg.kind == "chapter" and len(pg.parts) == 1:
+            body += "\n" + in_chapter(pg, pages, s)
+        body = re.sub(r"<!-- mhb-after (\S+) -->", details(blocks, s), body)
+        pg.html = stars(lean(anchors(levels(body))))
+
+    # the figures
+    hue = shelf_hue(v.code)
+    figs = []
+    fdir = os.path.join(out, v.code.lower(), "figs")
+
+    def fig(m: re.Match) -> str:
+        name, alt = m.group(2), m.group(3)
+        path = figure_file(book, v, name)
+        if path is None:
+            faults.append(f"{v.code}: the figure {name} is not drawn (run mhb figs --volume {v.code})")
+            return f'<p class="fig-missing">{html.escape(s("figure.missing"))}: {html.escape(name)}</p>'
+        svg = recolour(open(path, encoding="utf-8").read(), hue)
+        os.makedirs(fdir, exist_ok=True)
+        with open(os.path.join(fdir, f"{name}.svg"), "w", encoding="utf-8") as f:
+            f.write(svg)
+        figs.append(name)
+        size = svg_size(svg)
+        dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
+        return f'<img src="{vurl}figs/{name}.svg"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
+
+    for pg in pages:
+        pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
+        pg.html = re.sub(r'(<img [^>]*data-fig="([^"]+)"[^>]*>\s*<figcaption>)(.*?)(</figcaption>)',
+                         lambda m: (f'{m.group(1)}{m.group(3)} <a class="fig-src" '
+                                    f'href="{SOURCE_URL}figs/{v.code}/{m.group(2)}.py">{s("site.source")}</a>'
+                                    f'{m.group(4)}'), pg.html, flags=re.S)
+    return Web(v, vurl, pages, figs, titles)
+
+
+def in_chapter(pg: Page, pages: list[Page], s) -> str:
+    """The list of the pages of a chapter, at the end of its opening page."""
+    rows = [x for x in pages if x.chapter is pg.chapter and x is not pg]
+    if not rows:
+        return ""
+    items = "\n".join(f'<li><a href="{x.url}">{heading(x.parts[0])[0]}</a></li>' for x in rows)
+    return f'<nav class="in-chapter" aria-label="{s("site.in_chapter")}">\n<p class="label">' \
+           f'{s("site.in_chapter")}</p>\n<ol>\n{items}\n</ol>\n</nav>'
+
+
+# ------------------------------------------------------------------ links
+def link_all(webs: list[Web], faults: list[str]) -> None:
+    """Point each link #id at the page of its target, in any volume. A link to nothing keeps its text."""
+    where: dict[str, str] = {}
+    for w in webs:
+        for pg in w.pages:
+            for ident in re.findall(r'\sid="([^"]+)"', pg.html):
+                where.setdefault(ident, pg.url)
+    lost = 0
+    for w in webs:
+        for pg in w.pages:
+            def one(m: re.Match, pg=pg) -> str:
+                nonlocal lost
+                url = where.get(html.unescape(m.group(1)))
+                if url is None:
+                    lost += 1
+                    return m.group(3)
+                href = f"#{m.group(1)}" if url == pg.url else f"{url}#{m.group(1)}"
+                return f'<a href="{href}"{m.group(2)}>{m.group(3)}</a>'
+            pg.html = re.sub(r'<a href="#([^"]*)"([^>]*)>(.*?)</a>', one, pg.html, flags=re.S)
+    if lost:
+        faults.append(f"warning: {lost} links point at no anchor of the pages; they keep only their text")
+
+
+# ------------------------------------------------------------------ the template
+FALLBACK = """<!doctype html>
+<html lang="{{lang}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title><meta name="description" content="{{description}}"><link rel="canonical" href="{{canonical}}">
+<link rel="stylesheet" href="/katex/katex.css"><link rel="stylesheet" href="/css/math3.css"></head>
+<body class="reading"><header><nav aria-label="Breadcrumbs">{{breadcrumbs}}</nav></header>
+<nav class="toc" aria-label="{{toc_label}}">{{toc}}</nav><main id="main" class="prose">
+{{body}}
+</main>{{pager}}<footer>{{footer}}</footer></body></html>
+"""
+
+
+def fill(layout: str, fields: dict[str, str]) -> str:
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: fields.get(m.group(1), ""), layout)
+
+
+def crumbs(items: list[tuple[str, str]]) -> str:
+    out = []
+    for i, (text, url) in enumerate(items):
+        if i == len(items) - 1:
+            out.append(f'<span aria-current="page">{text}</span>')
+        else:
+            out.append(f'<a href="{url}">{text}</a>')
+    return '<ol class="crumbs">' + "".join(f"<li>{x}</li>" for x in out) + "</ol>"
+
+
+def toc(w: Web, current: Page | None, s, with_head: bool = True) -> str:
+    """The contents of the volume: each chapter, and the pages of the chapter of the current page."""
+    rows = []
+    seen: set[int] = set()
+    for pg in w.pages:
+        mark_ = ' aria-current="page"' if pg is current else ""
+        if pg.chapter is None:
+            rows.append(f'<li class="toc-{pg.kind}"><a href="{pg.url}"{mark_}>{pg.title_html}</a></li>')
+            continue
+        if pg.chapter.num in seen:
+            continue
+        seen.add(pg.chapter.num)
+        head = next(x for x in w.pages if x.chapter is pg.chapter)
+        cmark = ' aria-current="page"' if head is current else ""
+        sub = ""
+        if current is not None and current.chapter is pg.chapter:
+            items = [x for x in w.pages if x.chapter is pg.chapter and x is not head]
+            if items:
+                sub = "<ol>" + "".join(
+                    f'<li><a href="{x.url}"{" aria-current=\"page\"" if x is current else ""}>{x.title_html}</a></li>'
+                    for x in items) + "</ol>"
+        rows.append(f'<li class="toc-chapter"><a href="{head.url}"{cmark}>{head.title_html}</a>{sub}</li>')
+    top = f'<p class="toc-head"><a href="{w.url}">{html.escape(w.volume.code)} {html.escape(w.volume.title)}</a></p>'
+    return (top if with_head else "") + f'<ol class="toc-list">{"".join(rows)}</ol>'
+
+
+def total_chapters(v) -> int:
+    """The chapters of the plan of a volume: the written ones and those of volume.yaml not written yet."""
+    return len(v.chapters) + len(getattr(v, "planned", []))
+
+
+def pager(prev: Page | tuple | None, nxt: Page | tuple | None, s) -> str:
+    def one(x, cls: str, word: str) -> str:
+        if x is None:
+            return ""
+        url, title = (x.url, x.long_html) if isinstance(x, Page) else x
+        return f'<a class="{cls}" rel="{"prev" if cls == "prev" else "next"}" href="{url}">' \
+               f'<span class="pager-word">{word}</span> <span class="pager-title">{title}</span></a>'
+    inner = one(prev, "prev", s("site.previous")) + one(nxt, "next", s("site.next"))
+    return f'<nav class="pager" aria-label="{s("site.pager")}">{inner}</nav>' if inner else ""
+
+
+def meta(text: str, n: int = 160) -> str:
+    t = re.sub(r"\s+", " ", plain(text)).strip()
+    if len(t) > n:
+        t = t[:n].rsplit(" ", 1)[0] + " ..."
+    return html.escape(t, quote=True)
+
+
+# ------------------------------------------------------------------ the whole reader
+def commit_of(root: str) -> tuple[str, str]:
+    try:
+        r = subprocess.run(["git", "-C", root, "log", "-1", "--format=%H %cs"], capture_output=True, text=True,
+                           timeout=10)
+        sha, date = r.stdout.split()
+        return sha, date
+    except (OSError, ValueError):
+        return "", datetime.date.today().isoformat()
+
+
+def released(names: list[str]) -> set[str]:
+    """The names among these that the latest release of the handbook has (one HEAD request each)."""
+    have = set()
+    for n in names:
+        try:
+            req = urllib.request.Request(RELEASE_URL + n, method="HEAD")
+            with urllib.request.urlopen(req, timeout=15) as r:
+                if r.status == 200:
+                    have.add(n)
+        except OSError:
+            pass
+    return have
+
+
+def vol_state(x: dict, s) -> str:
+    """The state of a volume in the list of volumes: complete, or a draft with the count of its written chapters."""
+    if x["complete"]:
+        return s("site.all_written", total=x["chapters"])
+    return s("site.draft", written=s("site.written", done=len(x["written"]), total=x["chapters"]))
+
+
+def stable_name(v: Volume, ext: str) -> str:
+    """The file name of a volume in a release without the version, so that latest/download/<name> stays valid."""
+    return f"{v.code}-{v.slug}.{ext}"
+
+
+def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",
+        downloads: str = "auto", base: str = SITE_URL) -> tuple[list[Web], list[str]]:
+    s = book.s
+    faults: list[str] = []
+    want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
+    chosen = [v for v in book.volumes if v.chapters and (want is None or v.code in want)]
+    book.collect()
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    os.makedirs(out)
+    webs = [build_volume(book, v, prefix, split_mode, out, faults) for v in chosen]
+    link_all(webs, faults)
+    tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
+    sha, date = commit_of(book.root)
+    files = [stable_name(w.volume, e) for w in webs for e in ("pdf", "epub")]
+    have = set(files) if downloads == "yes" else set() if downloads == "no" else released(files)
+    footer_src = (f'<a href="https://github.com/tamnd/math3-handbook/tree/{sha}">{sha[:7]}</a>' if sha else "")
+    lang = book.s.lang if hasattr(book.s, "lang") else "en"
+    summary = []
+
+    def write(url: str, fields: dict[str, str]):
+        rel = url[len(prefix):]
+        d = os.path.join(out, rel)
+        os.makedirs(d, exist_ok=True)
+        page = fill(tpl, {"lang": lang, "footer": s("site.built", commit=footer_src or "main", date=date),
+                          "edition": sha[:7] or "main", **fields})
+        with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
+            f.write(page)
+
+    for w in webs:
+        v = w.volume
+        vname = f"{html.escape(v.code)} {html.escape(v.title)}"
+        seq: list = [(w.url, vname)] + w.pages
+        for i, pg in enumerate(w.pages):
+            trail = [(s("site.home"), "/"), (s("site.read"), prefix), (vname, w.url)]
+            if pg.chapter is not None and pg.kind != "chapter":
+                head = next(x for x in w.pages if x.chapter is pg.chapter)
+                trail.append((head.title_html, head.url))
+            trail.append((pg.title_html, pg.url))
+            where = (SOURCE_URL.replace("/blob/", "/tree/") if pg.source.endswith("/") else SOURCE_URL) + pg.source
+            src = f'<p class="page-src"><a href="{where}">{s("site.page_source")}</a></p>' if pg.source else ""
+            write(pg.url, {
+                "title": html.escape(f"{pg.long_text}: {v.code} {v.title}"),
+                "description": meta(pg.html),
+                "canonical": base + pg.url,
+                "volume_code": html.escape(v.code), "volume_title": html.escape(v.title),
+                "breadcrumbs": crumbs(trail), "toc": toc(w, pg, s), "toc_label": html.escape(s("site.contents")),
+                "body": pg.html + "\n" + src,
+                "pager": pager(seq[i], seq[i + 2] if i + 2 < len(seq) else None, s),
+            })
+        # the page of the volume
+        dl = []
+        for ext in ("pdf", "epub"):
+            name = stable_name(v, ext)
+            if name in have:
+                dl.append(f'<a href="{RELEASE_URL}{name}">{s(f"site.{ext}")}</a>')
+        written = [ch for ch in v.chapters if ch.num in w.titles]
+        complete = bool(written) and len(written) == total_chapters(v)
+        key = "site.download" if complete else "site.download_draft"
+        downloads_html = (f'<p class="downloads">{s(key, links=" · ".join(dl))}</p>' if dl
+                          else f'<p class="downloads">{s("site.no_release")}</p>')
+        intro = (s("site.all_written", total=len(written)) if len(written) == total_chapters(v)
+                 else s("site.written", done=len(written), total=total_chapters(v)))
+        body = (f'<h1>{vname}</h1>\n<p class="vol-facts">{intro}</p>\n{downloads_html}\n'
+                f'<h2>{s("site.contents")}</h2>\n{toc(w, None, s, with_head=False)}')
+        write(w.url, {
+            "title": html.escape(f"{v.code} {v.title}"),
+            "description": html.escape(f"{v.code} {v.title}: {plain(intro)}."),
+            "canonical": base + w.url, "volume_code": html.escape(v.code), "volume_title": html.escape(v.title),
+            "breadcrumbs": crumbs([(s("site.home"), "/"), (s("site.read"), prefix), (vname, w.url)]),
+            "toc": toc(w, None, s), "toc_label": html.escape(s("site.contents")), "body": body,
+            "pager": pager(None, w.pages[0] if w.pages else None, s),
+        })
+        summary.append({
+            "code": v.code, "title": v.title, "slug": v.slug, "url": w.url, "chapters": total_chapters(v),
+            "complete": complete,
+            "level": v.level, "pages_planned": v.budget, "needs": list(v.prerequisites),
+            "written": [{"num": ch.num, "title": plain(w.titles[ch.num]), "url": f"{w.url}{ch.slug}/"}
+                        for ch in written],
+            "files": {ext: RELEASE_URL + stable_name(v, ext) for ext in ("pdf", "epub")
+                      if stable_name(v, ext) in have},
+            "figures": len(w.figures), "pages": len(w.pages) + 1,
+        })
+    # the list of volumes
+    items = "\n".join(
+        f'<li><span class="code">{html.escape(x["code"])}</span><a href="{x["url"]}">{html.escape(x["title"])}</a>'
+        f'<span class="meta">{vol_state(x, s)}</span></li>'
+        for x in summary)
+    write(prefix, {
+        "title": html.escape(s("site.read_title")), "description": html.escape(s("site.read_intro")),
+        "canonical": base + prefix, "volume_code": "", "volume_title": "",
+        "breadcrumbs": crumbs([(s("site.home"), "/"), (s("site.read"), prefix)]),
+        "toc": "", "toc_label": html.escape(s("site.contents")),
+        "body": (f'<h1>{s("site.read_title")}</h1>\n<p>{s("site.read_intro")}</p>\n'
+                 f'<ul class="read-vols">\n{items}\n</ul>'),
+        "pager": "",
+    })
+    with open(os.path.join(out, "volumes.json"), "w", encoding="utf-8") as f:
+        json.dump({"commit": sha, "date": date, "volumes": summary}, f, indent=1, ensure_ascii=False)
+    return webs, faults
