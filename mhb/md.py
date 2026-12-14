@@ -1,0 +1,757 @@
+"""The conversion of the Markdown of the content format into the Markdown that pandoc reads.
+
+The writer uses the forms of the content format: fenced divs with a kind, a label, a name and attributes,
+
+    ::: theorem thm:rank-nullity (Rank and nullity)
+    ::: exercise exr:rank-of-product {level=2}
+    ::: figure fig:planes-meet {fig=a1-planes-meet width=0.8}
+    ::: note {for=parents}
+
+display math with a label `$$ ... $$ {#eq:system}`, references `@thm:rank-nullity` and `@thm:rank-nullity[(b)]`, and
+citations `[@axler2024, Chapter 3]`. The converter gives each block its number and its head, each label an anchor,
+each reference its text and link, and each citation its short form. It writes pandoc Markdown with the classes and
+attributes that filters/mhb.lua turns into the commands of tex/math3.sty, or into HTML for the EPUB.
+
+The book is read twice (book.py). The first pass collects the labels of all volumes, the exercises that have a
+solution or a hint, and the checks that have an answer. The second pass writes the text and reports the faults.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+
+from . import index
+from .diag import Diags
+from .refs import CITE, Refs
+
+
+@dataclass(frozen=True)
+class Kind:
+    prefix: str        # the prefix of its label; for answer, solution and hint the prefix of the label it names
+    counter: str       # "stmt" (one counter for statements, examples, remarks and algorithms), "exercise",
+                       # "figure", or "" for a block without a number
+    env: str = ""      # the LaTeX environment
+    refers: bool = False   # the label names another block
+    formal: bool = False   # a formal statement: a tie to Lean is expected
+
+
+KINDS = {
+    "definition": Kind("def", "stmt", "mhbdefn", formal=True),
+    "theorem": Kind("thm", "stmt", "mhbthm", formal=True),
+    "proposition": Kind("prop", "stmt", "mhbthm", formal=True),
+    "lemma": Kind("lem", "stmt", "mhbthm", formal=True),
+    "corollary": Kind("cor", "stmt", "mhbthm", formal=True),
+    "example": Kind("ex", "stmt", "mhbrem"),
+    "remark": Kind("rem", "stmt", "mhbrem"),
+    "algorithm": Kind("alg", "stmt", "mhbalgo"),
+    "exercise": Kind("exr", "exercise", "mhbexercise"),
+    "figure": Kind("fig", "figure"),
+    "pitfall": Kind("pit", "", "mhbpitfall"),
+    "check": Kind("chk", "", "mhbcheck"),
+    "proof": Kind("", "", "mhbproof"),
+    "note": Kind("", "", "mhbnote"),
+    "informal": Kind("", "", "mhbinformal"),
+    "answer": Kind("chk", "", refers=True),
+    "solution": Kind("exr", "", refers=True),
+    "hint": Kind("exr", "", refers=True),
+    "lean": Kind("", "", "mhbleanbox", refers=True),
+}
+# the kind of each label prefix, for the text of a reference
+PREFIXES = {k.prefix: name for name, k in KINDS.items() if k.prefix and not k.refers}
+PREFIXES |= {"sec": "section", "eq": "equation"}
+NOTES = ("parents", "teachers", "history")
+TIED = ("def", "thm", "prop", "lem", "cor", "alg", "exr")   # the prefixes that a ::: lean box can name
+OUT_OF_TEXT = ("answer", "solution", "hint")                 # blocks of solutions.md, printed elsewhere
+CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
+
+LABEL = r"[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*"
+_FENCE = re.compile(r"^(`{3,}|~{3,})")
+_OPEN = re.compile(r"^(:{3,})\s*(\S.*?)\s*$")
+_CLOSE = re.compile(r"^:{3,}\s*$")
+_SPEC = re.compile(r"^([a-z]+)(?:\s+(" + LABEL + r"))?(?:\s+\(((?:[^()]|\([^()]*\))*)\))?"
+                   r"(?:\s*\{([^{}]*)\}|\s+([a-z]+=[^\s{}]+(?:\s+[a-z]+=[^\s{}]+)*))?$")
+_ATTR = re.compile(r'([a-z_]+)=(?:"([^"]*)"|([^\s"]+))')
+_HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*(?:\{([^{}]*)\})?\s*$")
+_EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
+_XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
+_CODE = re.compile(r"`[^`\n]*`")
+_ALG_LINE = re.compile(r"^\s*(\d+)\.\s+((?:\|\s*)*)(.*?)\s*$")
+_RAW_HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
+_SECTION_FILE = re.compile(r"^[0-9]{2}-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
+
+
+def label_id(label: str) -> str:
+    """The anchor of a label: thm:rank-nullity gives thm-rank-nullity. The prefix has no hyphen and the slug no colon,
+    so two labels never give one anchor."""
+    return label.replace(":", "-")
+
+
+def attrs(s: str) -> dict[str, str]:
+    return {m[1]: m[2] if m[2] is not None else m[3] for m in _ATTR.finditer(s or "")}
+
+
+@dataclass
+class Label:
+    volume: str      # the code of the volume: A1
+    kind: str        # theorem, section, equation, ...
+    number: str      # 4.2, or "" for a block without a number
+    anchor: str
+    path: str        # where it is defined
+    line: int
+    section: str = ""   # the number of the section where it is defined
+    title: str = ""     # the title, for a section without a number
+
+
+@dataclass
+class State:
+    """What the first pass gives the second: the labels of the whole book, the exercises with a solution or a hint,
+    and the checks with an answer."""
+    labels: dict[str, Label] = field(default_factory=dict)
+    solved: dict[str, set[str]] = field(default_factory=dict)    # exr label: {"solution", "hint"}
+    answered: set[str] = field(default_factory=set)              # chk labels
+    lean: dict[str, dict] = field(default_factory=dict)          # label: entry of lean/book.json
+
+
+@dataclass
+class Block:
+    """A solution, a hint or an answer, converted, with the block it belongs to."""
+    kind: str          # solution, hint or answer
+    number: str        # the number of the exercise, or of the section of the check
+    target: str        # the anchor of the exercise or of the check
+    anchor: str        # the anchor of the block
+    stars: str         # the level of the exercise as stars
+    chapter: str       # the number of the chapter
+    text: str          # the converted Markdown
+
+
+@dataclass
+class Exercise:
+    label: str
+    number: str
+    level: int
+    source: str
+    lean: bool
+    compute: bool
+    path: str
+    line: int
+    text: str = ""     # the body, for the checks
+
+
+@dataclass
+class _Open:
+    """A fenced div that is open while the converter reads its body."""
+    kind: str
+    label: str = ""
+    anchor: str = ""
+    head: str = ""        # the head that waits for the first paragraph of the body
+    close: str = ":::"
+    body: list[str] = field(default_factory=list)   # the source lines, for blocks that the converter takes out
+    start: int = 0
+    out_at: int = 0       # where the output of the block starts
+    attrs: dict = field(default_factory=dict)
+    depth: int = 0        # the blocks open inside a captured block
+
+
+def _flip(fence: str | None, ln: str) -> str | None:
+    f = _FENCE.match(ln)
+    if not f:
+        return fence
+    return None if fence and f.group(1).startswith(fence) else (fence or f.group(1))
+
+
+class Converter:
+    """Converts the Markdown files of one volume. One converter for each volume and pass."""
+
+    def __init__(self, volume, strings, state: State, refs: Refs, root: str, figdir: str = "",
+                 collect: bool = False, diags: Diags | None = None):
+        self.volume = volume            # content.Volume
+        self.s = strings
+        self.state = state
+        self.labels = state.labels
+        self.refs = refs
+        self.root = root
+        self.figdir = figdir            # .cache/figs/<code>, with <name>.pdf and <name>.svg
+        self.collect = collect          # the first pass: collect labels and do not complain
+        self.diags = diags if diags is not None else Diags()
+        self.figures: list[str] = []    # the figure programs of the volume, in order
+        self.exercises: list[Exercise] = []
+        self.solutions: list[Block] = []
+        self.answers: list[Block] = []
+        self.lean_reasons: list[tuple[str, str, str, int]] = []   # label, reason, path, line
+        self.links: list[tuple[str, str, str, int]] = []          # Link sections: label, volume, path, line
+        self.index: list = []           # index.Place
+        self.prose: list = []           # index.Prose
+        self.case: Counter = Counter()
+        self.cited: list[str] = []
+        self.chap = ""
+        self.sec = ""
+        self.role = "section"
+        self._n: Counter = Counter()
+        self._path, self._line0 = "", 1
+
+    # ------------------------------------------------------------------ diagnostics
+    def fault(self, i: int, code: str, msg: str, hint: str = "", col: int = 1):
+        if not self.collect:
+            self.diags.fault(self._path, self._line0 + i, col, code, msg, hint)
+
+    def warn(self, i: int, code: str, msg: str, hint: str = "", col: int = 1):
+        if not self.collect:
+            self.diags.warn(self._path, self._line0 + i, col, code, msg, hint)
+
+    # ------------------------------------------------------------------ chapters and files
+    def start_chapter(self, chap: str):
+        """Reset the counters of a chapter (its number, "A" for an appendix, "" for the front matter)."""
+        self.chap = chap
+        self.sec = chap
+        self.cited = []
+        self._n = Counter()
+
+    def number(self, counter: str) -> str:
+        self._n[counter] += 1
+        n = self._n[counter]
+        return f"{self.chap}.{n}" if self.chap else str(n)
+
+    def register(self, key: str, kind: str, number: str, anchor: str, i: int, title: str = ""):
+        """Record a label in the first pass. A label must have the prefix of its kind and be unique in the book."""
+        if not self.collect:
+            return
+        want = KINDS[kind].prefix if kind in KINDS else {"section": "sec", "equation": "eq"}[kind]
+        if key.split(":")[0] != want:
+            self.diags.fault(self._path, self._line0 + i, 1, "R001", f"the label {key} of a {kind} must start with "
+                             f"{want}:")
+        old = self.labels.get(key)
+        if old is not None:
+            self.diags.fault(self._path, self._line0 + i, 1, "R001", f"the label {key} is defined twice",
+                             f"the first is at {old.path}:{old.line}")
+            return
+        self.labels[key] = Label(self.volume.code, kind, number, anchor, self._path, self._line0 + i, self.sec,
+                                 title)
+
+    def heading(self, level: int, f, number: str, key: str = "", ident: str = "") -> str:
+        """The heading of a file: a chapter (level 1) or a section (level 2), with its label and number. A heading
+        with no number is unnumbered; `ident` is its anchor when it has no label."""
+        self._path, self._line0 = f.rel, 1
+        title = self.inline(f.title, 1) if f.title else ""
+        if level == 2 and number:
+            self.sec = number
+        if key:
+            ident = label_id(key)
+            self.register(key, "section", number, ident, 0, f.title)
+        attrs = [f"#{ident}"] if ident else []
+        attrs.append(f'num="{number}"' if number else ".unnumbered" if level > 1 else "")
+        return f"{'#' * level} {title} {{{' '.join(a for a in attrs if a)}}}\n"
+
+    def file(self, f, role: str = "section") -> str:
+        """Convert the body of a file. `role` is section, index, part (notes, summary, exercises), solutions, front
+        or back."""
+        self._path, self._line0 = f.rel, f.line0
+        self.role = role
+        return self.text(f.body)
+
+    # ------------------------------------------------------------------ inline
+    def inline(self, s: str, i: int = 0) -> str:
+        """Citations and cross references in a line of prose, outside code and mathematics."""
+        keep: list[str] = []
+
+        def hold(m: re.Match) -> str:
+            keep.append(m.group(0))
+            return f"\x00{len(keep) - 1}\x00"
+
+        s = _CODE.sub(hold, s)
+        s = _MATH.sub(hold, s)
+        s = CITE.sub(lambda m: self._cite(m, i), s)
+        s = _XREF.sub(lambda m: self._xref(m, i), s)
+        if "idx" in s:
+            s = index.plain(s)
+        while "\x00" in s:
+            s = re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m[1])], s)
+        return s
+
+    def _cite(self, m: re.Match, i: int) -> str:
+        keys = [m[1]] + re.findall(r"@([A-Za-z][A-Za-z0-9_+-]*)", m[2] or "")
+        out = []
+        for k in keys:
+            r = self.refs.get(k)
+            if r is None:
+                self.fault(i, "R005", f"the citation key {k} is not in refs/")
+                out.append(k)
+                continue
+            if k not in self.cited:
+                self.cited.append(k)
+            out.append(f"[{r.short}](#{self.cite_anchor(k)})")
+        loc = f", {m[3]}" if m[3] else ""
+        return "[" + "; ".join(out) + loc + "]"
+
+    def cite_anchor(self, key: str) -> str:
+        return f"ref-{self.chap or 'front'}-{key}".replace(".", "-")
+
+    def ref_text(self, key: str, part: str = "") -> tuple[str, Label | None]:
+        """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2"."""
+        lab = self.labels.get(key)
+        if lab is None:
+            return f"**??{key}**", None
+        if lab.kind == "equation":
+            text = self.s("ref.equation", number=lab.number + part)
+        elif lab.kind == "section" and "." not in lab.number and lab.number:
+            word = "appendix" if lab.number.isalpha() else "chapter"
+            text = self.s("ref.number", word=self.s(f"kind.{word}"), number=lab.number + part)
+        elif lab.number:
+            text = self.s("ref.number", word=self.s(f"kind.{lab.kind}"), number=lab.number + part)
+        elif lab.kind == "section":
+            text = lab.title + part
+        else:
+            text = self.s("ref.unnumbered", word=self.s(f"kind.{lab.kind}"), section=lab.section) + part
+        if lab.volume != self.volume.code:
+            return self.s("ref.other_volume", volume=lab.volume, ref=text), lab
+        return text, lab
+
+    def _xref(self, m: re.Match, i: int) -> str:
+        key, part = m[1], (m[2] or "")[1:-1]
+        text, lab = self.ref_text(key, part)
+        if lab is None:
+            if key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
+                self.fault(i, "R002", f"@{key} names no label")
+                return text
+            return m.group(0)          # not a reference, as an address
+        if lab.volume != self.volume.code:
+            return text
+        return f"[{text}](#{lab.anchor})"
+
+    # ------------------------------------------------------------------ the index
+    def _terms(self, ln: str, i: int) -> str:
+        """Put an anchor before each term and mark of a line of prose, and keep its words for the checks."""
+        if self.collect or self.role == "solutions" or not self.chap:
+            return ln
+        ws, caps = index.words(ln)
+        self.case.update(w for w in ws if w.islower())
+        self.case.update("^" + w for w in caps)
+        line = self._line0 + i
+        refs = [lab.number for lab in (self.labels.get(k) for k, _ in _XREF.findall(ln))
+                if lab and lab.volume == self.volume.code and lab.number]
+        self.prose.append(index.Prose(self.sec, len(self.index), self._path, line, ws, refs))
+        if "**" not in ln and "idx" not in ln:
+            return ln
+        found = index.hits(ln)
+        names = []
+        for h in found:
+            names.append(f"idx-{len(self.index)}")
+            self._place(h, names[-1], i, refs)
+        for h, a in reversed(list(zip(found, names, strict=True))):
+            ln = ln[:h.pos] + f"[]{{#{a}}}" + ln[h.pos:]
+        return ln
+
+    def _place(self, hit, anchor_id: str, i: int, refs: list[str] | None = None):
+        if hit is None or self.collect or not self.chap:
+            return
+        self.index.append(index.Place(hit.kind, hit.text, hit.key, anchor_id, self.sec, hit.start, len(self.index),
+                                      self._path, self._line0 + i, refs or []))
+
+    # ------------------------------------------------------------------ the text
+    def text(self, md: str) -> str:
+        lines = md.split("\n")
+        self._out: list[str] = []
+        self._stack: list[_Open] = []
+        self._display: int | None = None   # the output line where an open display starts
+        fence: str | None = None
+        for i, ln in enumerate(lines):
+            top = self._stack[-1] if self._stack else None
+            if top is not None and top.kind in CAPTURED:
+                if fence is None and _CLOSE.match(ln) and not top.depth:
+                    self._close(i)
+                    continue
+                if _FENCE.match(ln) or fence:
+                    fence = _flip(fence, ln)
+                elif _CLOSE.match(ln):
+                    top.depth -= 1
+                elif _OPEN.match(ln):
+                    top.depth += 1
+                top.body.append(ln)
+                continue
+            if _FENCE.match(ln) or fence:
+                was = fence
+                fence = _flip(fence, ln)
+                if was is None and fence:
+                    self._code_open(ln, i)
+                self._emit(ln)
+                continue
+            if _CLOSE.match(ln):
+                if not self._stack:
+                    self.fault(i, "S004", "a ::: closes no block")
+                    continue
+                self._close(i)
+                continue
+            m = _OPEN.match(ln)
+            if m:
+                self._open(m, i)
+                continue
+            m = _HEAD.match(ln)
+            if m:
+                self._head(m, i)
+                continue
+            self._line(ln, i)
+        if fence:
+            self.fault(len(lines) - 1, "S004", "a code block is not closed")
+        while self._stack:
+            self.fault(self._stack[-1].start, "S004", f"the block {self._stack[-1].kind} is not closed")
+            self._close(len(lines) - 1)
+        return "\n".join(self._out)
+
+    def _emit(self, ln: str):
+        """Add a line of output; a statement head that waits goes in front of the first paragraph."""
+        top = next((o for o in reversed(self._stack) if o.head), None)
+        if top is not None:
+            if not ln.strip():
+                return
+            head, top.head = top.head, ""
+            if re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|\||#|>)", ln):
+                self._out += [head, ""]
+            else:
+                ln = f"{head} {ln}"
+        self._out.append(ln)
+
+    def _code_open(self, ln: str, i: int):
+        lang = re.sub(r"^(`{3,}|~{3,})\s*", "", ln).strip("{} .")
+        if not lang:
+            self.fault(i, "S004", "a code block needs a language, as ```text")
+
+    def _line(self, ln: str, i: int):
+        """A line of text outside a code block."""
+        s = ln.strip()
+        if self._display is None and s.startswith("$$"):
+            self._display = len(self._out)
+            ends = s.count("$$") >= 2
+        elif self._display is not None:
+            ends = "$$" in s
+        else:
+            self._forms(ln, i)
+            if not s.startswith("|") and not (self._stack and self._stack[-1].kind == "figure"):
+                ln = self._terms(ln, i)
+            self._emit(self.inline(ln, i))
+            return
+        m = _EQ.match(ln) if ends else None
+        if m:
+            self._equation(m, i)
+            return
+        self._emit(ln)
+        if ends:
+            self._display = None
+
+    def _forms(self, ln: str, i: int):
+        """Faults for the forms that the format does not allow, outside code and mathematics."""
+        if self.collect:
+            return
+        bare = _MATH.sub("", _CODE.sub("", ln))
+        m = _RAW_HTML.search(bare)
+        if m:
+            self.fault(i, "S004", f"raw HTML {m.group(0)} is not allowed", col=ln.find(m.group(0)) + 1)
+        if "\\begin" in bare or "\\newcommand" in bare:
+            self.fault(i, "S004", "raw LaTeX outside mathematics is not allowed")
+        if re.search(r"\[\^[^\]]+\]", bare):
+            self.fault(i, "S004", "footnotes are not allowed: put the note into the text or into notes.md")
+        if re.search(r"!\[[^\]]*\]\(", bare):
+            self.fault(i, "S004", "images are not allowed: draw a figure with a figure program")
+
+    def _equation(self, m: re.Match, i: int):
+        key = m.group(2)
+        start = self._display if self._display is not None else len(self._out)
+        if self.collect:
+            num = self.number("eq")
+            self.register(key, "equation", num, label_id(key), i)
+        else:
+            self.number("eq")
+            lab = self.labels.get(key)
+            num = lab.number if lab else "?"
+        self._emit(f"{m.group(1)}\\tag{{{num}}}$$")
+        self._out.insert(start, f"[]{{#{label_id(key)}}}")
+        self._display = None
+
+    def _head(self, m: re.Match, i: int):
+        level, title, extra = len(m.group(1)), m.group(2), m.group(3) or ""
+        if self._stack:
+            self.fault(i, "S004", "a heading inside a block is not allowed")
+        if level == 1 or level > 3:
+            self.fault(i, "S004", "inside a file only ## and ### headings are allowed")
+            level = min(max(level, 2), 3)
+        key_m = re.search(r"#(\S+)", extra)
+        key = key_m.group(1) if key_m else ""
+        a = attrs(extra)
+        anchor_id = label_id(key) if key else ""
+        if key:
+            if not re.fullmatch(LABEL, key):
+                self.fault(i, "S004", f"{key} is not a label")
+            self.register(key, "section", self.sec if self.chap else "", anchor_id, i, title)
+        if "link" in a:
+            self.links.append((key, a["link"], self._path, self._line0 + i))
+        ident = f"#{anchor_id}" if anchor_id else ""
+        self._emit(f"{'#' * (level + 1)} {self.inline(title, i)} {{{ident} .unnumbered}}".replace("{ ", "{"))
+
+    # ------------------------------------------------------------------ blocks
+    def _open(self, m: re.Match, i: int):
+        colons, spec = m.group(1), m.group(2)
+        s = _SPEC.match(spec)
+        if not s or s.group(1) not in KINDS:
+            word = spec.split()[0]
+            self.fault(i, "S004", f"::: {word} is not a block of the format",
+                       f"the blocks are {', '.join(KINDS)}")
+            self._stack.append(_Open("unknown", start=i, close=colons))
+            self._emit(f"{colons} {{.unknown}}")
+            return
+        kind, key, name, a = s.group(1), s.group(2) or "", s.group(3), attrs(s.group(4) or s.group(5) or "")
+        k = KINDS[kind]
+        if key and k.prefix and key.split(":")[0] != k.prefix:
+            what = "name" if k.refers else "have"
+            self.fault(i, "R001", f"a {kind} must {what} a label {k.prefix}:..., not {key}")
+        if k.refers and not key:
+            self.fault(i, "S004", f"::: {kind} needs the label of its {'check' if kind == 'answer' else 'block'}")
+        if self._stack and kind not in ("proof", "figure", "informal", "note"):
+            self.fault(i, "S004", f"a {kind} block cannot be inside a {self._stack[-1].kind} block")
+        o = _Open(kind, key, label_id(key) if key and not k.refers else "", start=i, close=colons,
+                  out_at=len(self._out), attrs=a)
+        self._stack.append(o)
+        getattr(self, f"_open_{kind}", self._open_box)(o, name, k, i)
+
+    def _anchor(self, o: _Open, number: str) -> str:
+        if not o.anchor:
+            o.anchor = f"{o.kind}-{(self.chap or 'front').lower()}-{number or self._n['anon']}".replace(".", "-")
+            self._n["anon"] += 1
+        return o.anchor
+
+    def _numbered(self, o: _Open, k: Kind, i: int) -> str:
+        num = self.number(k.counter)
+        if o.label:
+            if self.collect:
+                self.register(o.label, o.kind, num, o.anchor, i)
+        self._anchor(o, num)
+        return num
+
+    def _head_text(self, word: str, number: str, name: str | None, i: int, extra: str = "") -> str:
+        t = f"{word} {number}".strip() + extra
+        if name:
+            t += f" ({self.inline(name, i)})"
+        return t + "."
+
+    def _open_statement(self, o: _Open, name: str | None, k: Kind, i: int):
+        num = self._numbered(o, k, i)
+        if "lean" in o.attrs and k.formal:
+            self.lean_reasons.append((o.label, o.attrs["lean"], self._path, self._line0 + i))
+        if name and o.kind in ("theorem", "algorithm"):
+            self._place(index.name_hit(name), o.anchor, i)
+        head = f"[{self._head_text(self.s(f'kind.{o.kind}'), num, name, i)}]{{latex-cmd=\"mhbsthead\"}}"
+        if o.kind == "algorithm":
+            self._emit(f"[]{{#{o.anchor}}}{head}")
+            self._emit("")
+            return
+        self._emit(f"{o.close} {{#{o.anchor} .stmt .{o.kind} latex-env=\"{k.env}\"}}")
+        o.head = head
+
+    _open_definition = _open_theorem = _open_proposition = _open_lemma = _open_corollary = _open_statement
+    _open_example = _open_remark = _open_algorithm = _open_statement
+
+    def _open_exercise(self, o: _Open, name: str | None, k: Kind, i: int):
+        num = self._numbered(o, k, i)
+        lvl = o.attrs.get("level", "")
+        level = int(lvl) if lvl.isdigit() and 1 <= int(lvl) <= 4 else 0
+        if not level:
+            self.fault(i, "S004", "an exercise needs a level from 1 to 4, as {level=2}")
+        src = o.attrs.get("source", "")
+        if src and src not in self.refs:
+            self.fault(i, "R005", f"the source {src} of the exercise is not in refs/")
+        if src and src not in self.cited and src in self.refs:
+            self.cited.append(src)
+        yes = ("true", "yes")
+        ex = Exercise(o.label, num, level, src, o.attrs.get("lean") in yes, o.attrs.get("compute") in yes,
+                      self._path, self._line0 + i)
+        if not self.collect:
+            self.exercises.append(ex)
+        stars = self.s("exercise.stars", level=level) if level else ""
+        marks = "".join(f" ({self.s(f'exercise.{w}')})" for w, on in (("lean", ex.lean), ("compute", ex.compute)) if on)
+        head = self._head_text(self.s("kind.exercise"), num, name, i, (f" {stars}" if stars else "") + marks)
+        self._emit(f"{o.close} {{#{o.anchor} .exercise latex-env=\"{k.env}\"}}")
+        o.head = f"[{head}]{{latex-cmd=\"mhbsthead\"}}"
+
+    def _open_figure(self, o: _Open, name: str | None, k: Kind, i: int):
+        num = self._numbered(o, k, i)
+        prog = o.attrs.get("fig", "")
+        if not prog:
+            self.fault(i, "S004", "a figure needs the name of its program, as {fig=a1-planes-meet}")
+        elif not self.collect:
+            self.figures.append(prog)
+            if not any(os.path.exists(os.path.join(self.root, "figs", self.volume.code, prog + e)) for e in (".py",)):
+                self.fault(i, "F001", f"the figure program figs/{self.volume.code}/{prog}.py does not exist")
+        base = os.path.join(self.figdir, prog)
+        pdf = next((base + e for e in (".pdf", ".png") if os.path.exists(base + e)), base + ".pdf")
+        svg = next((base + e for e in (".svg", ".png") if os.path.exists(base + e)), base + ".svg")
+        width = o.attrs.get("width", "")
+        try:
+            w = float(width) if width else 0.8
+        except ValueError:
+            self.fault(i, "S004", f"the width {width} of a figure must be a number from 0.1 to 1")
+            w = 0.8
+        word = self.s("kind.figure")
+        self._emit(f"{o.close} {{#{o.anchor} .mhbfig num=\"{num}\" word=\"{word}\" pdf=\"{pdf}\" svg=\"{svg}\" "
+                   f"name=\"{prog}\" width=\"{w:g}\"}}")
+
+    def _box(self, o: _Open, kind: str, title: str):
+        k = KINDS[kind]
+        ident = f"#{o.anchor} " if o.anchor else ""
+        title = title.replace('"', "&quot;")
+        self._emit(f"{o.close} {{{ident}.box .{kind} latex-env=\"{k.env}\" title=\"{title}\"}}")
+
+    def _open_box(self, o: _Open, name: str | None, k: Kind, i: int):
+        """pitfall, check and informal: a box with a title."""
+        if o.label:
+            self.register(o.label, o.kind, "", o.anchor, i)
+        title = self.s(f"kind.{o.kind}")
+        if name:
+            title += f" ({self.inline(name, i)})"
+        self._box(o, o.kind, title)
+
+    def _open_note(self, o: _Open, name: str | None, k: Kind, i: int):
+        who = o.attrs.get("for", "")
+        if who not in NOTES:
+            self.fault(i, "S004", "a note needs for=parents, for=teachers or for=history")
+            who = "history"
+        title = self.s(f"note.{who}")
+        if name:
+            title += f" ({self.inline(name, i)})"
+        self._box(o, "note", title)
+
+    def _open_proof(self, o: _Open, name: str | None, k: Kind, i: int):
+        self._emit(f"{o.close} {{.proof latex-env=\"mhbproof\"}}")
+        title = self.inline(name, i) if name else self.s("kind.proof")
+        o.head = f"[{title}.]{{.prooftitle latex-cmd=\"mhbprooftitle\"}}"
+
+    def _open_lean(self, o: _Open, name: str | None, k: Kind, i: int):
+        if o.label and o.label.split(":")[0] not in TIED:
+            self.fault(i, "R001", f"a lean box names a statement, not {o.label}")
+        self._box(o, "lean", self.s("kind.lean"))
+        if o.label and not self.collect and o.label not in self.labels:
+            self.fault(i, "R002", f"the lean box names {o.label}, which is no label")
+        d = self.state.lean.get(o.label)
+        if d is None:
+            self._emit(self.s("lean.missing", label=o.label))
+            return
+        self._emit(self.s("lean.name", name=f"`{d.get('name', '')}`"))
+        self._emit("")
+        self._emit("```lean")
+        self._out += str(d.get("statement", "")).split("\n")
+        self._emit("```")
+        self._emit("")
+        done = "sorryAx" not in (d.get("axioms") or [])
+        self._emit(self.s("lean.complete" if done else "lean.open"))
+
+    def _open_answer(self, o: _Open, name, k, i):
+        self._out_of_text(o, i)
+
+    _open_solution = _open_hint = _open_answer
+
+    def _out_of_text(self, o: _Open, i: int):
+        if self.role != "solutions" and not self.collect:
+            self.fault(i, "S004", f"a {o.kind} block belongs in solutions.md")
+        if o.kind == "answer":
+            if self.collect:
+                self.state.answered.add(o.label)
+        elif self.collect:
+            got = self.state.solved.setdefault(o.label, set())
+            if o.kind in got:
+                self.diags.fault(self._path, self._line0 + i, 1, "E002", f"the exercise {o.label} has two {o.kind}s")
+            got.add(o.kind)
+
+    # ------------------------------------------------------------------ the end of a block
+    def _close(self, i: int):
+        o = self._stack.pop()
+        if o.head:                       # a block with no body: the head stands alone
+            self._out.append(o.head)
+            o.head = ""
+        if o.kind == "algorithm":
+            self._algorithm(o)
+            return
+        if o.kind in OUT_OF_TEXT:
+            self._take_out(o, i)
+            return
+        if o.kind == "proof":
+            self._qed()
+        if o.kind == "exercise" and o.label:
+            self._links([("solution", f"sol-{label_id(o.label)}"), ("hint", f"hint-{label_id(o.label)}")],
+                        self.state.solved.get(o.label, set()))
+            if not self.collect and self.exercises:
+                self.exercises[-1].text = "\n".join(self._out[o.out_at:])
+        if o.kind == "check" and o.label and o.label in self.state.answered:
+            self._links([("answer", f"ans-{label_id(o.label)}")], {"answer"})
+        self._out.append(o.close)
+
+    def _links(self, targets: list[tuple[str, str]], have: set[str]):
+        links = [f"[{self.s(f'kind.{k}')}](#{a}){{.pageref}}" for k, a in targets if k in have]
+        if links:
+            self._out += ["", f"[{' · '.join(links)}]{{latex-cmd=\"mhbsolrefs\"}}"]
+
+    def _algorithm(self, o: _Open):
+        self._out.append(f"{o.close} {{.algorithm latex-env=\"mhbalgo\"}}")
+        for j, ln in enumerate(o.body):
+            m = _ALG_LINE.match(ln)
+            if not m:
+                self._out.append(self.inline(ln, o.start + 1 + j))
+                continue
+            num, bars, text = m.groups()
+            cm = ""
+            if " ▷ " in text:
+                text, c = text.split(" ▷ ", 1)
+                cm = f" [{self.inline(c, o.start + 1 + j)}]{{.cm latex-cmd=\"mhbalcm\"}}"
+            self._out.append(f"[{num}]{{.ln depth=\"{bars.count('|')}\"}}{self.inline(text, o.start + 1 + j)}{cm}")
+            self._out.append("")
+        self._out.append(o.close)
+
+    def _take_out(self, o: _Open, i: int):
+        """Convert a solution, a hint or an answer for the appendix or the end of the chapter."""
+        if self.collect:
+            return
+        if o.kind == "answer":
+            lab = self.labels.get(o.label)
+            if lab is None:
+                self.fault(o.start, "R002", f"the answer names {o.label}, which is no check")
+                return
+            number, stars, target = lab.section, "", lab.anchor
+        else:
+            lab = self.labels.get(o.label)
+            if lab is None or lab.kind != "exercise":
+                self.fault(o.start, "R002", f"the {o.kind} names {o.label}, which is no exercise")
+                return
+            ex = next((e for e in self.exercises if e.label == o.label), None)
+            number, target = lab.number, lab.anchor
+            stars = self.s("exercise.stars", level=ex.level) if ex and ex.level else ""
+        prefix = {"answer": "ans", "solution": "sol", "hint": "hint"}[o.kind]
+        anchor = f"{prefix}-{label_id(o.label)}"
+        keep = (self._out, self._stack, self._display, self.role, self._line0)
+        self._line0 = self._line0 + o.start + 1
+        body = self.text("\n".join(o.body))
+        self._out, self._stack, self._display, self.role, self._line0 = keep
+        block = Block(o.kind, number, target, anchor, stars, self.chap, body)
+        (self.answers if o.kind == "answer" else self.solutions).append(block)
+
+    def _qed(self):
+        """Put the end mark of a proof at the end of its last paragraph, or on a line of its own after a display,
+        a list or a block."""
+        out = self._out
+        j = len(out) - 1
+        while j >= 0 and not out[j].strip():
+            j -= 1
+        last = out[j] if j >= 0 else ""
+        mark = "[∎]{.qed latex-cmd=\"mhbqed\"}"
+        if j >= 0 and last.strip() and not re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|\||#)", last) \
+                and not last.rstrip().endswith("$$"):
+            out[j] = last.rstrip() + " " + mark
+        else:
+            out += ["", mark]
+
+
+def glue(head: str, text: str) -> str:
+    """Put a head in front of the first paragraph of a text, or on its own line when the text starts with a display,
+    a list or a block."""
+    body = text.strip("\n")
+    if body and not re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|\||#|\[\]\{#|>)", body):
+        return f"{head} {body}"
+    return f"{head}\n\n{body}"

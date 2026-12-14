@@ -1,0 +1,228 @@
+-- The pandoc filter of mhb. One Markdown source (the output of mhb/md.py and mhb/book.py) serves LaTeX and EPUB.
+--   Header level 1, attribute num   LaTeX: \mhbchapter{num}{title}{id}; with no num, \mhbintro{title}{id}
+--   Header level 2                  LaTeX: \mhbsection{num}{title}{id}; .unnumbered gives no number
+--   Header level 3                  LaTeX: \mhbsubsection{title}{id}
+--   Header level 4                  LaTeX: \mhbparagraph{title}{id}
+--   Div  latex-env=NAME             LaTeX: \begin{NAME} ... \end{NAME}, after the label of the Div
+--   Div  .box title=T               a box (pitfall, check, note, ...): LaTeX \begin{NAME}{T}; EPUB a title line
+--   Div  .mhbfig num word pdf svg width   a figure: LaTeX \mhbfig[width]{pdf}{num}{caption}{id}; EPUB the SVG
+--   Div  .algorithm                 pseudocode; each line is a paragraph that starts with Span .ln (number, depth)
+--   Span latex-cmd=NAME             LaTeX: \NAME{...}
+--   Link .pageref to #id            LaTeX: \mhbseeref{id}{text}, the text and the page; EPUB: the link
+--   Math with \tag{n}               EPUB: the tag leaves the MathML and follows the display as "(n)"
+-- In EPUB a heading with a number gets the number in front of its text.
+
+local is_latex = FORMAT:match("latex") ~= nil
+
+local function has(el, c)
+  for _, x in ipairs(el.classes or {}) do if x == c then return true end end
+  return false
+end
+
+local function latex_inlines(inl)
+  local doc = pandoc.Pandoc({ pandoc.Plain(inl) })
+  local s = pandoc.write(doc, "latex")
+  return (s:gsub("%s+$", ""))
+end
+
+local function pdf_text(inl)
+  local sym = { ell = "ℓ", infty = "∞", mathbb = "", mathrm = "", alpha = "α", beta = "β", gamma = "γ",
+                lambda = "λ", mu = "μ", pi = "π", sigma = "σ", chi = "χ", zeta = "ζ", Gamma = "Γ" }
+  local t = pandoc.utils.stringify(inl)
+  t = t:gsub("\\(%a+)", function(w) return sym[w] or w end):gsub("[{}_^\\]", "")
+  return t
+end
+
+function Header(el)
+  if is_latex and has(el, "html-only") then return {} end
+  local num = el.attributes["num"]
+  if not is_latex then
+    el.classes = el.classes:filter(function(c) return c ~= "html-only" end)
+    if num then
+      el.attributes["num"] = nil
+      local inl = { pandoc.Str(num), pandoc.Space() }
+      for _, x in ipairs(el.content) do table.insert(inl, x) end
+      el.content = inl
+    end
+    return el
+  end
+  local title = latex_inlines(el.content)
+  if title:find("\\%(") then
+    -- mathematics in a heading: the bookmarks get plain text
+    title = "\\texorpdfstring{" .. title .. "}{" .. pdf_text(el.content) .. "}"
+  end
+  local id = el.identifier
+  if el.level == 1 then
+    if num then
+      return pandoc.RawBlock("latex", "\\mhbchapter{" .. num .. "}{" .. title .. "}{" .. id .. "}")
+    end
+    return pandoc.RawBlock("latex", "\\mhbintro{" .. title .. "}{" .. id .. "}")
+  elseif el.level == 2 then
+    return pandoc.RawBlock("latex", "\\mhbsection{" .. (num or "") .. "}{" .. title .. "}{" .. id .. "}")
+  elseif el.level == 3 then
+    return pandoc.RawBlock("latex", "\\mhbsubsection{" .. title .. "}{" .. id .. "}")
+  end
+  return pandoc.RawBlock("latex", "\\mhbparagraph{" .. title .. "}{" .. id .. "}")
+end
+
+-- A text that starts with "(a) " or "1. " is read as an ordered list. Give back the marker as text, followed by the
+-- inlines of the first item.
+local function list_marker(start, style, delim)
+  local m = tostring(start)
+  if style == "LowerAlpha" or style == "UpperAlpha" then
+    m = string.char(string.byte(style == "LowerAlpha" and "a" or "A") + start - 1)
+  elseif style == "LowerRoman" or style == "UpperRoman" then
+    local romans = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" }
+    m = romans[start] or tostring(start)
+    if style == "UpperRoman" then m = m:upper() end
+  end
+  if delim == "TwoParens" then return "(" .. m .. ")" end
+  if delim == "OneParen" then return m .. ")" end
+  return m .. "."
+end
+
+local function blocks_inlines(blocks)
+  for _, b in ipairs(blocks) do
+    if b.t == "Para" or b.t == "Plain" then return b.content end
+    if b.t == "OrderedList" and #b.content > 0 then
+      local a = b.listAttributes
+      local inl = { pandoc.Str(list_marker(a.start, a.style, a.delimiter)), pandoc.Space() }
+      for _, x in ipairs(blocks_inlines(b.content[1])) do table.insert(inl, x) end
+      return inl
+    end
+  end
+  return {}
+end
+
+local function md_inlines(text)
+  if not text or text == "" then return {} end
+  return blocks_inlines(pandoc.read(text, "markdown-auto_identifiers").blocks)
+end
+
+local function figure(el)
+  local num, cap, word = el.attributes["num"], blocks_inlines(el.content), el.attributes["word"] or ""
+  local width = el.attributes["width"] or "0.8"
+  if is_latex then
+    return pandoc.RawBlock("latex", "\\mhbfig[" .. width .. "]{" .. el.attributes["pdf"] .. "}{" .. num .. "}{" ..
+      latex_inlines(cap) .. "}{" .. el.identifier .. "}")
+  end
+  local inl = { pandoc.Strong({ pandoc.Str(word), pandoc.Space(), pandoc.Str(num .. ".") }), pandoc.Space() }
+  for _, x in ipairs(cap) do table.insert(inl, x) end
+  local pct = tostring(math.floor(tonumber(width) * 100 + 0.5)) .. "%"
+  local img = pandoc.Image({ pandoc.Str(word .. " " .. num) }, el.attributes["svg"], "", { style = "width: " .. pct })
+  return pandoc.Div({ pandoc.Para({ img }), pandoc.Div({ pandoc.Para(inl) }, { class = "caption" }) },
+    { id = el.identifier, class = "figure" })
+end
+
+local function algorithm(el)
+  local out = {}
+  for _, b in ipairs(el.content) do
+    local c = (b.t == "Para" or b.t == "Plain") and b.content or nil
+    if c and #c > 0 and c[1].t == "Span" and has(c[1], "ln") then
+      local num = pandoc.utils.stringify(c[1].content)
+      local depth = tonumber(c[1].attributes["depth"]) or 0
+      local rest = {}
+      for i = 2, #c do table.insert(rest, c[i]) end
+      if is_latex then
+        table.insert(out, pandoc.RawBlock("latex", "\\mhbpli{" .. num .. "}{" .. depth .. "}{" ..
+          latex_inlines(rest) .. "}"))
+      else
+        local inl = { pandoc.Span({ pandoc.Str(num) }, { class = "ln" }) }
+        for _, x in ipairs(rest) do table.insert(inl, x) end
+        table.insert(out, pandoc.Div({ pandoc.Plain(inl) },
+          { class = "algline", style = "padding-left: " .. (2.2 + 1.4 * depth) .. "em" }))
+      end
+    else
+      table.insert(out, b)
+    end
+  end
+  if is_latex then
+    table.insert(out, 1, pandoc.RawBlock("latex", "\\begin{mhbalgo}"))
+    table.insert(out, pandoc.RawBlock("latex", "\\end{mhbalgo}"))
+    return out
+  end
+  return pandoc.Div(out, { class = "algorithm" })
+end
+
+-- the anchor of a Div, as an empty block when it has none, so that a list of blocks keeps no hole
+local function label(el)
+  if el.identifier == "" then return pandoc.RawBlock("latex", "") end
+  return pandoc.RawBlock("latex", "\\phantomsection\\label{" .. el.identifier .. "}")
+end
+
+function Div(el)
+  if is_latex and has(el, "html-only") then return {} end
+  if has(el, "mhbfig") then return figure(el) end
+  if has(el, "algorithm") then return algorithm(el) end
+  local env = el.attributes["latex-env"]
+  if has(el, "box") then
+    local title = md_inlines(el.attributes["title"])
+    if is_latex then
+      local out = { label(el), pandoc.RawBlock("latex", "\\begin{" .. env .. "}{" .. latex_inlines(title) .. "}") }
+      for _, b in ipairs(el.content) do table.insert(out, b) end
+      table.insert(out, pandoc.RawBlock("latex", "\\end{" .. env .. "}"))
+      return out
+    end
+    el.attributes["latex-env"] = nil
+    el.attributes["title"] = nil
+    table.insert(el.content, 1, pandoc.Div({ pandoc.Plain(title) }, { class = "boxtitle" }))
+    return el
+  end
+  if is_latex and env then
+    local out = { label(el), pandoc.RawBlock("latex", "\\begin{" .. env .. "}") }
+    for _, b in ipairs(el.content) do table.insert(out, b) end
+    table.insert(out, pandoc.RawBlock("latex", "\\end{" .. env .. "}"))
+    return out
+  end
+  if not is_latex then
+    el.attributes["latex-env"] = nil
+    return el
+  end
+end
+
+function Span(el)
+  if is_latex and has(el, "html-only") then return {} end
+  local cmd = el.attributes["latex-cmd"]
+  if is_latex and cmd then
+    local out = { pandoc.RawInline("latex", "\\" .. cmd .. "{") }
+    for _, x in ipairs(el.content) do table.insert(out, x) end
+    table.insert(out, pandoc.RawInline("latex", "}"))
+    return out
+  end
+  if is_latex and #el.content == 0 and el.identifier ~= "" then
+    return { pandoc.RawInline("latex", "\\phantomsection\\label{" .. el.identifier .. "}") }
+  end
+  if not is_latex then
+    el.attributes["latex-cmd"] = nil
+    if cmd == "mhbsthead" then return pandoc.Strong(el.content) end
+    if cmd == "mhbalcm" then table.insert(el.content, 1, pandoc.Str("▷ ")) end
+    return el
+  end
+end
+
+function Link(el)
+  if not has(el, "pageref") then return nil end
+  if not is_latex then
+    el.classes = el.classes:filter(function(c) return c ~= "pageref" end)
+    return el
+  end
+  local id = el.target:gsub("^#", "")
+  local out = { pandoc.RawInline("latex", "\\mhbseeref{" .. id .. "}{") }
+  for _, x in ipairs(el.content) do table.insert(out, x) end
+  table.insert(out, pandoc.RawInline("latex", "}"))
+  return out
+end
+
+function Math(el)
+  if is_latex or el.mathtype ~= "DisplayMath" then return nil end
+  local body, tag = el.text:match("^(.-)\\tag{([^{}]*)}%s*$")
+  if not tag then return nil end
+  return { pandoc.Math("DisplayMath", body), pandoc.Span({ pandoc.Str("(" .. tag .. ")") }, { class = "eqno" }) }
+end
+
+function CodeBlock(el)
+  if is_latex and has(el, "plain") then
+    local t = el.text:gsub("[\\{}]", { ["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}" })
+    return pandoc.RawBlock("latex", "\\begin{mhbverbatim}\n" .. t .. "\n\\end{mhbverbatim}")
+  end
+end

@@ -1,0 +1,225 @@
+"""mhb: check the source of the handbook and build its volumes.
+
+    mhb check  [--volume A1,A2|all] [--format text|json|github]
+    mhb build  [--volume A1|all] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
+    mhb figs   [--volume A1|all] [--only NAME] [--force]
+    mhb number [--volume A1|all]
+
+Each command takes --root DIR, the checkout of the handbook. Without it the root is $MHB_ROOT, else the nearest
+folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
+when a check or a build fails, and 2 for a wrong command line.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import glob
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+from . import __version__
+from .paths import ASSETS, HERE
+
+
+def find_root(arg: str = "") -> str:
+    if arg:
+        return os.path.abspath(arg)
+    if os.environ.get("MHB_ROOT"):
+        return os.path.abspath(os.environ["MHB_ROOT"])
+    d = os.getcwd()
+    while True:
+        if os.path.exists(os.path.join(d, "EDITION")):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return os.getcwd()
+        d = up
+
+
+def version_of(root: str) -> str:
+    """The version of the handbook: its tag at HEAD, or <last tag>-<n>-g<commit> between tags, without the v."""
+    try:
+        r = subprocess.run(["git", "-C", root, "describe", "--tags"], capture_output=True, text=True, timeout=10)
+    except OSError:
+        return "0.0.0"
+    out = r.stdout.strip() if r.returncode == 0 else ""
+    return out[1:] if out.startswith("v") else out or "0.0.0"
+
+
+def load(args):
+    from .book import Book
+    root = find_root(args.root)
+    if not os.path.isdir(os.path.join(root, "content")):
+        raise SystemExit(f"mhb: {root} has no content/ folder; give the handbook with --root")
+    return Book(root)
+
+
+def pick(book, which: str):
+    if which == "all":
+        return list(book.volumes)
+    codes = [c.strip() for c in which.split(",") if c.strip()]
+    missing = [c for c in codes if book.volume(c) is None]
+    if missing:
+        raise SystemExit(f"mhb: no volume {', '.join(missing)} in {book.root}")
+    return [book.volume(c) for c in codes]
+
+
+def print_diags(diags, fmt: str):
+    if fmt == "json":
+        print(json.dumps([d.json() for d in diags], indent=1, ensure_ascii=False))
+        return
+    for d in diags:
+        print(d.github() if fmt == "github" else d)
+
+
+def cmd_check(args) -> int:
+    from .check import check, counts
+    book = load(args)
+    diags = check(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)])
+    print_diags(diags, args.format)
+    faults, warns = counts(diags)
+    print(f"{faults} faults, {warns} warnings", file=sys.stderr)
+    return 1 if faults else 0
+
+
+def cmd_figs(args) -> int:
+    from . import figs
+    root = find_root(args.root)
+    drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
+    print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
+    for f in failed:
+        print(f"failed: {f}")
+    return 1 if failed else 0
+
+
+def cmd_number(args) -> int:
+    """Print each label with its volume, kind and number, in the order of the book."""
+    book = load(args)
+    book.collect()
+    codes = {v.code for v in pick(book, args.volume)}
+    for key, lab in book.state.labels.items():
+        if lab.volume in codes:
+            print(f"{lab.volume}\t{key}\t{lab.kind}\t{lab.number}\t{lab.path}:{lab.line}")
+    return 0
+
+
+def builder_hash() -> str:
+    """A hash of the files of mhb that shape the output."""
+    h = hashlib.sha256(__version__.encode())
+    files = sorted(glob.glob(os.path.join(HERE, "*.py")) + glob.glob(os.path.join(HERE, "i18n", "*", "*.yaml")))
+    for pat in ("tex/*", "filters/*", "web/*"):
+        files += sorted(glob.glob(os.path.join(ASSETS, pat)))
+    for f in files:
+        h.update(os.path.basename(f).encode())
+        h.update(open(f, "rb").read())
+    return h.hexdigest()
+
+
+def volume_key(book, v, md: str, fmts: set[str], version: str, date: str) -> str:
+    h = hashlib.sha256()
+    for part in (builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, version, date, md):
+        h.update(part.encode())
+        h.update(b"\0")
+    for f in sorted(glob.glob(os.path.join(book.figdir(v), "*"))):   # the figures
+        h.update(open(f, "rb").read())
+    return h.hexdigest()[:20]
+
+
+def cmd_build(args) -> int:
+    from . import epub, figs, latex
+    from .book import out_name
+    book = load(args)
+    version = args.version or version_of(book.root)
+    date = args.date or datetime.date.today().isoformat()
+    fmts = set(args.formats.split(","))
+    out = os.path.abspath(args.out if os.path.isabs(args.out) else os.path.join(book.root, args.out))
+    os.makedirs(out, exist_ok=True)
+    report, bad = {}, False
+    for v in pick(book, args.volume):
+        if not v.chapters:
+            print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
+            continue
+        drawn, failed = figs.run(book.root, v.code)
+        if failed:
+            print(f"{v.code}: figures that failed: {', '.join(failed)}", file=sys.stderr)
+        md, info, _ = book.markdown(v)
+        d = os.path.join(out, v.code)
+        os.makedirs(d, exist_ok=True)
+        name = out_name(v, version)
+        cdir = ""
+        if not args.no_cache and "tex" not in fmts:
+            key = volume_key(book, v, md, fmts, version, date)
+            cdir = os.path.join(book.root, ".cache", "build", f"{v.code}-{key}")
+            if all(os.path.exists(os.path.join(cdir, f"main.{e}")) for e in ("pdf", "epub") if e in fmts):
+                for ext in ("pdf", "epub"):
+                    if ext in fmts:
+                        shutil.copy(os.path.join(cdir, f"main.{ext}"), os.path.join(out, f"{name}.{ext}"))
+                        info[ext] = os.path.join(out, f"{name}.{ext}")
+                info["cached"] = True
+                report[v.code] = info
+                print(f"{v.code} {v.title}: unchanged, from the cache", file=sys.stderr)
+                continue
+        if fmts & {"tex", "pdf"}:
+            info.update(latex.build(book, v, md, d, version, date, pdf="pdf" in fmts))
+        if "epub" in fmts:
+            info.update(epub.build(book, v, md, d, version, date))
+        for ext in ("pdf", "epub"):
+            src = os.path.join(d, f"main.{ext}")
+            if ext in fmts and os.path.exists(src):
+                shutil.copy(src, os.path.join(out, f"{name}.{ext}"))
+                info[ext] = os.path.join(out, f"{name}.{ext}")
+        err = info.pop("error", None)
+        report[v.code] = info
+        print(f"{v.code} {v.title}: " + json.dumps(info), file=sys.stderr)
+        if err:
+            print(err, file=sys.stderr)
+        failed_build = info.get("ok") is False or info.get("epub_ok") is False
+        bad = bad or failed_build
+        if cdir and not failed_build:
+            os.makedirs(cdir, exist_ok=True)
+            for ext in ("pdf", "epub"):
+                if ext in fmts:
+                    shutil.copy(os.path.join(d, f"main.{ext}"), cdir)
+    json.dump(report, open(os.path.join(out, "report.json"), "w"), indent=1)
+    return 1 if bad else 0
+
+
+def main(argv=None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", default=argparse.SUPPRESS,
+                        help="the checkout of the handbook (default: $MHB_ROOT, else the nearest folder above with an "
+                        "EDITION file, else the current folder)")
+    ap = argparse.ArgumentParser(prog="mhb", parents=[common], description="Check and build the handbook.")
+    ap.add_argument("--version", action="version", version=f"mhb {__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check", parents=[common], help="check the source and print the diagnostics")
+    c.add_argument("--volume", default="all")
+    c.add_argument("--format", choices=("text", "json", "github"), default="text")
+    b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
+    b.add_argument("--volume", default="all")
+    b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")
+    b.add_argument("--out", default="build", help="the output folder, relative to the root (default build/)")
+    b.add_argument("--date", default="", help="the date on the title page (default today)")
+    b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
+    b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume")
+    f = sub.add_parser("figs", parents=[common], help="draw the figures of figs/<code>/ into .cache/figs/")
+    f.add_argument("--volume", default="all")
+    f.add_argument("--only", default="", help="draw only the figures whose names contain this text")
+    f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
+    n = sub.add_parser("number", parents=[common], help="print the labels with their numbers")
+    n.add_argument("--volume", default="all")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return int(e.code or 0) and 2
+    args.root = getattr(args, "root", "")
+    return {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

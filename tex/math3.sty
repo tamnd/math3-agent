@@ -1,0 +1,407 @@
+% The style of the books of Math 3.0: a page of 7 by 10 inches, Libertinus type, one accent colour per shelf, and
+% the boxes, statements, exercises, figures and algorithms of the content format. XeLaTeX through Tectonic, with the
+% open fonts of the TeX Live bundle. Every word that a reader sees comes from main.tex, which takes it from the
+% strings of the language (mhb/i18n/<lang>/strings.yaml); this file holds no fixed word.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{math3}[2026/12/14 Math 3.0]
+
+% ------------------------------------------------------------------ page
+\RequirePackage[paperwidth=7in,paperheight=10in,inner=0.85in,outer=0.8in,
+  top=0.9in,bottom=0.95in,headsep=0.3in,footskip=0.45in,marginparwidth=0.6in]{geometry}
+
+% ------------------------------------------------------------------ fonts
+\RequirePackage{amsmath,amssymb}
+\RequirePackage{mathtools}
+\RequirePackage{fontspec}
+\RequirePackage[warnings-off={mathtools-colon,mathtools-overbracket}]{unicode-math}
+\RequirePackage{centernot}   % \not over a relation with no negated Unicode form (\leadsto) crashes XeTeX
+\defaultfontfeatures{Ligatures=TeX}
+\setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,ItalicFont=*-Italic,
+  BoldFont=*-Bold,BoldItalicFont=*-BoldItalic,Scale=1.0,Numbers=Proportional]
+\setsansfont{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,ItalicFont=*-Italic,
+  BoldFont=*-Bold,BoldItalicFont=*-Bold]
+\setmonofont{DejaVuSansMono}[Extension=.ttf,UprightFont=*,BoldFont=*-Bold,Scale=0.82]
+\setmathfont{LibertinusMath-Regular.otf}
+\setmathfont{STIXTwoMath-Regular.otf}[range={"22B8}]   % ⊸ (\multimap) is missing from Libertinus Math
+\newfontfamily\mhbfbA{LibertinusMath-Regular.otf}
+\newfontfamily\mhbfbB{DejaVuSansMono.ttf}[Scale=0.82]
+\newfontfamily\mhbfbC{STIXTwoMath-Regular.otf}
+\newfontfamily\mhbfbD{FreeSerif.otf}
+\newfontfamily\mhbfbE{FandolSong-Regular.otf}
+\newfontfamily\mhbfbF{LibertinusSerif-Regular.otf}
+\newfontfamily\mhbfbG{UnBatang.ttf}[Scale=0.92]
+\newfontfamily\mhbfbH{DejaVuSans.ttf}[Scale=0.9]
+\newcommand\mhbfb[2]{\texorpdfstring{{\csname mhbfb#1\endcsname #2}}{#2}}
+\newfontfamily\mhbcondensed{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold]
+
+% ------------------------------------------------------------------ colour
+\RequirePackage{xcolor}
+\definecolor{mhbink}{HTML}{1F2328}
+\definecolor{mhbmuted}{HTML}{6B7280}
+\definecolor{mhbrule}{HTML}{D0D5DD}
+\providecolor{mhbaccent}{HTML}{2B59C3}   % the hue of the shelf, set by main.tex
+\colorlet{mhbaccentdark}{mhbaccent!75!black}
+\colorlet{mhbtint}{mhbaccent!6!white}
+\colorlet{mhbtintgray}{black!3!white}
+\definecolor{mhbwarn}{HTML}{B45309}   % not formally proved: a dark amber, a middle grey in print
+\color{mhbink}
+
+% ------------------------------------------------------------------ packages
+\RequirePackage{graphicx}
+\RequirePackage{booktabs,longtable,array,calc,multicol,etoolbox}
+\RequirePackage{needspace}
+\RequirePackage[protrusion=true,expansion=false]{microtype}
+\RequirePackage{fvextra}
+\fvset{breaklines=true,breakanywhere=true,breaksymbolleft={},breakanywheresymbolpre={}}
+\RequirePackage[most]{tcolorbox}
+\RequirePackage{enumitem}
+\setlist{itemsep=1pt,topsep=3pt,parsep=1pt}
+% a deep proof or tree can nest lists more than four levels
+\setlistdepth{9}
+\renewlist{itemize}{itemize}{9}
+\setlist[itemize]{label=\textbullet}
+\setlist[itemize,2]{label=\textendash}
+\setlist[itemize,3]{label=\textasteriskcentered}
+\setlist[itemize,4]{label=\textperiodcentered}
+\setlist[itemize,5,6,7,8,9]{label=\textendash}
+\renewlist{enumerate}{enumerate}{9}
+\setlist[enumerate,1]{label=\arabic*.}
+\setlist[enumerate,2]{label=(\alph*)}
+\setlist[enumerate,3]{label=\roman*.}
+\setlist[enumerate,4]{label=\Alph*.}
+\setlist[enumerate,5,6,7,8,9]{label=\arabic*.}
+\RequirePackage{fancyhdr}
+\RequirePackage{xurl}
+\RequirePackage{bookmark}
+\RequirePackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=mhbaccentdark,urlcolor=mhbaccentdark,citecolor=mhbaccentdark,
+  bookmarksnumbered=true,bookmarksopen=true,bookmarksopenlevel=1,pdfdisplaydoctitle=true,unicode=true}
+\urlstyle{same}
+
+% pandoc needs these
+\newcounter{none}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\pandocbounded}[1]{#1}
+\newcommand{\passthrough}[1]{#1}
+\setlength{\emergencystretch}{3em}
+\tolerance=1500
+\hbadness=3000
+\vbadness=10000
+\hfuzz=2pt
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt plus 1pt}
+\frenchspacing
+% the paragraph after a box, a list of exercises or a display starts flush left
+\newcommand\mhbnoindentnext{\everypar{{\setbox0\lastbox}\everypar{}}}
+\widowpenalty=3000
+\clubpenalty=3000
+\raggedbottom
+% a page left blank before a chapter has no running head or folio
+\renewcommand\cleardoublepage{\clearpage\if@twoside\ifodd\c@page\else\hbox{}\thispagestyle{empty}\newpage\fi\fi}
+
+% names that KaTeX knows and LaTeX lacks
+\providecommand{\llbracket}{\lBrack}
+\providecommand{\rrbracket}{\rBrack}
+\providecommand{\R}{\mathbb{R}}
+\providecommand{\N}{\mathbb{N}}
+\providecommand{\Z}{\mathbb{Z}}
+\providecommand{\Q}{\mathbb{Q}}
+\providecommand{\C}{\mathbb{C}}
+\providecommand{\lt}{<}
+\providecommand{\gt}{>}
+\providecommand{\bm}[1]{\symbf{#1}}
+\renewcommand{\boldsymbol}[1]{\symbf{#1}}
+\providecommand{\Set}[1]{\{#1\}}
+\providecommand{\argmin}{\operatorname*{arg\,min}}
+\providecommand{\argmax}{\operatorname*{arg\,max}}
+
+% tables: smaller type, ragged cells
+\AtBeginEnvironment{longtable}{\small\sffamily}
+\setlength{\LTpre}{6pt}
+\setlength{\LTpost}{6pt}
+\renewcommand{\arraystretch}{1.15}
+
+% ------------------------------------------------------------------ words
+% main.tex sets these from the strings of the language
+\newcommand\mhbcontentsname{}
+\newcommand\mhbfigurename{}
+\newcommand\mhbvolumeline{}
+\newcommand\mhbfigmissing{}
+
+% ------------------------------------------------------------------ headings
+\setcounter{secnumdepth}{-2}
+\setcounter{tocdepth}{2}
+\newcommand\mhbchapnum{0}
+
+% \mhbchapter{number}{title}{label}: a numbered chapter, on a new right-hand page
+\newcommand\mhbchapter[3]{%
+  \cleardoublepage
+  \thispagestyle{mhbplain}%
+  \phantomsection\label{#3}%
+  \gdef\mhbchapnum{#1}%
+  \addcontentsline{toc}{chapter}{\protect\numberline{#1}#2}%
+  \markboth{#1\quad #2}{#1\quad #2}%
+  \vspace*{0.6in}%
+  {\noindent\sffamily\bfseries\color{mhbaccent}\fontsize{54}{54}\selectfont #1\par}
+  \vspace{10pt}%
+  {\noindent\color{mhbaccent}\rule{\textwidth}{1.2pt}\par}
+  \vspace{12pt}%
+  {\noindent\raggedright\sffamily\bfseries\fontsize{26}{30}\selectfont #2\par}
+  \vspace{28pt}%
+  \@afterheading}
+
+% \mhbintro{title}{label}: an unnumbered chapter (the front matter, the appendices)
+\newcommand\mhbintro[2]{%
+  \cleardoublepage
+  \thispagestyle{mhbplain}%
+  \phantomsection\label{#2}%
+  \addcontentsline{toc}{chapter}{#1}%
+  \markboth{#1}{#1}%
+  \vspace*{0.6in}%
+  {\noindent\color{mhbaccent}\rule{\textwidth}{1.2pt}\par}
+  \vspace{12pt}%
+  {\noindent\raggedright\sffamily\bfseries\fontsize{26}{30}\selectfont #1\par}
+  \vspace{28pt}%
+  \@afterheading}
+
+% \mhbsection{number}{title}{label}: a numbered section of a chapter (3.4 Zorn's lemma), in the contents
+\newcommand\mhbsection[3]{%
+  \par\addvspace{18pt plus 4pt}\needspace{8\baselineskip}%
+  \phantomsection\label{#3}%
+  \ifblank{#1}{\addcontentsline{toc}{section}{#2}}{\addcontentsline{toc}{section}{#1\enspace #2}}%
+  \markright{\ifblank{#1}{}{#1\quad}#2}%
+  {\noindent\raggedright\sffamily\bfseries\large
+   \ifblank{#1}{}{{\color{mhbaccent}#1}\hspace{0.6em}}#2\par}%
+  \nobreak\vspace{2pt}{\noindent\color{mhbrule}\rule{\textwidth}{0.5pt}\par}\nobreak
+  \vspace{6pt}\@afterheading}
+% \mhbsubsection{title}{label}
+\newcommand\mhbsubsection[2]{%
+  \par\addvspace{12pt plus 3pt}\needspace{5\baselineskip}%
+  \phantomsection\label{#2}%
+  {\noindent\raggedright\sffamily\bfseries\normalsize\color{mhbaccentdark}#1\par}%
+  \nobreak\vspace{3pt}\@afterheading}
+% \mhbparagraph{title}{label}: a heading inside a section, run into the first line of the text
+\newcommand\mhbparagraph[2]{%
+  \par\addvspace{8pt plus 2pt}\needspace{3\baselineskip}%
+  \phantomsection\label{#2}%
+  {\noindent\sffamily\bfseries\small\color{mhbink}#1}\enspace\ignorespaces}
+
+% headings that pandoc writes itself (inside a table cell, for example)
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}%
+  {-12pt plus -3pt minus -1pt}{4pt}{\sffamily\bfseries\normalsize\color{mhbink}}}
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}%
+  {8pt plus 2pt minus 1pt}{-0.6em}{\sffamily\bfseries\small\color{mhbink}}}
+
+% ------------------------------------------------------------------ proofs
+\newtcolorbox{mhbproofbox}{enhanced,breakable,colback=white,colframe=white,boxrule=0pt,arc=0pt,
+  left=9pt,right=0pt,top=2pt,bottom=2pt,borderline west={0.8pt}{0pt}{mhbaccent!45},before skip=8pt,after skip=10pt}
+\newenvironment{mhbproof}{\begin{mhbproofbox}\setlength{\parindent}{1.2em}}{\end{mhbproofbox}\aftergroup\mhbnoindentnext}
+\newcommand\mhbprooftitle[1]{\noindent{\sffamily\bfseries\small\color{mhbaccentdark}#1}\par\nobreak\vspace{1pt}\@afterheading}
+
+% an exercise: its head (number, stars, marks), its text, and the links to its hint and solution
+\newenvironment{mhbexercise}{\par\addvspace{5pt plus 1pt}\setlength{\parindent}{0pt}\setlength{\parskip}{3pt}}{\par\aftergroup\mhbnoindentnext}
+% the list of works cited: a gap between entries, and a hanging indent for the lines after the first
+\newenvironment{mhbrefs}{\par\small\raggedright\setlength{\parindent}{0pt}\setlength{\parskip}{5pt plus 1pt}\everypar{\hangindent=1.5em\hangafter=1}}{\par}
+
+% ------------------------------------------------------------------ numbered statements
+% Theorem 2.3 (Name). The head in bold sans, the statement of a theorem in italics; definitions, examples and
+% remarks in roman. mhb/md.py makes the numbers, so that the EPUB has the same ones.
+\newcommand\mhbstskip{\par\addvspace{7pt plus 2pt minus 1pt}}
+\newenvironment{mhbthm}{\mhbstskip\mhbnoindentnext\itshape}{\mhbstskip\aftergroup\mhbnoindentnext}
+\newenvironment{mhbdefn}{\mhbstskip\mhbnoindentnext}{\mhbstskip\aftergroup\mhbnoindentnext}
+\newenvironment{mhbrem}{\mhbstskip\mhbnoindentnext}{\mhbstskip\aftergroup\mhbnoindentnext}
+% \mhbseeref{label}{text}: a link with the page of its target (an exercise and its solution)
+\newcommand\mhbseeref[2]{\hyperref[#1]{#2, p.~\pageref*{#1}}}
+\newcommand\mhbsolrefs[1]{\par{\small\sffamily\color{mhbmuted}#1}\par}
+\newcommand\mhbsthead[1]{{\upshape\sffamily\bfseries\color{mhbaccentdark}#1}}
+% the end of a proof: the square at the right of the last line, or on a new line if it does not fit
+\newcommand\mhbqed[1]{\ifhmode\unskip\nobreak\hfil\penalty50\hskip1em\null\nobreak\hfil{\upshape#1}%
+  {\parfillskip=0pt\finalhyphendemerits=0\par}\else\hfill{\upshape#1}\par\fi}
+
+% ------------------------------------------------------------------ code
+\DefineVerbatimEnvironment{mhbverbatim}{Verbatim}{fontsize=\small,commandchars=\\\{\}}
+
+% ------------------------------------------------------------------ the boxes of a chapter
+% \begin{mhbpitfall}{Title} ... \end{mhbpitfall}: a box with its title set on the frame
+\newcommand\mhbnewbox[4]{% name, frame colour, back colour, title colour
+  \newtcolorbox{#1box}[1]{enhanced,breakable,colback=#3,colframe=#2,boxrule=0.5pt,arc=2.5pt,
+    left=9pt,right=9pt,top=9pt,bottom=6pt,before skip=12pt plus 2pt,after skip=10pt plus 2pt,
+    title={\MakeUppercase{##1}},fonttitle=\sffamily\bfseries\scriptsize\addfontfeatures{LetterSpace=6},
+    coltitle=#4,attach boxed title to top left={xshift=8pt,yshift=-\tcboxedtitleheight/2},
+    boxed title style={colback=#3,colframe=#2,boxrule=0.5pt,arc=2pt,left=4pt,right=4pt,top=1.5pt,bottom=1pt}}
+  \newenvironment{#1}[1]{\begin{#1box}{##1}\setlength{\parindent}{0pt}\setlength{\parskip}{4pt plus 1pt}}%
+    {\end{#1box}\aftergroup\mhbnoindentnext}}
+\definecolor{mhbgreen}{HTML}{15803D}
+\definecolor{mhbblue}{HTML}{1D4ED8}
+\mhbnewbox{mhbpitfall}{mhbwarn!45}{mhbwarn!5!white}{mhbwarn!85!black}
+\mhbnewbox{mhbinformal}{mhbaccent!32}{mhbaccent!3!white}{mhbaccentdark}
+\mhbnewbox{mhbcheck}{mhbblue!35}{mhbblue!4!white}{mhbblue!85!black}
+\mhbnewbox{mhbnote}{black!25}{black!3!white}{black!65}
+\mhbnewbox{mhbleanbox}{mhbgreen!40}{mhbgreen!4!white}{mhbgreen!85!black}
+
+% ------------------------------------------------------------------ figures
+% \mhbfig[width]{file}{number}{caption}{label}: a figure in the flow of the text (not a float), with its number set by
+% the builder, so that the PDF and the EPUB agree. The width is a fraction of the line. A missing file prints a grey
+% box with the name of the file.
+\newsavebox\mhbfigbox
+\newcommand\mhbfig[5][0.8]{\par\needspace{6\baselineskip}\addvspace{8pt plus 2pt}%
+  \phantomsection\label{#5}%
+  {\centering
+   \IfFileExists{#2}{\sbox\mhbfigbox{\includegraphics{#2}}%
+     \ifdim\wd\mhbfigbox>#1\linewidth\resizebox{#1\linewidth}{!}{\usebox\mhbfigbox}\else\usebox\mhbfigbox\fi}%
+     {\fcolorbox{mhbrule}{mhbtintgray}{\parbox[c][1.2in][c]{#1\linewidth}{\centering\sffamily\scriptsize
+       \color{mhbmuted}\mhbfigmissing: \detokenize{#2}}}}\par}
+  \nopagebreak\vspace{5pt}%
+  {\small\sffamily\setlength{\parindent}{0pt}\raggedright
+   {\bfseries\color{mhbaccentdark}\mhbfigurename~#3.}\enspace #4\par}
+  \addvspace{10pt plus 2pt}\aftergroup\mhbnoindentnext}
+
+% ------------------------------------------------------------------ algorithms
+% \begin{mhbalgo} ... \mhbpli{number}{depth}{text} ... \end{mhbalgo}
+\newtcolorbox{mhbalgobox}{enhanced,breakable,colback=mhbtintgray,colframe=mhbtintgray,boxrule=0pt,arc=1pt,
+  left=6pt,right=8pt,top=6pt,bottom=6pt,before skip=6pt,after skip=10pt,
+  borderline north={0.6pt}{0pt}{mhbaccent!60},borderline south={0.6pt}{0pt}{mhbaccent!60}}
+\newenvironment{mhbalgo}{\begin{mhbalgobox}\setlength{\parindent}{0pt}\setlength{\parskip}{1pt}%
+  \raggedright\small}{\end{mhbalgobox}\aftergroup\mhbnoindentnext}
+\newlength\mhbplabel
+\setlength\mhbplabel{2.1em}
+\newlength\mhbpind
+\newcount\mhbpcnt
+\def\mhbpbars{\ifnum\mhbpcnt>0 \makebox[1.4em][l]{\color{mhbrule}\vrule height 1.6ex depth 0.5ex}%
+  \advance\mhbpcnt-1 \expandafter\mhbpbars\fi}
+\newcommand\mhbpli[3]{%
+  \setlength\mhbpind{#2\dimexpr1.4em\relax}%
+  \par\hangindent=\dimexpr\mhbplabel+\mhbpind+1.4em\relax\hangafter=1
+  \makebox[\mhbplabel][l]{\sffamily\scriptsize\color{mhbmuted}#1}%
+  \mhbpcnt=#2\relax\mhbpbars
+  #3\par}
+\newcommand\mhbalcm[1]{\unskip\nobreak\hfill\penalty50\hskip1.2em\hbox{}\nobreak\hfill
+  {\color{mhbmuted}\footnotesize ▷ #1}}
+
+% ------------------------------------------------------------------ running heads
+\fancypagestyle{mhbmain}{%
+  \fancyhf{}%
+  \fancyhead[LE]{\sffamily\footnotesize\leavevmode\textcolor{mhbmuted}{\leftmark}}%
+  \fancyhead[RO]{\sffamily\footnotesize\leavevmode\textcolor{mhbmuted}{\rightmark}}%
+  \fancyfoot[LE,RO]{\sffamily\footnotesize\thepage}%
+  \fancyfoot[RE,LO]{\sffamily\footnotesize\leavevmode\textcolor{mhbmuted}{\mhbvolumeline}}%
+  \renewcommand{\headrulewidth}{0pt}}
+\fancypagestyle{mhbplain}{\fancyhf{}\fancyfoot[LE,RO]{\sffamily\footnotesize\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ------------------------------------------------------------------ contents
+\renewcommand\tableofcontents{%
+  \mhbintro{\mhbcontentsname}{contents}%
+  \@starttoc{toc}}
+\renewcommand*\l@chapter[2]{%
+  \addpenalty{-\@highpenalty}\vskip 9pt plus 1pt
+  {\noindent\sffamily\bfseries\normalsize\color{mhbaccentdark}%
+   \setlength\@tempdima{3em}\leftskip\z@\rightskip\@pnumwidth plus 1fil\parfillskip -\@pnumwidth
+   \let\numberline\mhb@tocnum #1\nobreak\hfill\nobreak\mhb@pnum{#2}\par}\nobreak}
+\renewcommand*\l@part[2]{%
+  \addpenalty{-\@highpenalty}\vskip 18pt plus 2pt
+  {\noindent\sffamily\bfseries\large\color{mhbaccent}%
+   \leftskip\z@\rightskip\@pnumwidth plus 1fil\parfillskip -\@pnumwidth
+   #1\nobreak\hfill\nobreak\mhb@pnum{#2}\par}\nobreak}
+\def\mhb@tocnum#1{\makebox[3em][l]{#1}}
+\def\mhb@pnum#1{\mhb@to\@pnumwidth{\hss #1}}
+\def\mhb@to{\hbox to}
+\renewcommand*\l@section[2]{%
+  {\sffamily\small\leftskip3em\rightskip\@pnumwidth plus 1fil\parfillskip -\@pnumwidth
+   \noindent\itshape #1\nobreak\leaders\hbox{$\m@th\mkern 6mu\cdot\mkern 6mu$}\hfill\nobreak\mhb@pnum{\upshape #2}\par}}
+\renewcommand*\l@subsection[2]{%
+  {\small\leftskip3em\rightskip\@pnumwidth plus 1fil\parfillskip -\@pnumwidth
+   \noindent\def\numberline##1{\makebox[3.6em][l]{\sffamily\footnotesize\color{mhbmuted}##1}}#1\nobreak
+   \leaders\hbox{$\m@th\mkern 6mu\cdot\mkern 6mu$}\hfill\nobreak\mhb@pnum{#2}\par}}
+
+% ------------------------------------------------------------------ the index
+\RequirePackage[font={small,sf},labelfont={bf,color=mhbaccentdark},labelsep=period]{caption}
+\captionsetup[table]{labelformat=empty,textfont={color=mhbmuted}}
+\newenvironment{mhbindex}{\par\small\setlength{\parindent}{0pt}\setlength{\parskip}{0.5pt}\setlength{\columnsep}{1.5em}\raggedright
+  \everypar{\hangindent=1.5em\hangafter=1\relax}\begin{multicols}{2}}{\end{multicols}}
+\newcommand\mhbidx[2]{\par\hangindent=1.5em #1\enspace{\color{mhbmuted}#2}}
+\newcommand\mhbidxsub[2]{\par\hangindent=2.5em\hspace*{1em}#1\enspace{\color{mhbmuted}#2}}
+\newcommand\mhbidxletter[1]{\par\addvspace{8pt}{\sffamily\bfseries\color{mhbaccent}#1}\par\nobreak}
+% \mhbpages{definition labels}{all labels}: the pages of the labels of an index entry, in the order of the text, each
+% page once and with a link; the page of a definition is in bold. The page numbers come from the labels (refcount).
+\RequirePackage{refcount}
+\newcommand\mhbpages[2]{%
+  \def\mhb@defs{,}%
+  \@for\mhb@l:=#1\do{\ifx\mhb@l\@empty\else\edef\mhb@defs{\mhb@defs\getpagerefnumber{\mhb@l},}\fi}%
+  \def\mhb@last{}\def\mhb@sep{}%
+  \@for\mhb@l:=#2\do{%
+    \edef\mhb@p{\getpagerefnumber{\mhb@l}}%
+    \ifx\mhb@p\mhb@last\else
+      \mhb@sep\def\mhb@sep{, }%
+      \edef\mhb@test{\noexpand\in@{,\mhb@p,}{\mhb@defs}}\mhb@test
+      \edef\mhb@link{\noexpand\hyperref[\mhb@l]{\mhb@p}}%
+      \ifin@\textbf{\mhb@link}\else\mhb@link\fi
+      \let\mhb@last\mhb@p
+    \fi}}
+
+% ------------------------------------------------------------------ highlighted code (pandoc's Tok macros, a muted theme)
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},fontsize=\small,breaklines=true,breakanywhere=true}
+\newenvironment{Shaded}{}{}
+\definecolor{mhbkey}{HTML}{8A3B12}
+\definecolor{mhbstr}{HTML}{2F6B3A}
+\definecolor{mhbnum}{HTML}{1F5E99}
+\definecolor{mhbcom}{HTML}{7A7F87}
+\definecolor{mhbfun}{HTML}{5B2F91}
+\newcommand{\NormalTok}[1]{#1}
+\newcommand{\KeywordTok}[1]{\textcolor{mhbkey}{\textbf{#1}}}
+\newcommand{\ControlFlowTok}[1]{\textcolor{mhbkey}{\textbf{#1}}}
+\newcommand{\ImportTok}[1]{\textcolor{mhbkey}{#1}}
+\newcommand{\DataTypeTok}[1]{\textcolor{mhbfun}{#1}}
+\newcommand{\BuiltInTok}[1]{\textcolor{mhbfun}{#1}}
+\newcommand{\FunctionTok}[1]{\textcolor{mhbfun}{#1}}
+\newcommand{\DecValTok}[1]{\textcolor{mhbnum}{#1}}
+\newcommand{\BaseNTok}[1]{\textcolor{mhbnum}{#1}}
+\newcommand{\FloatTok}[1]{\textcolor{mhbnum}{#1}}
+\newcommand{\ConstantTok}[1]{\textcolor{mhbnum}{#1}}
+\newcommand{\CharTok}[1]{\textcolor{mhbstr}{#1}}
+\newcommand{\SpecialCharTok}[1]{\textcolor{mhbstr}{#1}}
+\newcommand{\StringTok}[1]{\textcolor{mhbstr}{#1}}
+\newcommand{\VerbatimStringTok}[1]{\textcolor{mhbstr}{#1}}
+\newcommand{\SpecialStringTok}[1]{\textcolor{mhbstr}{#1}}
+\newcommand{\CommentTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
+\newcommand{\DocumentationTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
+\newcommand{\AnnotationTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
+\newcommand{\CommentVarTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
+\newcommand{\InformationTok}[1]{\textcolor{mhbcom}{#1}}
+\newcommand{\WarningTok}[1]{\textcolor{mhbcom}{\textbf{#1}}}
+\newcommand{\AlertTok}[1]{\textcolor{red!60!black}{#1}}
+\newcommand{\ErrorTok}[1]{\textcolor{red!60!black}{#1}}
+\newcommand{\OtherTok}[1]{#1}
+\newcommand{\VariableTok}[1]{#1}
+\newcommand{\OperatorTok}[1]{#1}
+\newcommand{\AttributeTok}[1]{\textcolor{mhbfun}{#1}}
+\newcommand{\ExtensionTok}[1]{#1}
+\newcommand{\PreprocessorTok}[1]{\textcolor{mhbkey}{#1}}
+\newcommand{\RegionMarkerTok}[1]{#1}
+
+% ------------------------------------------------------------------ title and copyright
+% \mhbcover{file}: the cover image over the whole of the first page, then a blank page
+\RequirePackage{eso-pic}
+\newcommand\mhbcover[1]{\IfFileExists{#1}{\thispagestyle{empty}%
+  \AddToShipoutPictureBG*{\put(0,0){\includegraphics[width=\paperwidth,height=\paperheight]{#1}}}%
+  \null\clearpage\thispagestyle{empty}\null\clearpage}{}}
+% \mhbtitlepage{series}{volume line}{title}{author}{edition line}
+\newcommand\mhbtitlepage[5]{%
+  \begin{titlepage}\thispagestyle{empty}%
+  \noindent{\color{mhbaccent}\rule{\textwidth}{6pt}}\par\vspace{0.5in}%
+  {\noindent\sffamily\small\color{mhbmuted}\addfontfeatures{LetterSpace=14}\MakeUppercase{#1}\par}
+  \vspace{1.6in}%
+  {\noindent\sffamily\bfseries\color{mhbaccent}\fontsize{20}{24}\selectfont #2\par}
+  \vspace{10pt}%
+  {\noindent\raggedright\sffamily\bfseries\fontsize{38}{44}\selectfont #3\par}
+  \vfill
+  {\noindent\sffamily\bfseries\Large #4\par}\vspace{14pt}%
+  {\noindent\sffamily\small\color{mhbmuted}#5\par}
+  \end{titlepage}}
+% \mhbcopyright{text}: the back of the title page; the text is a list of paragraphs from main.tex
+\newcommand\mhbcopyright[1]{%
+  \clearpage\thispagestyle{empty}\null\vfill
+  {\footnotesize\raggedright\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}#1\par}
+  \clearpage}
+
+\pagestyle{mhbmain}
+\endinput

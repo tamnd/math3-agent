@@ -10,6 +10,6 @@ uv run pytest -q
 uv run python scripts/style.py
 if [ -d testdata/handbook/content ]; then
   uv run mhb check --root testdata/handbook
-  uv run mhb build --root testdata/handbook --out build/testdata Z0
+  uv run mhb build --root testdata/handbook --volume Z0 --out build
 fi
 echo "ci: all checks passed"

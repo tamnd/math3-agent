@@ -1,0 +1,80 @@
+# The fixed words of the PDF and the EPUB in English. Each value is a message in the subset of the ICU
+# MessageFormat that mhb/strings.py reads: {name} for a value, and plural or select forms.
+
+kind.definition: Definition
+kind.theorem: Theorem
+kind.proposition: Proposition
+kind.lemma: Lemma
+kind.corollary: Corollary
+kind.example: Example
+kind.remark: Remark
+kind.algorithm: Algorithm
+kind.exercise: Exercise
+kind.figure: Figure
+kind.equation: Equation
+kind.section: Section
+kind.chapter: Chapter
+kind.appendix: Appendix
+kind.pitfall: Pitfall
+kind.check: Check yourself
+kind.answer: Answer
+kind.proof: Proof
+kind.informal: In plain words
+kind.solution: Solution
+kind.hint: Hint
+kind.lean: In Lean
+
+note.parents: For parents
+note.teachers: For teachers
+note.history: Did you know?
+
+ref.other_volume: "{volume}, {ref}"
+ref.equation: ({number})
+ref.number: "{word} {number}"
+ref.unnumbered: "{word} in Section {section}"
+
+stmt.head: "{word} {number}"
+exercise.lean: Lean
+exercise.compute: Compute
+exercise.stars: "{level, plural, one {★} =2 {★★} =3 {★★★} other {★★★★}}"
+answers.title: Answers
+answers.of: Section {number}
+solution.of: "{what} to Exercise {number}"
+lean.name: "Lean name: {name}"
+lean.complete: The proof in Lean is complete.
+lean.open: The proof in Lean is not complete yet.
+lean.missing: The statement of {label} is in math3-lean, but this copy of book.json does not have it yet.
+
+chapter.title: Chapter {number}
+appendix.title: "Appendix {letter}: {title}"
+works_cited: Works cited
+
+solutions.title: Solutions
+solutions.intro: This appendix gives the solutions and the hints of the exercises, by chapter. The head of each one is a link back to its exercise.
+notation.title: Notation
+notation.intro: This appendix lists the symbols of the volume with their meaning and the section where each one first appears.
+notation.symbol: Symbol
+notation.meaning: Meaning
+notation.section: Section
+notation.chapter: Chapter
+notation.latin: Latin letters
+notation.greek: Greek letters
+notation.other: Other symbols
+index.title: Index
+index.intro: Each term points to the pages where it appears. A page in bold is the place where the term is defined.
+index.intro_epub: Each term links to the sections where it appears. A section in bold is the place where the term is defined.
+index.see: see
+index.see_also: see also
+
+book.contents: Contents
+book.series: Math 3.0
+book.volume: Volume {code}
+book.edition: Version {version}
+book.draft: Draft
+book.copyright: "Copyright © {year} {author}. This book is under the license {license}. Within the terms of that license you may copy it, change it, and share it with your friends, your study group and your class."
+book.line: "{series}, {volume}: {title}. {edition}."
+book.built: Built on {date} from the source of version {version}.
+book.prerequisites: "Before this volume: {list}."
+book.no_prerequisites: This volume has no prerequisites.
+figure.missing: figure not drawn
+book.about: About this book

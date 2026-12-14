@@ -1,0 +1,550 @@
+"""The notation of a volume: the appendix "Notation" and the check of the symbols.
+
+Each summary file of a chapter has a table with the columns Symbol, Meaning and Section:
+
+    | Symbol | Meaning | Section |
+    | --- | --- | --- |
+    | $\\operatorname{rank} A$ | the rank of a matrix $A$ | @sec:rank |
+
+The build collects the tables of all chapters of a volume into the appendix "Notation", after the chapters and the
+appendices. A row of the appendix is a row of a table, as the writer wrote it. The rows are grouped as Latin letters,
+Greek letters and other symbols, by the first letter of the first symbol of the row, and each row gives the chapter
+where it first appears, with a link to its section. A row that comes again in a later chapter with the same symbols
+and the same meaning is left out.
+
+A cell of the column Symbol can hold more than one symbol: `$\\mathbf{p}$, $\\mathbf{d}$`, `$D, k, h$` or the words
+`In, On, Out`. The check splits it into its symbols. A symbol is the text of its mathematics with the spaces left
+out, with `\\ldots` and `\\cdots` read as `\\dots` and `\\boldsymbol` as `\\mathbf`, and with its arguments replaced by
+a dot: $B_{i,n}(t)$ and $B_{i,n}(u)$ are the same symbol, and $w(t)$ is not the symbol $w$. A list with dots, as
+$\\mathbf{P}_0, \\dots, \\mathbf{P}_n$, is one symbol. In $U = (u_0, \\dots, u_m)$ the symbol is $U$, and a part such as
+$t \\in [0, 1]$ only qualifies the symbol before it.
+
+The meaning of a symbol. A row with one symbol gives it the whole meaning. A row with more symbols gives each symbol
+its part of the meaning when the meaning is a list with one part for each symbol: "the focal distance and the
+eccentricity of a conic" gives $c$ "the focal distance of a conic" and $e$ "the eccentricity of a conic". Symbols
+that differ only in their index, as $\\mathbf{n}_1$, $\\mathbf{n}_2$, share the whole meaning. A part that starts with
+"its" or "their" names a thing of another symbol ("its unit vector"), and a row that does not split is not compared:
+the check does not guess.
+
+Two meanings of one symbol are the same when they say the same thing in other words. The check compares the words of
+the two meanings that carry the content (it leaves out the mathematics, the articles and the other small words, and
+reads a plural as the singular). The meanings are the same when the words of one are all in the other, when they
+start with the same word or have the same head word (the last word before "of", "in", "from" ...) that is not a
+general word such as "number" or "point", or when at least two thirds of the words of the shorter one are in the
+longer one. So "the multiplicity of a root" and "the index of a subgroup" are two meanings of $m$, and "the normal
+of a plane" and "the unit normal" are one meaning of $\\mathbf{n}$.
+
+What the check reports (`clashes`):
+
+- a symbol with two meanings in one chapter;
+- a symbol other than a plain letter with two meanings in the volume. A plain letter ($c$, $D$, $\\lambda$) is a
+  short-lived name, and the table of each chapter says what it means there: $c$ can be a focal distance in one
+  chapter and the speed of light in the next;
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .md import _FENCE, _flip, label_id
+
+_HEADER = re.compile(r"^\|\s*Symbol\s*\|\s*Meaning\s*\|\s*Section\s*\|\s*$")
+_RULE = re.compile(r"^\|(\s*:?-{3,}:?\s*\|)+\s*$")
+_SECREF = re.compile(r"@(sec:[A-Za-z0-9_-]*[A-Za-z0-9])")
+
+
+@dataclass
+class Row:
+    """One row of a symbol table."""
+    cell: str             # the text of the cell Symbol
+    meaning: str
+    refs: list[str]       # the keys sec:... of the cell Section
+    chapter: str = ""     # the number of the chapter: 2.3, or A
+    anchor: str = ""      # the anchor of the chapter: v2-c3, or v2-app-a
+    order: int = 0        # the place of the row in the volume
+    path: str = ""        # the file of the row
+    line: int = 0         # its line in the file
+    symbols: list[str] = field(default_factory=list)
+
+    @property
+    def key(self) -> str:
+        return " ".join(self.symbols) or norm_text(self.cell)
+
+
+def _cells(ln: str) -> list[str]:
+    """The cells of a row of a pipe table; `\\|` is a bar in a cell."""
+    s = ln.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
+
+
+def tables(md: str) -> list[tuple[int, str, str, list[str]]]:
+    """The rows of the symbol tables of a text: (line number from 1, symbol cell, meaning, section keys)."""
+    out = []
+    lines = md.split("\n")
+    fence = None
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        if _FENCE.match(ln):
+            fence = _flip(fence, ln)
+        elif not fence and _HEADER.match(ln) and i + 1 < len(lines) and _RULE.match(lines[i + 1]):
+            j = i + 2
+            while j < len(lines) and lines[j].lstrip().startswith("|"):
+                c = _cells(lines[j])
+                if len(c) >= 3 and c[0]:
+                    out.append((j + 1, c[0], c[1], _SECREF.findall(c[2])))
+                j += 1
+            i = j
+            continue
+        i += 1
+    return out
+
+
+# ------------------------------------------------------------------ symbols
+_MATH = re.compile(r"\$([^$]+)\$")
+_CODE = re.compile(r"`([^`]+)`")
+_OPEN, _CLOSE = "{([", "})]"
+
+
+def _top_split(s: str, sep: str) -> list[str]:
+    """Split a formula at the separator where it is outside all braces, parentheses and brackets."""
+    parts, depth, cur, i = [], 0, "", 0
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and i + 1 < len(s):
+            m = re.match(r"\\(?:[A-Za-z]+|.)", s[i:])
+            word = m.group(0)
+            if word in (r"\langle", r"\lvert", r"\lVert", r"\left"):
+                depth += 1
+            elif word in (r"\rangle", r"\rvert", r"\rVert", r"\right"):
+                depth -= 1
+            cur += word
+            i += len(word)
+            continue
+        if c in _OPEN:
+            depth += 1
+        elif c in _CLOSE:
+            depth -= 1
+        if depth == 0 and s.startswith(sep, i):
+            parts.append(cur)
+            cur = ""
+            i += len(sep)
+            continue
+        cur += c
+        i += 1
+    parts.append(cur)
+    return parts
+
+
+def norm_math(s: str) -> str:
+    """The normal form of one symbol in mathematics."""
+    s = re.sub(r"\\[,;:!]|\\quad|\\qquad|~", "", s)
+    s = re.sub(r"\\(?:ldots|cdots|dotsc|dotsb)(?![A-Za-z])", r"\\dots", s)
+    s = re.sub(r"\\(?:boldsymbol|bm|symbf)(?![A-Za-z])", r"\\mathbf", s)
+    s = re.sub(r"\s+", "", s)
+    s = re.sub(r"([_^])\{(\\?[A-Za-z0-9]+)\}", r"\1\2", s)   # x_{i} is x_i
+    # the arguments of a function: B_{i,n}(t) is B_{i,n}(·)
+    s = re.sub(r"(?<=[A-Za-z0-9}'])\((?:[^()]|\([^()]*\))*\)$", "(·)", s)
+    return s
+
+
+def norm_text(s: str) -> str:
+    return re.sub(r"\s+", " ", s.strip())
+
+
+def symbols(cell: str) -> list[str]:
+    """The symbols of a cell of the column Symbol, in normal form."""
+    out: list[str] = []
+    rest = cell
+    for m in _MATH.finditer(cell):
+        body = m.group(1).strip()
+        if re.search(r"\\dots|\\ldots|\\cdots", body) and "=" not in body:
+            out.append(norm_math(body))
+            continue
+        for part in (p for q in _top_split(body, ";") for p in _top_split(q, ",")):
+            part = part.strip()
+            if not part:
+                continue
+            if re.search(r"\\in(?![A-Za-z])|\\subset|\\le(?![A-Za-z])|\\ge(?![A-Za-z])|<|>", part):
+                continue      # t \in [0, 1] qualifies the symbol before it
+            left = _top_split(part, "=")[0].strip()
+            if left:
+                out.append(norm_math(left))
+    rest = _MATH.sub(" ", rest)
+    for m in _CODE.finditer(rest):
+        out.append("`" + m.group(1).strip() + "`")
+    rest = _CODE.sub(" ", rest)
+    for w in re.split(r",|\band\b", rest):
+        w = norm_text(w)
+        if w:
+            out.append(w)
+    return [s for s in out if s and s != r"\dots" and re.search(r"[A-Za-z0-9]", s)]
+
+
+# ------------------------------------------------------------------ meanings
+_STOP = set("""a an the of and or with its their his her in on at to by for from that which who is are be as each
+one two three any all this these those it them into onto over under about its own than then so not no
+such either both between after before when where whose what how per also only some""".split())
+# words that start many meanings and so say little on their own
+_GENERAL = set("""number count point value function set index vector matrix parameter size length distance
+angle sum list map part kind pair element entry first last new given""".split())
+_IRREGULAR = {"vertices": "vertex", "matrices": "matrix", "indices": "index", "radii": "radius", "axes": "axis",
+              "counts": "number", "count": "number", "numbers": "number", "abscissae": "abscissa",
+              "polyhedra": "polyhedron", "simplices": "simplex", "bases": "basis", "genera": "genus"}
+
+
+def _stem(w: str) -> str:
+    if w in _IRREGULAR:
+        return _IRREGULAR[w]
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 4 and w.endswith(("ches", "shes", "sses", "xes")):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
+
+
+def words(meaning: str) -> list[str]:
+    """The words of a meaning that carry its content, in order."""
+    t = _MATH.sub(" ", meaning)
+    t = _CODE.sub(" ", t)
+    t = re.sub(r"@[a-z]+:[A-Za-z0-9_-]+", " ", t)
+    out = []
+    for w in re.findall(r"[^\W\d_][\w'-]*", t.lower()):
+        w = w.strip("'-")
+        if w and w not in _STOP:
+            out.append(_stem(w))
+    return out
+
+
+def same_meaning(a: str, b: str) -> bool:
+    """Do the two meanings say the same thing (see the docstring of the module)?"""
+    if norm_text(a).lower() == norm_text(b).lower():
+        return True
+    wa, wb = words(a), words(b)
+    if not wa or not wb:
+        return True       # nothing to compare: no warning
+    sa, sb = set(wa), set(wb)
+    if sa <= sb or sb <= sa:
+        return True
+    if wa[0] == wb[0] and wa[0] not in _GENERAL:
+        return True
+    ha, hb = _head(a), _head(b)
+    if ha and ha == hb and ha not in _GENERAL:
+        return True       # "the normal of a plane" and "the unit normal"
+    return len(sa & sb) / min(len(sa), len(sb)) >= 2 / 3
+
+
+_PREP = re.compile(r"\b(?:of|from|to|in|on|at|along|between|with|for|that|which|whose|where|by|above|below|around|"
+                   r"toward|towards|through|over|under|across|per|or|and)\b|[,;:($]")
+
+
+def _head(meaning: str) -> str:
+    """The head word of a meaning, the last word before the first preposition: "normal" in "the outward normal of a
+    face"."""
+    t = _PREP.split(norm_text(meaning).lower(), 1)[0]
+    w = re.findall(r"[a-z]+", t)
+    return _stem(w[-1]) if w else ""
+
+
+# ------------------------------------------------------------------ a volume
+def collect(volume) -> list[Row]:
+    """The rows of the symbol tables of the summaries of the chapters of a volume, in the order of the volume."""
+    rows: list[Row] = []
+    for ch in volume.chapters:
+        f = ch.summary
+        if f is None:
+            continue
+        for line, cell, meaning, refs in tables(f.body):
+            rows.append(Row(cell, meaning, refs, str(ch.num), label_id(f"sec:{ch.slug}"), len(rows), f.rel,
+                            line + f.line0 - 1, symbols(cell)))
+    return rows
+
+
+def _top_parts(meaning: str, sep: str) -> list[str]:
+    """Split a meaning at a separator outside mathematics, code, parentheses and brackets."""
+    held: list[str] = []
+    t = re.sub(r"\$[^$]*\$|`[^`]*`", lambda m: held.append(m.group(0)) or f"\x00{len(held) - 1}\x00", meaning)
+    parts = _top_split(t, sep)
+    return [re.sub(r"\x00(\d+)\x00", lambda m: held[int(m[1])], p) for p in parts]
+
+
+def _parts(text: str) -> list[str]:
+    """The parts of a meaning that is a list: "the numbers of vertices, edges and faces" gives "the numbers of
+    vertices", "the numbers of edges" and "the numbers of faces". A short later part without an article of its own
+    gets the head of the first part ("the numbers of")."""
+    parts = []
+    for a in _top_parts(text, ", "):
+        parts += _top_parts(a, " and ")
+    parts = [re.sub(r"^(?:and|or)\s+", "", p.strip()) for p in parts if p.strip()]
+    head = re.match(r"^(.*? of )", parts[0]) if parts else None
+    if head:
+        for i in range(1, len(parts)):
+            p = parts[i]
+            if any(re.match(r"(?:its|their)\b", q) for q in parts[:i]):
+                break
+            if p.startswith("of "):
+                parts[i] = head.group(1) + p[3:]        # "the numbers of mechanisms and of states"
+            elif len(p.split()) <= 2 and " of " not in f" {p} " and not re.match(r"(?:the|its|their|\$)", p):
+                parts[i] = head.group(1) + p
+    return parts
+
+
+def meanings(row: Row) -> list[tuple[str, str, bool]]:
+    """The meaning of each symbol of a row: (symbol, meaning, aligned). A row with one symbol gives its symbol the
+    whole meaning. A row with more symbols gives each symbol its part of the meaning when the meaning is a list of as
+    many parts ("the focal distance and the eccentricity of a conic" for $c$, $e$); otherwise each symbol gets the
+    whole meaning, not aligned."""
+    syms = list(dict.fromkeys(row.symbols))
+    if len(syms) <= 1 or _family(syms):
+        return [(s, row.meaning, True) for s in syms]
+    for cut in (None, ";", ", with ", ", whose ", ", where ", ": "):
+        t = _top_parts(row.meaning, cut)[0] if cut else row.meaning
+        cands = [t]
+        if not cut:
+            head, _, tail = t.partition(": ")
+            if tail:
+                cands.append(head)
+                if "$" not in head:
+                    cands.append(tail)       # "numbers: a radius, a parameter, a count, an angle"
+        for cand in cands:
+            parts = _parts(cand)
+            if len(parts) == len(syms) + 1 and re.match(r"(?:or|and)?\s*(?:their|its)\b", parts[-1]):
+                parts = [f"{p}, {parts[-1]}" for p in parts[:-1]]    # "a face, an edge, ..., or their counts"
+            if len(parts) == len(syms):
+                return [(s, p, ok) for s, (p, ok) in zip(syms, _own(_complete(parts)), strict=False)]
+    return [(s, row.meaning, False) for s in syms]
+
+
+def _family(syms: list[str]) -> bool:
+    r"""Symbols that differ only in their indices, as $\mathbf{n}_1$, $\mathbf{n}_2$."""
+    return len({re.sub(r"[_^].*$|\(·\)$", "", s) for s in syms}) == 1
+
+
+def _complete(parts: list[str]) -> list[str]:
+    """Give the short parts of a list the words they share with the last part: "the mean and the Gaussian curvature"
+    gives "the mean curvature"; "the parametric form and the implicit function of a surface" gives "the parametric
+    form of a surface"."""
+    last = parts[-1].split()
+    out = []
+    for p in parts[:-1]:
+        w = p.split()
+        if (len(w) == 2 and w[0] in ("the", "a", "an") and len(last) >= 3 and last[0] == w[0]
+                and " of " not in parts[-1]):
+            p = f"{p} {' '.join(last[2:])}"
+        elif (len(parts) == 2 and " of " in parts[-1] and " of " not in p and len(w) <= 3
+              and not re.match(r"(?:its|their)\b", p)):
+            p = f"{p} of {parts[-1].split(' of ', 1)[1]}"
+        out.append(p)
+    return out + [parts[-1]]
+
+
+def _own(parts: list[str]) -> list[tuple[str, bool]]:
+    """Mark the parts that name a thing of their own. A part that starts with "its" or "their" names a thing of
+    another symbol ("its unit vector"), and so do the short parts after it ("its axes to the right, up and
+    forward")."""
+    out, rel = [], False
+    for p in parts:
+        if re.match(r"(?:its|their)\b", p):
+            rel = True
+        elif re.search(r"\b(?:it|its|their|them)\b", p):
+            out.append((p, False))      # "an estimate of it"
+            continue
+        elif re.match(r"(?:the|a|an)\b|\$", p):
+            rel = False
+        out.append((p, not rel))
+    return out
+
+
+def _lax(a: str, b: str) -> bool:
+    """Two meanings of which one is not aligned to the symbol: the same when they share a word that is not a general
+    word, or when one has no words to compare."""
+    wa, wb = set(words(a)), set(words(b))
+    if not wa or not wb:
+        return True
+    return bool((wa & wb) - _GENERAL) or wa <= wb or wb <= wa
+
+
+@dataclass
+class Use:
+    """One meaning of a symbol: the row and the part of its meaning."""
+    meaning: str
+    row: Row
+    aligned: bool = True
+
+
+def _same(a: Use, b: Use) -> bool:
+    if a.aligned and b.aligned:
+        return same_meaning(a.meaning, b.meaning)
+    return _lax(a.meaning, b.meaning)
+
+
+def senses(rows: list[Row]) -> dict[str, list[list[Use]]]:
+    """The meanings of each symbol of the rows, in classes of the same meaning, in the order of the rows."""
+    out: dict[str, list[list[Use]]] = {}
+    for r in rows:
+        for s, m, al in meanings(r):
+            u = Use(m, r, al)
+            classes = out.setdefault(s, [])
+            for c in classes:
+                if any(_same(u, x) for x in c):
+                    c.append(u)
+                    break
+            else:
+                classes.append([u])
+    return out
+
+
+_GREEK = ("alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho "
+          "varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon "
+          "Phi Psi Omega ell").split()
+_PLAIN = re.compile(r"^(?:[A-Za-z]|\\(?:" + "|".join(_GREEK) + r"))$")
+
+
+def plain(symbol: str) -> bool:
+    """A plain letter: one Latin or Greek letter with no bold, index or argument, as $c$, $D$ or $\\lambda$."""
+    return bool(_PLAIN.match(symbol))
+
+
+# The kinds of the general meanings of the shared notation ("a point", "a vector", "a matrix"): a later
+# meaning fits the shared one when it names a thing of the same kind ("the vertex" for $\mathbf{p}$, "the outward
+# normal" for $\mathbf{n}$).
+_KINDS = {
+    "point": "point vertex centre center foot corner end start origin midpoint apex eye contact position site pole "
+             "focus",
+    "vector": "vector direction normal tangent axis binormal derivative velocity gradient ruling offset displacement "
+              "difference",
+    "matrix": "matrix transform map rotation jacobian hessian",
+    "curve": "curve line circle arc conic ellipse path spine rail boundary",
+    "surface": "surface patch plane sphere cylinder cone torus",
+}
+_KIND = {k: {_stem(w) for w in ws.split()} for k, ws in _KINDS.items()}
+
+
+def _fits(meaning: str, base: str) -> bool:
+    """A meaning that fits a shared meaning: the same meaning, or a thing of the same kind."""
+    if same_meaning(meaning, base):
+        return True
+    wm, wb = set(words(meaning)), set(words(base))
+    return any(wb & kind and wm & kind for kind in _KIND.values())
+
+
+def clashes(rows: list[Row], base: list[Row] | None = None) -> dict[str, list[Use]]:
+    """The symbols with two meanings, each with the first use of each meaning:
+
+    - a symbol with two meanings in one chapter;
+    - a symbol other than a plain letter with two meanings in the volume (a plain letter is a short-lived name: the
+      table of each chapter says what it means there);
+    - with `base`, the shared rows, a symbol other than a plain letter whose meaning in the volume does not fit the
+      shared one. Its list starts with the shared use.
+
+    Only meanings that belong to the symbol count: the meaning of a row with one symbol, or the part of the meaning
+    of a row with more symbols. A row whose meaning does not split into one part for each symbol is not compared."""
+    known = {s: [u for c in cl for u in c] for s, cl in senses(base or []).items()}
+    out = {}
+    for s, classes in senses(rows).items():
+        classes = [k for k in ([u for u in c if u.aligned] for c in classes) if k]
+        firsts = []
+        if plain(s):
+            for chap in dict.fromkeys(u.row.chapter for c in classes for u in c):
+                local = [c for c in classes if any(u.row.chapter == chap for u in c)]
+                if len(local) > 1:
+                    firsts = [next(u for u in c if u.row.chapter == chap) for c in local]
+                    break
+        else:
+            firsts = [c[0] for c in classes]
+            shared = [u for u in known.get(s, []) if u.aligned]
+            if shared:
+                odd = [c[0] for c in classes if not any(_fits(x.meaning, b.meaning) for b in shared for x in c)]
+                if odd:
+                    firsts = [shared[0]] + (firsts if len(firsts) > 1 else odd)
+        if len(firsts) > 1:
+            out[s] = firsts
+    return out
+
+
+# ------------------------------------------------------------------ the appendix
+GROUPS = ("latin", "greek", "other")
+_DECOR = re.compile(r"\\(?:mathbf|mathcal|mathbb|mathrm|mathsf|mathit|mathfrak|operatorname|bar|hat|tilde|overline|"
+                    r"widehat|widetilde|vec|dot|ddot|check|breve)\b|[{}\s]")
+
+
+def sort_key(row: Row) -> tuple[int, tuple]:
+    """The group of a row (0 Latin, 1 Greek, 2 other) and its place in the group: by the first letter of its first
+    symbol, a small letter before the capital, a plain letter before a decorated one. The script $\\ell$ sorts as l."""
+    first = row.symbols[0] if row.symbols else norm_text(row.cell)
+    bare = _DECOR.sub("", first)
+    decorated = bare != first
+    if row.cell.lstrip().startswith("`"):
+        return 2, (first.lower(), first)
+    if re.match(r"\\ell(?![A-Za-z])", bare):
+        bare = "l" + bare[4:]
+    m = re.match(r"\\(" + "|".join(_GREEK) + r")(?![A-Za-z])", bare)
+    if m:
+        g = m.group(1)
+        low = g.lower()
+        return 1, (_GREEK.index(low) if low in _GREEK else len(_GREEK), g != low, decorated, first)
+    if bare[:1].isascii() and bare[:1].isalpha():
+        c = bare[0]
+        return 0, (c.lower(), c.isupper(), decorated, len(bare), first)
+    return 2, (first, )
+
+
+def entries(rows: list[Row], shared: list[Row] | None = None) -> list[tuple[Row, bool]]:
+    """The rows of the appendix, in the order of the groups, each with True when it comes from `shared`, the rows that
+    all volumes share.
+
+    A shared row is listed once when the volume uses one of its symbols with its meaning. A row of the volume whose
+    symbols all have the shared meaning is then left out, and so is a row that an earlier row of the volume gives with
+    the same symbols and the same meaning."""
+    known: dict[str, list[str]] = {}
+    for r in shared or []:
+        for sym, m, ok in meanings(r):
+            if ok:
+                known.setdefault(sym, []).append(m)
+    used: set[str] = set()
+    kept: list[Row] = []
+    for r in rows:
+        ms = meanings(r)
+        fit = [sym for sym, m, ok in ms if sym in known and any((_fits if ok else _lax)(m, b) for b in known[sym])]
+        used.update(fit)
+        if ms and len(fit) == len(ms):
+            continue
+        if any(k.key == r.key and same_meaning(k.meaning, r.meaning) for k in kept):
+            continue
+        kept.append(r)
+    out = [(r, True) for r in shared or [] if any(sym in used for sym in r.symbols)]
+    out += [(r, False) for r in kept]
+    return sorted(out, key=lambda e: sort_key(e[0]))
+
+
+def _cell(s: str) -> str:
+    return s.replace("|", "\\|")
+
+
+def appendix(rows: list[Row], shared: list[Row] | None, inline, link, s) -> str:
+    """The Markdown of the appendix "Notation" of a volume. `inline` converts a cell of the source; `link(row)` gives
+    the anchor of the section where the row is defined; `s` gives the fixed words."""
+    es = entries(rows, shared)
+    if not es:
+        return ""
+    out = [f"# {s('notation.title')} {{#notation}}\n", s("notation.intro") + "\n"]
+    groups: dict[int, list[tuple[Row, bool]]] = {}
+    for e in es:
+        groups.setdefault(sort_key(e[0])[0], []).append(e)
+    for g, items in sorted(groups.items()):
+        name = GROUPS[g]
+        out.append(f"## {s('notation.' + name)} {{#notation-{name} .unnumbered}}\n")
+        lines = [f"| {s('notation.symbol')} | {s('notation.meaning')} | {s('notation.chapter')} |",
+                 "| :--- | :-------------- | :--- |"]
+        for r, base in items:
+            where = r.chapter if base else f"[{r.chapter}](#{link(r)})"
+            lines.append(f"| {_cell(inline(r.cell))} | {_cell(inline(r.meaning))} | {where} |")
+        out.append("\n".join(lines) + "\n")
+    return "\n".join(out)

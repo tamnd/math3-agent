@@ -1,0 +1,112 @@
+/* Math 3.0: the style of the EPUB. Plain, readable and reflowable. */
+body { font-family: serif; line-height: 1.45; color: #1F2328; margin: 0 4%; padding: 0; }
+/* book paragraphs: no gap, first-line indent; flush left after a heading, box, list, table or code */
+p { margin: 0; text-indent: 1.2em; orphans: 2; widows: 2; }
+h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p, div + p, table + p, ul + p, ol + p, pre + p, figure + p,
+blockquote + p, hr + p, p:first-child { text-indent: 0; }
+p + div, p + ul, p + ol, p + table, p + figure, p + pre { margin-top: 0.6em; }
+a { color: #20448f; text-decoration: none; }
+ul, ol { margin: 0.5em 0 0.6em; padding-left: 1.6em; }
+li { margin: 0.2em 0; }
+li p { text-indent: 0; margin: 0.2em 0; }
+blockquote { margin: 0.8em 1.5em; }
+img, svg { max-width: 100%; height: auto; }
+figure { margin: 1em 0; text-align: center; }
+figcaption { font-family: sans-serif; font-size: 0.82em; color: #6B7280; text-align: left; margin-top: 0.4em; }
+.math.display, math[display="block"] { margin: 0.6em 0; }
+h1, h2, h3, h4, h5, h6 { font-family: sans-serif; line-height: 1.25; color: #1F2328; }
+h1 { font-size: 1.7em; margin: 1.5em 0 0.8em; border-bottom: 2px solid #2B59C3; padding-bottom: 0.2em; }
+/* the heading of a part of the volume (Part I. The problem) */
+h1.part { font-size: 2em; margin-top: 4em; border-bottom: none; color: #2B59C3; }
+h2 { font-size: 1.25em; margin: 1.8em 0 0.4em; color: #20448f; }
+h3 { font-size: 1.3em; margin: 2em 0 0.3em; border-bottom: 1px solid #2B59C3; }
+h4 { font-size: 1.05em; margin: 1.4em 0 0.3em; }
+h5, h6 { font-size: 1em; margin: 1em 0 0.2em; }
+span.num { color: #2B59C3; margin-right: 0.4em; }
+span.badge { font-family: sans-serif; font-size: 0.75em; letter-spacing: 0.08em; text-transform: uppercase; color: #6B7280; }
+span.ref { font-family: sans-serif; font-size: 0.75em; color: #6B7280; margin-left: 0.15em; }
+div.lead { font-style: italic; margin: 0.4em 0 0.8em; }
+div.facts { background: #F1F4FB; border-left: 3px solid #2B59C3; padding: 0.4em 0.8em; margin: 0.6em 0 1em; font-size: 0.92em; }
+div.facts p { margin: 0.15em 0; text-indent: 0; padding-left: 6.6em; text-indent: -6.6em; }
+span.fk { font-family: sans-serif; font-weight: bold; font-size: 0.85em; color: #20448f; display: inline-block; width: 7.4em; text-indent: 0; }
+div.pseudo { background: #F6F6F6; padding: 0.5em 0.7em; margin: 0.8em 0; font-size: 0.92em; }
+div.pseudo div.pl { margin: 0; }
+div.pseudo div.gap { height: 0.6em; }
+div.pseudo span.ln { display: inline-block; width: 2.2em; font-family: sans-serif; font-size: 0.7em; color: #8A8F98; }
+div.pseudo span.proc { font-variant: small-caps; }
+div.pseudo span.cm { color: #6B7280; font-size: 0.85em; margin-left: 1.5em; }
+div.code { border: 1px solid #D0D5DD; margin: 0.8em 0; }
+pre { font-size: 0.8em; white-space: pre-wrap; word-wrap: break-word; margin: 0; padding: 0.5em 0.7em; }
+code { font-size: 0.88em; }
+div.proof { border-left: 1px solid #A9B9E3; padding-left: 0.8em; margin: 0.8em 0 1em; }
+span.prooftitle { font-family: sans-serif; font-weight: bold; font-size: 0.9em; color: #20448f; }
+div.seealso { font-size: 0.92em; margin-top: 0.8em; }
+div.seealso::before { content: "See also  "; font-family: sans-serif; font-weight: bold; color: #20448f; }
+div.groupintro { font-style: italic; }
+div.further { font-size: 0.92em; }
+div.exercise { margin: 0.6em 0; }
+div.exercise p, div.hints p { text-indent: 0; margin: 0.3em 0; }
+div.hints p { margin: 0.5em 0; }
+div.refs li, div.refs p { text-align: left; text-indent: 0; }
+div.seealso p, div.further p, div.lead p, div.groupintro p { text-indent: 0; }
+div.proof p + p { text-indent: 1.2em; }
+div.proof > p:first-child + p { text-indent: 0; }
+div.index p, div.bibliography p { margin: 0.1em 0; padding-left: 1.5em; text-indent: -1.5em; font-size: 0.92em; }
+span.idxletter { display: block; font-family: sans-serif; font-weight: bold; color: #2B59C3; margin-top: 0.8em; }
+table { border-collapse: collapse; margin: 0.8em 0; font-size: 0.88em; }
+th, td { border-bottom: 1px solid #D0D5DD; padding: 0.2em 0.5em; text-align: left; vertical-align: top; }
+th { border-bottom: 1.5px solid #1F2328; }
+caption { font-size: 0.85em; color: #6B7280; }
+math { font-size: 1.05em; }
+div.plain { background: #F7F9FD; border: 1px solid #BFCBEA; border-radius: 4px; padding: 0.9em 1em 0.5em; margin: 1.4em 0 1em; position: relative; }
+div.plain p { text-indent: 0; margin: 0.35em 0; }
+div.plain p.plainhead, div.plain > p:first-child { margin: -1.65em 0 0.4em; }
+span.plainhead { display: inline-block; background: #F7F9FD; border: 1px solid #BFCBEA; border-radius: 3px; padding: 0.05em 0.5em; font-family: sans-serif; font-weight: bold; font-size: 0.72em; letter-spacing: 0.06em; text-transform: uppercase; color: #20448f; }
+div.stmt { margin: 0.7em 0; }
+div.stmt p { text-indent: 0; margin: 0.3em 0; }
+div.stmt.theorem p, div.stmt.proposition p, div.stmt.lemma p, div.stmt.corollary p { font-style: italic; }
+div.stmt.theorem em, div.stmt.proposition em, div.stmt.lemma em, div.stmt.corollary em { font-style: normal; }
+span.sthead { font-family: sans-serif; font-weight: bold; font-style: normal; color: #20448f; }
+span.stnote { font-style: normal; }
+span.qed { margin-left: 0.6em; font-style: normal; }
+div.pseudo div.pcap { font-family: sans-serif; font-size: 0.85em; color: #20448f; border-bottom: 1px solid #D0D5DD; padding-bottom: 0.2em; margin-bottom: 0.3em; }
+div.stlist p { margin: 0.1em 0; padding-left: 2em; text-indent: -2em; font-size: 0.92em; }
+/* the Draft mark at the start of a chapter that is not reviewed */
+div.draft { border: 1px solid #C08A8A; background: #FBF3F3; color: #6B1F1F; font-family: sans-serif; font-size: 0.9em; padding: 0.5em 0.8em; margin: 0.4em 0 1.2em; }
+div.draft p { text-indent: 0; margin: 0; }
+/* figures: the drawing and its numbered caption */
+div.figure { margin: 1.2em 0; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+div.figure p { text-indent: 0; }
+div.figure img { max-width: 100%; height: auto; }
+div.caption { font-family: sans-serif; font-size: 0.82em; text-align: left; margin-top: 0.4em; }
+div.caption strong { color: #20448f; }
+div.caption p { text-indent: 0; margin: 0; }
+/* algorithms */
+div.algorithm { background: #F6F6F6; border-top: 1px solid #A9B9E3; border-bottom: 1px solid #A9B9E3; padding: 0.5em 0.7em; margin: 0.6em 0 1em; font-size: 0.92em; }
+div.algorithm p { text-indent: 0; margin: 0.2em 0; }
+div.algline { text-indent: -2.2em; margin: 0.05em 0; border-left: none; }
+div.algline span.ln { display: inline-block; width: 2.2em; text-indent: 0; font-family: sans-serif; font-size: 0.7em; color: #8A8F98; }
+span.cm { color: #6B7280; font-size: 0.88em; margin-left: 1.5em; }
+/* the boxes of a chapter */
+div.box { border: 1px solid #BFCBEA; border-radius: 4px; padding: 0.9em 1em 0.5em; margin: 1.4em 0 1em; background: #F7F9FD; }
+div.box p { text-indent: 0; margin: 0.35em 0; }
+div.boxtitle { display: inline-block; margin: -1.6em 0 0.3em; background: inherit; border: 1px solid #BFCBEA; border-radius: 3px; padding: 0.05em 0.5em; font-family: sans-serif; font-weight: bold; font-size: 0.72em; letter-spacing: 0.06em; text-transform: uppercase; color: #20448f; }
+div.box.pitfall { background: #FDF6EE; border-color: #E2B98A; }
+div.box.pitfall div.boxtitle { color: #8A3F06; border-color: #E2B98A; background: #FDF6EE; }
+div.box.note { background: #F7F7F7; border-color: #C9C9C9; }
+div.box.note div.boxtitle { color: #555; border-color: #C9C9C9; background: #F7F7F7; }
+div.box.check { background: #F1F8F3; border-color: #9CCBAB; }
+div.box.check div.boxtitle { color: #126B33; border-color: #9CCBAB; background: #F1F8F3; }
+div.box.informal { background: #F2F5FD; border-color: #A6B8EE; }
+div.box.informal div.boxtitle { color: #1A3FAF; border-color: #A6B8EE; background: #F2F5FD; }
+div.box.lean { background: #FFFFFF; border-color: #C9C9C9; }
+div.box.lean div.boxtitle { color: #555; border-color: #C9C9C9; background: #FFFFFF; }
+div.mhbrefs p { text-indent: -1.5em; padding-left: 1.5em; margin: 0.25em 0; font-size: 0.92em; text-align: left; }
+/* the Node line and the Lean line under a statement */
+span.node { display: block; font-family: sans-serif; font-size: 0.8em; color: #6B7280; margin: 0.2em 0 0.6em; text-indent: 0; }
+/* a statement that is not formally proved: a thin bar at the left, its head and the status of its node in amber */
+div.unproved { border-left: 1.5px solid #B45309; padding-left: 0.7em; margin: 0.7em 0; }
+span.unproved { color: #B45309; }
+
+/* the number of a display equation */
+span.eqno { display: block; text-align: right; margin-top: -2.2em; margin-bottom: 0.8em; }

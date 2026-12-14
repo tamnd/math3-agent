@@ -33,3 +33,8 @@ ignore = ["E741"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"tex" = "mhb/assets/tex"
+"filters" = "mhb/assets/filters"
+"web" = "mhb/assets/web"

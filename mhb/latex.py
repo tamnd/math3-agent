@@ -1,0 +1,253 @@
+"""The LaTeX and the PDF of a volume.
+
+The Markdown of the volume goes through pandoc with filters/mhb.lua to body.tex. Then the fixes for XeTeX: fallback
+fonts for the characters that the main fonts lack, braces round bare scripts, break points in long names, and an empty
+group at the start of each script. main.tex sets the words, the colour and the metadata of the volume and inputs
+body.tex, and Tectonic makes the PDF.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import time
+
+from .book import Book
+from .content import Volume
+from .cover import cover_png
+from .fonts import Fallback
+from .paths import asset
+from .util import shelf_hue, tex
+
+
+def pandoc_latex(md: str) -> str:
+    cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
+           "--lua-filter", asset("filters", "mhb.lua"),
+           "--top-level-division=chapter", "--wrap=preserve", "--syntax-highlighting=pygments"]
+    r = subprocess.run(cmd, input=md, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError("pandoc failed:\n" + r.stderr[-4000:])
+    if r.stderr.strip():
+        print(r.stderr.strip()[:2000])
+    return r.stdout
+
+
+def copyright_text(book: Book, vol: Volume, version: str, date: str) -> list[str]:
+    """The paragraphs of the back of the title page, as plain text. The EPUB uses the same ones."""
+    s, se = book.s, book.series
+    pre = ", ".join(f"{c} {t}" for c, t in ((c, (book.volume(c).title if book.volume(c) else "")) for c in
+                                            vol.prerequisites))
+    return [s("book.line", series=se.title, volume=s("book.volume", code=vol.code), title=vol.title,
+              edition=s("book.edition", version=version)),
+            s("book.copyright", year=date[:4], author=se.author, license=se.license),
+            s("book.prerequisites", list=pre) if pre else s("book.no_prerequisites"),
+            s("book.built", date=date, version=version)]
+
+
+def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
+    s, se = book.s, book.series
+    title, series, author = tex(vol.title), tex(se.title), tex(se.author)
+    volume = tex(s("book.volume", code=vol.code))
+    edition = tex(s("book.edition", version=version))
+    copy = r"\par ".join(tex(p) for p in copyright_text(book, vol, version, date))
+    meta = (f"pdftitle={{{series}, {volume}: {title}}},pdfauthor={{{author}}},pdfsubject={{{title}}},"
+            f"pdfkeywords={{{series}, {vol.code}, {tex(vol.level)}}},pdflang={{{s.lang}}}")
+    return rf"""\documentclass[10pt,twoside,openany]{{book}}
+\RequirePackage{{xcolor}}
+\definecolor{{mhbaccent}}{{HTML}}{{{shelf_hue(vol.code)}}}
+\usepackage{{math3}}
+\renewcommand\mhbcontentsname{{{tex(s("book.contents"))}}}
+\renewcommand\mhbfigurename{{{tex(s("kind.figure"))}}}
+\renewcommand\mhbfigmissing{{{tex(s("figure.missing"))}}}
+\renewcommand\mhbvolumeline{{{volume}\enspace·\enspace {title}}}
+\hypersetup{{{meta}}}
+\begin{{document}}
+\frontmatter
+\mhbcover{{cover.png}}
+\mhbtitlepage{{{series}}}{{{volume}}}{{{title}}}{{{author}}}{{{edition}\enspace·\enspace {tex(date)}}}
+\mhbcopyright{{{copy}}}
+\tableofcontents
+\mainmatter
+\input{{body.tex}}
+\end{{document}}
+"""
+
+
+_TT = re.compile(r"\\texttt\{((?:[^{}]|\{\})*)\}")
+
+
+def _breaks(t: str) -> str:
+    t = re.sub(r"(\\_|\.|/)(?=.)", r"\1\\allowbreak{}", t)
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", r"\\allowbreak{}", t)   # CamelCase file names
+
+
+_HREF = re.compile(r"(\\href\{(?:[^{}]|\\[{}])*\})\{((?:[^{}\\]|\\[#_&%])*)\}")
+
+
+def break_names(tex: str) -> str:
+    """Let a long name or path break across lines: after each `_`, `.` and `/`, and inside CamelCase, in inline code
+    and in the text of a link. Without this, a Lean name such as Matrix.rank_mul_le_left_of_isUnit runs into the
+    margin."""
+    tex = _TT.sub(lambda m: r"\texttt{" + _breaks(m[1]) + "}", tex)
+    tex = _HREF.sub(lambda m: m[1] + "{" + _breaks(m[2]) + "}", tex)
+    return _PATH.sub(lambda m: _breaks(m[0]), tex)
+
+
+_PATH = re.compile(r"(?<![\\{\w/])[A-Z][A-Za-z0-9]*(?:/[A-Z][A-Za-z0-9]*)+(?![\w}])")
+
+
+_BARE_SCRIPT = re.compile(r"(?<!\\)([_^])(\\(?:math[a-z]+|operatorname\*?|text[a-z]*|boldsymbol)\{[^{}]*\})")
+
+
+def brace_scripts(tex: str) -> str:
+    """Repair math that KaTeX accepts and XeTeX with unicode-math does not: `x_\\mathcal{R}` becomes
+    `x_{\\mathcal{R}}`, and `\\not\\leadsto` becomes `\\centernot\\leadsto`."""
+    tex = _BARE_SCRIPT.sub(r"\1{\2}", tex)
+    # amssymb's \triangle is a macro, not a math character: `Q_\triangle` gives "Missing { inserted"
+    tex = re.sub(r"(?<!\\)([_^])(\\triangle)(?![a-zA-Z])", r"\1{\2}", tex)
+    # a prime, then a subscript, then a superscript: KaTeX allows it, TeX sees a double superscript
+    tex = _PRIME_SUB_SUP.sub(_prime_sub_sup, tex)
+    # unicode-math sets \mathrm in the text font, which has no math Greek: `\mathrm{k\Omega}` (a unit) loses its Ω.
+    # The Greek letter goes outside, upright from the math font (\symup; \mathup is the text font too).
+    tex = _MATHRM_GREEK.sub(lambda m: (r"\mathrm{" + m[1] + "}" if m[1] else "") + r"\symup{" + "\\" + m[2] + "}", tex)
+    # unicode-math's \not looks for a negated character; ↝ has none and XeTeX dies ("bad native font flag"),
+    # and before a group, as in the negated "|~" \not\mathrel{|\!\sim}, it gives "Missing { inserted"
+    tex = re.sub(r"\\not\s*\\mathrel\{([^{}]*)\}", lambda m: r"\centernot{\mathrel{" + m[1] + "}}", tex)
+    # the same crash with amssymb's \rhd, \lhd, \unrhd and \unlhd, which are not unicode-math characters
+    return re.sub(r"\\not\s*\\(leadsto|rhd|lhd|unrhd|unlhd)(?![a-zA-Z])", r"\\centernot\\\1", tex)
+
+
+_GREEK = ("alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma "
+          "tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega").split()
+_MATHRM_GREEK = re.compile(r"\\mathrm\{([^{}\\]*)\\(" + "|".join(_GREEK) + r")\s*\}")
+
+
+_PRIME_SUB_SUP = re.compile(r"(\\[a-zA-Z]+|[A-Za-z0-9)\]}])('+)(_(?:\{[^{}]*\}|\\?[A-Za-z0-9]+))(?=\^)")
+_BIG_OPS = {r"\sum", r"\prod", r"\coprod", r"\bigcup", r"\bigcap", r"\bigoplus", r"\int", r"\oint"}
+
+
+def _prime_sub_sup(m: re.Match) -> str:
+    base, primes, sub = m.groups()
+    if base in _BIG_OPS:   # Σ'' with limits: amsmath's \sideset
+        return r"\sideset{}{" + primes + "}" + base + sub
+    return base + primes + sub + "{}"
+
+
+# Control sequences that stand alone after _ or ^, with no argument: the Greek letters and other symbols.
+_SCRIPT_SYMBOLS = set(_GREEK) | set(("varpi varsigma varrho varkappa digamma ell hbar imath jmath infty emptyset "
+                                     "varnothing times circ cdot bullet star ast natural sharp flat vee wedge perp "
+                                     "exists forall pm mp le ge leq geq partial nabla prime dagger ddagger top bot")
+                                    .split())
+_SCRIPT = re.compile(r"(?<!\\)([_^])\s*(?:\{(?!\{\})|\\([A-Za-z]+)|([^\s{}\\&$%#^_']))")
+_MATH_OR_CODE = re.compile(r"(\\begin\{Verbatim\}.*?\\end\{Verbatim\})|(?<!\\)\\\((.*?)\\\)|(?<!\\)\\\[(.*?)\\\]", re.S)
+
+
+def _guard_script(m: re.Match) -> str:
+    op, cmd, ch = m.groups()
+    if cmd is not None:
+        return op + "{{}\\" + cmd + "}" if cmd in _SCRIPT_SYMBOLS else m[0]
+    return op + "{{}" + (ch + "}" if ch is not None else "")
+
+
+def guard_scripts(tex: str) -> str:
+    """Start each subscript and superscript in mathematics with an empty group: `x_i` becomes `x_{{}i}`.
+
+    When a script starts with a character, XeTeX with an OpenType math font makes a glyph node to find the math
+    kerning of the script, and does not release it (make_scripts in xetex-math.c). Each script then keeps about seven
+    words of main memory to the end of the run. A long volume can have 400000 scripts, and Tectonic, with a fixed main
+    memory of 5000000 words, then stops. After an empty group XeTeX makes no glyph node.
+    The empty group adds no space in a script, and only the small OpenType kerning of the script is lost."""
+    return _MATH_OR_CODE.sub(lambda m: m[0] if m[1] else _SCRIPT.sub(_guard_script, m[0]), tex)
+
+
+def _math_hats(m: re.Match) -> str:
+    s = m.group(0)
+    return re.sub(r"([A-Za-z])\u0302", r"\\hat{\1}", s) if "\u0302" in s else s
+
+
+_AUX = ("main.aux", "main.toc", "main.out")
+
+
+def _aux_state(outdir: str) -> tuple:
+    state = []
+    for f in _AUX:
+        p = os.path.join(outdir, f)
+        state.append(open(p, "rb").read() if os.path.exists(p) else None)
+    return tuple(state)
+
+
+def run_tex(outdir: str, max_passes: int = 5):
+    """Run XeTeX one pass per tectonic process until the aux, toc and bookmark files are stable.
+
+    Within one process tectonic keeps XeTeX's cache of glyph boxes from pass to pass, keyed by font number.
+    Once the contents fill in, later passes load the fonts in another order, and a small font can get the
+    boxes of a large one: a line with a 7 pt cross-reference got the height of a 54 pt chapter number.
+    A fresh process for every pass has no such cache."""
+    for f in _AUX:
+        p = os.path.join(outdir, f)
+        if os.path.exists(p):
+            os.remove(p)
+    passes = 0
+    while True:
+        before = _aux_state(outdir)
+        r = subprocess.run(["tectonic", "-X", "compile", "--keep-logs", "--keep-intermediates", "-r", "0",
+                            "main.tex"], cwd=outdir, capture_output=True, text=True)
+        passes += 1
+        if r.returncode or _aux_state(outdir) == before or passes >= max_passes:
+            break
+    for f in os.listdir(outdir):   # the intermediates are not part of the build
+        if f.startswith("main.") and f not in ("main.tex", "main.pdf", "main.log", "main.epub"):
+            os.remove(os.path.join(outdir, f))
+    return r, passes
+
+
+def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str, pdf: bool = True) -> dict:
+    os.makedirs(outdir, exist_ok=True)
+    t0 = time.time()
+    open(os.path.join(outdir, "body.md"), "w").write(md)
+    body = pandoc_latex(md)
+    # a long Lean term in a code block: let fvextra break it at any character
+    body = body.replace("\\begin{verbatim}", "\\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\\small]")
+    body = body.replace("\\end{verbatim}", "\\end{Verbatim}")
+    t1 = time.time()
+    fb = Fallback()
+    body = fb.apply(body)
+    body = brace_scripts(body)
+    body = break_names(body)
+    # ⧺ (concatenation) is absent from Libertinus Math; in mathematics it is drawn as two overlapping plus signs
+    body = re.sub(r"(?<!\}\{)⧺", lambda m: r"\mathbin{+\mkern-10mu+}", body)
+    # the outer joins ⟕ ⟖ ⟗ are absent from Libertinus Math; in mathematics they come from STIX Two Math
+    body = re.sub(r"(?<!\}\{)([⟕⟖⟗])", lambda m: r"\mathbin{\text{\mhbfbC " + m.group(1) + "}}", body)
+    # so is the diamond operator ⋄ (\diamond, U+22C4); as a bare subscript (the diamond norm, `\|X\|_\diamond`)
+    # the replacement needs braces, or TeX stops with "Missing { inserted"
+    body = re.sub(r"(?<!\\)([_^])\s*\\diamond(?![a-zA-Z])", lambda m: m.group(1) + r"{\text{\mhbfbC ⋄}}", body)
+    body = re.sub(r"\\diamond(?![a-zA-Z])", lambda m: r"\mathbin{\text{\mhbfbC ⋄}}", body)
+    # a combining circumflex (U+0302) after a letter in mathematics, as in N̂, has no glyph there: it is \hat
+    body = re.sub(r"\\\((.*?)\\\)|\\\[(.*?)\\\]", _math_hats, body, flags=re.S)
+    body = guard_scripts(body)
+    open(os.path.join(outdir, "body.tex"), "w").write(body)
+    open(os.path.join(outdir, "main.tex"), "w").write(main_tex(book, vol, version, date))
+    shutil.copy(asset("tex", "math3.sty"), outdir)
+    s = book.s
+    cover_png(vol, book.series.title, book.series.author, s("book.volume", code=vol.code),
+              s("book.edition", version=version), os.path.join(outdir, "cover.png"))
+    info = {"pandoc_s": round(t1 - t0, 1), "missing_glyphs": dict(sorted(fb.missing.items(), key=lambda x: -x[1]))}
+    if pdf:
+        t2 = time.time()
+        r, passes = run_tex(outdir)
+        info["tectonic_s"] = round(time.time() - t2, 1)
+        info["passes"] = passes
+        info["ok"] = r.returncode == 0
+        if r.returncode:
+            info["error"] = (r.stdout + r.stderr)[-6000:]
+        pdfp = os.path.join(outdir, "main.pdf")
+        if os.path.exists(pdfp):
+            info["pdf"] = pdfp
+            try:
+                out = subprocess.run(["pdfinfo", pdfp], capture_output=True, text=True).stdout
+                info["pages"] = int(next(l.split()[-1] for l in out.splitlines() if l.startswith("Pages")))
+            except Exception:
+                pass
+    return info
