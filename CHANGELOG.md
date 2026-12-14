@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
 ### Added
 
 - The layout of the repository: `pyproject.toml` for Python 3.14 with uv, the license, the contributing guide, the security policy and this file.
@@ -26,3 +28,6 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The states of the translated files (current, stale, draft and missing) from the first 8 hexadecimal digits of the sha256 of the English file, and the command `mhb i18n status`.
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
+
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/tamnd/math3-agent/releases/tag/v0.1.0
