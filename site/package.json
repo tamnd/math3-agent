@@ -1,0 +1,9 @@
+{
+  "name": "math3-site",
+  "private": true,
+  "description": "Build tools of the Math 3.0 website (part of mhb): KaTeX renders the math of the pages at build time.",
+  "license": "MIT",
+  "devDependencies": {
+    "katex": "0.19.1"
+  }
+}

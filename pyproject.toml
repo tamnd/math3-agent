@@ -38,3 +38,4 @@ testpaths = ["tests"]
 "tex" = "mhb/assets/tex"
 "filters" = "mhb/assets/filters"
 "web" = "mhb/assets/web"
+"site" = "mhb/assets/site"

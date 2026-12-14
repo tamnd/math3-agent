@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Check the assembled site in public/ before a deploy.
+
+It fails on:
+  - a local link, image, style sheet or font that does not resolve;
+  - an em dash or an en dash in the text of a page;
+  - a word of the banned list of the writing rules;
+  - a page without lang, title or a main landmark;
+  - an inline SVG with role="img" but without a title;
+  - an inline script or style, which the Content-Security-Policy blocks
+    (KaTeX sets style attributes inside its .katex spans; the policy allows
+    style attributes, and the check allows them there only);
+  - math source that KaTeX did not render.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlparse
+
+BANNED = [
+    "delve", "leverage", "seamless", "comprehensive", "crucial", "pivotal", "showcase",
+    "tapestry", "elevate", "empower", "streamline", "cutting-edge", "unlock", "harness",
+    "journey", "realm", "vibrant", "foster", "embark", "boast", "testament", "landscape",
+    "it's worth noting", "in today's world", "alone", "without a teacher", "no teacher",
+]
+DASHES = {"\u2014": "em dash", "\u2013": "en dash"}
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+class Page(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.refs: list[str] = []
+        self.text: list[str] = []
+        self.lang = False
+        self.title = False
+        self.main = False
+        self.problems: list[str] = []
+        self.skip = 0  # inside <code> or <pre>: text is not prose
+        self.svg_img = 0
+        self.svg_title = 0
+        self.stack: list[str] = []  # the open elements
+        self.katex: int | None = None  # the depth of the open .katex span
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        classes = (a.get("class") or "").split()
+        if self.katex is None and "katex" in classes:
+            self.katex = len(self.stack)
+        if tag not in VOID:
+            self.stack.append(tag)
+        if "tex" in classes or "tex-d" in classes:
+            self.problems.append("math source not rendered by KaTeX")
+        if tag == "html" and a.get("lang"):
+            self.lang = True
+        if tag == "title":
+            self.title = True
+        if tag == "main":
+            self.main = True
+        if tag in ("code", "pre"):
+            self.skip += 1
+        if tag == "svg" and a.get("role") == "img":
+            self.svg_img += 1
+        if tag == "title" and self.svg_img > self.svg_title:
+            self.svg_title += 1
+        if tag == "script" and not a.get("src"):
+            self.problems.append("inline <script>")
+        if tag == "style":
+            self.problems.append("inline <style>")
+        if "style" in a and self.katex is None:
+            self.problems.append(f"style attribute on <{tag}>")
+        for key in ("href", "src"):
+            if a.get(key):
+                self.refs.append(a[key])
+
+    def handle_endtag(self, tag):
+        if tag in ("code", "pre"):
+            self.skip -= 1
+        if tag in self.stack:
+            while self.stack and self.stack.pop() != tag:
+                pass
+        if self.katex is not None and len(self.stack) <= self.katex:
+            self.katex = None
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.text.append(data)
+
+
+def local_target(root: Path, page: Path, ref: str) -> Path | None:
+    u = urlparse(ref)
+    if u.scheme or u.netloc or ref.startswith(("#", "mailto:")):
+        return None
+    path = u.path
+    if not path:
+        return None
+    base = root if path.startswith("/") else page.parent
+    target = (base / path.lstrip("/")).resolve()
+    if path.endswith("/"):
+        target = target / "index.html"
+    return target
+
+
+def main() -> int:
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else "public").resolve()
+    faults: list[str] = []
+    pages = sorted(root.rglob("*.html"))
+    for page in pages:
+        rel = page.relative_to(root)
+        p = Page()
+        p.feed(page.read_text())
+        for prob in p.problems:
+            faults.append(f"{rel}: {prob}")
+        if not p.lang:
+            faults.append(f"{rel}: no lang on <html>")
+        if not p.title:
+            faults.append(f"{rel}: no <title>")
+        if not p.main:
+            faults.append(f"{rel}: no <main>")
+        if p.svg_img != p.svg_title:
+            faults.append(f"{rel}: an SVG with role=img has no <title>")
+        text = " ".join(p.text)
+        for ch, name in DASHES.items():
+            if ch in text:
+                faults.append(f"{rel}: {name} in the text")
+        low = text.lower()
+        for word in BANNED:
+            if re.search(rf"\b{re.escape(word)}", low):
+                faults.append(f"{rel}: banned word '{word}'")
+        for ref in p.refs:
+            target = local_target(root, page, ref)
+            if target and not target.exists():
+                faults.append(f"{rel}: broken link {ref}")
+    for css in sorted(root.rglob("*.css")):
+        for ref in re.findall(r"url\(([^)]+)\)", css.read_text()):
+            ref = ref.strip("'\"")
+            target = local_target(root, css, ref)
+            if target and not target.exists():
+                faults.append(f"{css.relative_to(root)}: broken url {ref}")
+    for f in faults:
+        print(f)
+    print(f"checked {len(pages)} pages: {len(faults)} faults")
+    return 1 if faults else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

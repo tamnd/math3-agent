@@ -6,6 +6,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [0.1.1] - 2026-12-14
 
+### Added
+
+- `mhb site build|check|gen|deploy`: the tools of the website (from tamnd/math3) in `site/`, which build, check and deploy https://math3.tamnd.com from a checkout of tamnd/math3.
+
 ### Changed
 
 - Concepts take `prerequisites` and the optional `first_met`, and the graph check C005 uses `prerequisites`; `requires` is still read.
