@@ -4,6 +4,7 @@
     mhb build  [--volume A1|all] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
     mhb figs   [--volume A1|all] [--only NAME] [--force]
     mhb number [--volume A1|all]
+    mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $MHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
@@ -113,10 +114,39 @@ def cmd_number(args) -> int:
     return 0
 
 
+def cmd_i18n(args) -> int:
+    """Print the state of the translation of each volume in each language, and with --files the state of each file
+    that is not current."""
+    from . import languages
+    book = load(args)
+    langs = languages.load(book.root)[1:]
+    if args.lang != "all":
+        want = {t.strip().lower() for t in args.lang.split(",")}
+        unknown = want - {x.tag.lower() for x in langs} - {x.folder for x in langs}
+        if unknown:
+            raise SystemExit(f"mhb: no language {', '.join(sorted(unknown))} in i18n/languages.yaml")
+        langs = [x for x in langs if x.tag.lower() in want or x.folder in want]
+    codes = None if args.volume == "all" else [v.code for v in pick(book, args.volume)]
+    for lang in langs:
+        done, total = languages.strings_done(book.root, lang)
+        print(f"{lang.tag} {lang.name} ({lang.state}): {done} of {total} strings")
+        for code, files in languages.status(book, lang, codes).items():
+            print(f"  {code}: {languages.summary(files)}")
+            if not args.files:
+                continue
+            for f in files:
+                if f.state == "stale":
+                    print(f"    stale    {f.path}: from {f.recorded}, the English file is now {f.hash}")
+                elif f.state != "current":
+                    print(f"    {f.state:8} {f.path}: source_hash {f.hash}")
+    return 0
+
+
 def builder_hash() -> str:
     """A hash of the files of mhb that shape the output."""
     h = hashlib.sha256(__version__.encode())
-    files = sorted(glob.glob(os.path.join(HERE, "*.py")) + glob.glob(os.path.join(HERE, "i18n", "*", "*.yaml")))
+    files = sorted(glob.glob(os.path.join(HERE, "*.py")) + glob.glob(os.path.join(HERE, "i18n", "**", "*.yaml"),
+                                                                    recursive=True))
     for pat in ("tex/*", "filters/*", "web/*"):
         files += sorted(glob.glob(os.path.join(ASSETS, pat)))
     for f in files:
@@ -219,12 +249,18 @@ def main(argv=None) -> int:
     f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
     n = sub.add_parser("number", parents=[common], help="print the labels with their numbers")
     n.add_argument("--volume", default="all")
+    t = sub.add_parser("i18n", parents=[common], help="the state of the translations")
+    t.add_argument("action", choices=("status",))
+    t.add_argument("--lang", default="all", help="a list of language tags (default all but English)")
+    t.add_argument("--volume", default="all")
+    t.add_argument("--files", action="store_true", help="list each file that is not current, with its hash")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return int(e.code or 0) and 2
     args.root = getattr(args, "root", "")
-    return {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number}[args.cmd](args)
+    cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n}
+    return cmds[args.cmd](args)
 
 
 if __name__ == "__main__":

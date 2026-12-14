@@ -1,0 +1,58 @@
+# The languages of Math 3.0. English is the source and comes first; the others follow it in this order.
+#
+# tag:      the BCP 47 tag, with the region where the region changes the terms (zh-CN, not zh)
+# full:     the full tag with the script, for tools that want it
+# folder:   the folder below i18n/ and the path of the website, in lower case
+# name:     the name of the language in that language, for the language switcher
+# script:   the writing system
+# state:    source (English), active (translations are made and released) or planned
+# plural:   the plural categories of Unicode CLDR that mhb/strings.py uses: one-other or other
+# fonts:    the text, math and mono fonts of the PDF
+# terms:    where the terms of the language come from
+# reviewers: the people who review the mathematics in that language
+#
+# A handbook can replace this list with its own i18n/languages.yaml.
+
+- tag: en
+  full: en
+  folder: en
+  name: English
+  script: Latin
+  state: source
+  plural: one-other
+  fonts: {text: Libertinus Serif, math: Libertinus Math, mono: DejaVu Sans Mono}
+  terms: the English literature
+  reviewers: []
+
+- tag: vi
+  full: vi
+  folder: vi
+  name: Tiếng Việt
+  script: Latin with stacked diacritics
+  state: planned
+  plural: other
+  fonts: {text: Noto Serif, math: Libertinus Math, mono: DejaVu Sans Mono}
+  terms: Vietnamese university textbooks
+  reviewers: []
+
+- tag: zh-CN
+  full: zh-Hans-CN
+  folder: zh-cn
+  name: 简体中文
+  script: Han, Simplified
+  state: planned
+  plural: other
+  fonts: {text: Noto Serif CJK SC, math: Libertinus Math, mono: DejaVu Sans Mono}
+  terms: the terms of mainland China, from the national committee for scientific terms
+  reviewers: []
+
+- tag: ja
+  full: ja-JP
+  folder: ja
+  name: 日本語
+  script: Kanji and kana
+  state: planned
+  plural: other
+  fonts: {text: Noto Serif CJK JP, math: Libertinus Math, mono: DejaVu Sans Mono}
+  terms: Japanese university textbooks and the terms of the Mathematical Society of Japan
+  reviewers: []

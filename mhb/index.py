@@ -236,8 +236,9 @@ def sort_key(s: str) -> str:
 
 
 def letter(s: str) -> str:
+    """The letter of the group of an entry; "" for the group of symbols, which comes first."""
     k = sort_key(s)
-    return k[:1].upper() if k[:1].isalpha() else "Symbols"
+    return k[:1].upper() if k[:1].isalpha() else ""
 
 
 def preview(p: Place, places: list[Place]) -> bool:
@@ -289,7 +290,7 @@ def appendix(places: list[Place], case: Counter, s, see: dict[str, str] | None =
     if not es:
         return ""
     add_see(es, see or {})
-    order = sorted(es.values(), key=lambda e: (letter(e.text) != "Symbols", sort_key(e.text), e.text))
+    order = sorted(es.values(), key=lambda e: (letter(e.text) != "", sort_key(e.text), e.text))
     pdf = ["\\begin{mhbindex}"]
     epub = []
     head = None
@@ -298,6 +299,7 @@ def appendix(places: list[Place], case: Counter, s, see: dict[str, str] | None =
         g = letter(e.text)
         if g != head:
             head = g
+            g = g or s("index.symbols")
             pdf.append(f"\\mhbidxletter{{{g}}}")
             epub.append(f"[{g}]{{.idxletter}}")
         if e.see:

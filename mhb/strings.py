@@ -9,6 +9,7 @@ own `i18n/<lang>/strings.yaml`.
 from __future__ import annotations
 
 import os
+import re
 
 import yaml
 
@@ -83,14 +84,20 @@ def _parse(msg: str, i: int = 0, end: str = "") -> tuple[list, int]:
     return parts, i
 
 
-def _plural_en(n) -> str:
+def _plural_one_other(n) -> str:
     return "one" if n == 1 else "other"
 
 
-PLURAL = {"en": _plural_en}
+def _plural_other(n) -> str:
+    return "other"
 
 
-def _render(parts: list, args: dict, lang: str, num=None) -> str:
+# the plural rules of the languages, by the name that i18n/languages.yaml gives them (from Unicode CLDR): English
+# has "one" and "other"; Vietnamese, Chinese and Japanese have only "other"
+PLURAL = {"one-other": _plural_one_other, "other": _plural_other}
+
+
+def _render(parts: list, args: dict, plural, num=None) -> str:
     out = []
     for p in parts:
         if isinstance(p, str):
@@ -104,11 +111,10 @@ def _render(parts: list, args: dict, lang: str, num=None) -> str:
         else:
             v = args.get(p[1])
             if p[0] == "plural":
-                cat = PLURAL.get(lang, _plural_en)(v)
-                case = p[2].get(f"={v}") or p[2].get(cat) or p[2]["other"]
-                out.append(_render(case, args, lang, v))
+                case = p[2].get(f"={v}") or p[2].get(plural(v)) or p[2]["other"]
+                out.append(_render(case, args, plural, v))
             else:
-                out.append(_render(p[2].get(str(v), p[2]["other"]), args, lang, num))
+                out.append(_render(p[2].get(str(v), p[2]["other"]), args, plural, num))
     return "".join(out)
 
 
@@ -119,6 +125,46 @@ def check_message(msg: str) -> str:
     except MessageError as e:
         return str(e)
     return ""
+
+
+def names(msg: str) -> set[str]:
+    """The names of the values that a message uses, as {"volume", "section"} for "{volume} §{section}"."""
+    def walk(parts):
+        for p in parts:
+            if isinstance(p, tuple) and p[0] == "arg":
+                yield p[1]
+            elif isinstance(p, tuple) and p[0] in ("plural", "select"):
+                yield p[1]
+                for case in p[2].values():
+                    yield from walk(case)
+    return set(walk(_parse(msg)[0]))
+
+
+_ACCENTS = str.maketrans("aeiouyAEIOUYcnsz", "àéîöûýÀÉÎÖÛÝçñšž")
+
+
+def pseudo(msg: str) -> str:
+    """The message in a fake language for the tests: each vowel of the text doubled and each letter with an accent,
+    so that the text is longer and no English word is left. The values and the forms stay as they are. A word of the
+    output that is still English after a build in this language comes from the code or the templates, not from
+    strings.yaml."""
+    def text(t: str) -> str:
+        return re.sub(r"[aeiouAEIOU]", lambda m: m.group(0) * 2, t).translate(_ACCENTS)
+
+    def out(parts) -> str:
+        res = []
+        for p in parts:
+            if isinstance(p, str):
+                res.append(text(p))
+            elif p[0] == "hash":
+                res.append("#")
+            elif p[0] == "arg":
+                res.append("{" + p[1] + "}")
+            else:
+                cases = " ".join(f"{k} {{{out(v)}}}" for k, v in p[2].items())
+                res.append(f"{{{p[1]}, {p[0]}, {cases}}}")
+        return "".join(res)
+    return out(_parse(msg)[0])
 
 
 def load_file(path: str) -> dict[str, str]:
@@ -133,9 +179,12 @@ class Strings:
     """The messages of one language: English, then the language file of mhb, then the file of the handbook."""
 
     def __init__(self, lang: str = "en", root: str = "", base: str = ""):
+        from .languages import language
         self.lang = lang
         base = base or os.path.join(HERE, "i18n")
-        folder = lang.lower()
+        known = language(lang, root)
+        folder = known.folder if known else lang.lower()
+        self.plural = PLURAL.get(known.plural if known else "one-other", _plural_one_other)
         self.msgs = load_file(os.path.join(base, "en", "strings.yaml"))
         self.english = dict(self.msgs)
         if folder != "en":
@@ -150,7 +199,7 @@ class Strings:
         parts = self._cache.get(key)
         if parts is None:
             parts = self._cache[key] = _parse(self.msgs[key])[0]
-        return _render(parts, args, self.lang)
+        return _render(parts, args, self.plural)
 
     def missing(self) -> list[str]:
         """The English messages that the language does not translate."""

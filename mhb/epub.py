@@ -3,6 +3,7 @@ of its own. The filter puts the number of a heading in front of its text."""
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import subprocess
@@ -50,6 +51,7 @@ creator:
 publisher: "{_q(se.title)}"
 date: "{date}"
 lang: {s.lang}
+toc-title: "{_q(s("book.contents"))}"
 identifier:
 - scheme: URI
   text: "urn:math3:{vol.code}-{vol.slug}:{version}"
@@ -151,7 +153,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
         info["epub_warnings"] = r.stderr.count("[WARNING]")
         open(os.path.join(outdir, "epub.log"), "w").write(r.stderr)
     if os.path.exists(out):
-        space_functions(out)
+        fix_epub(out, {"toc": book.s("book.contents"), "cover": book.s("book.cover")})
         info["epub"] = out
         info["epub_mb"] = round(os.path.getsize(out) / 1e6, 1)
     return info
@@ -163,14 +165,23 @@ _FN = re.compile(r'(<mrow>)?(<mi mathvariant="normal">[A-Za-z]{2,}\*?</mi><mo>&#
 _SP = '<mspace width="0.1667em"></mspace>'
 
 
-def space_functions(path: str) -> None:
+# The landmarks of nav.xhtml, the list of the cover and the contents for the reading system, take their names from
+# pandoc in its own words; the fixed words of the book are in strings.yaml.
+_LANDMARK = re.compile(r'(<a href="[^"]*" epub:type="(toc|cover)">)[^<]*(</a>)')
+
+
+def fix_epub(path: str, landmarks: dict[str, str]) -> None:
+    """Put a thin space around the functions of the MathML, and the words of the book on the landmarks."""
     tmp = path + ".tmp"
     with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w") as zout:
         for item in zin.infolist():
             data = zin.read(item.filename)
             if item.filename.endswith(".xhtml"):
-                data = _FN.sub(lambda m: (m.group(1) or "") + _SP + m.group(2) + _SP + (m.group(3) or ""),
-                               data.decode()).encode()
+                text = _FN.sub(lambda m: (m.group(1) or "") + _SP + m.group(2) + _SP + (m.group(3) or ""),
+                               data.decode())
+                if item.filename.endswith("nav.xhtml"):
+                    text = _LANDMARK.sub(lambda m: m.group(1) + html.escape(landmarks[m.group(2)]) + m.group(3), text)
+                data = text.encode()
             # mimetype first and stored, as EPUB requires
             zout.writestr(item, data, compress_type=zipfile.ZIP_STORED if item.filename == "mimetype"
                           else zipfile.ZIP_DEFLATED)

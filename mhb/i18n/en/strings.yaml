@@ -65,10 +65,12 @@ notation.other: Other symbols
 index.title: Index
 index.intro: Each term points to the pages where it appears. A page in bold is the place where the term is defined.
 index.intro_epub: Each term links to the sections where it appears. A section in bold is the place where the term is defined.
+index.symbols: Symbols
 index.see: see
 index.see_also: see also
 
 book.contents: Contents
+book.cover: Cover
 book.series: Math 3.0
 book.volume: Volume {code}
 book.edition: Version {version}

@@ -16,8 +16,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
    in the `concepts` of its chapter (C002); the tables of symbols agree with the notation registry (C007, C008); each
    chapter has the parts of its anatomy (S002); and the pages keep to the budgets (B001, B002).
-5. For the whole series: each released label still exists (R003), and each record of refs/ is cited (R005, a
-   warning).
+5. For the whole series: each released label still exists (R003), each record of refs/ is cited (R005, a
+   warning), the list of languages is well formed (S003), and the strings of each language agree with English
+   (I003, in languages.py).
 
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
@@ -31,7 +32,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from . import budget, notation, prose, style
+from . import budget, languages, notation, prose, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diags
@@ -208,6 +209,7 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
     _released(book, book.diags)
+    languages.check_strings(book.root, book.diags)
     if codes is None:
         _uncited(book, cited, book.diags)
     kept, allowed = allowances(book, Diags(dict.fromkeys(book.diags)))

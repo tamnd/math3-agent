@@ -22,3 +22,6 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The anatomy of a chapter (S002), released labels (R003), figures referred to before they appear (R004) and works cited nowhere (R005).
 - Page budgets for chapters and volumes (B001 and B002), from the pages of the last build or an estimate.
 - `<!-- mhb:allow CODE reason -->` on the line before a problem, and `mhb check --allowed`.
+- The languages in `mhb/i18n/languages.yaml`: English first, then Vietnamese, Chinese (Simplified) and Japanese as planned, with their folders, plural rules and fonts.
+- The states of the translated files (current, stale, draft and missing) from the first 8 hexadecimal digits of the sha256 of the English file, and the command `mhb i18n status`.
+- The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.

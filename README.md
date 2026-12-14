@@ -31,6 +31,7 @@ mhb build --volume A1                              # build/A1-linear-algebra-<ve
 mhb build --volume A1 --formats tex                # only the LaTeX, in build/A1/
 mhb figs --volume A1                               # draw the figures into .cache/figs/A1/
 mhb number --volume A1                             # list the labels with their numbers
+mhb i18n status --lang vi --files                  # the state of the Vietnamese translation, file by file
 ```
 
 `mhb check` prints one line for each problem, in the form that editors read:
@@ -59,6 +60,7 @@ Each problem has a code, a file and a line. A fault makes the check fail; a warn
 | W001 to W005 | Dashes and the ellipsis character, words on the banned list, sentences of more than 35 words, too many passive sentences, informal words |
 | B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over |
 | C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |
+| I003 | The strings of each language: each message parses and uses the values of the English message |
 | R001 to R005 | Labels, references, citations, released labels, works cited nowhere, and figures that come before the text refers to them |
 
 The pages of a chapter come from the last build when the chapter has not changed since, in `.cache/pages/<code>.json`; otherwise `mhb check` estimates them from the words, the displays and the figures.
@@ -91,12 +93,27 @@ A comment on the line before a problem allows it, with a reason:
 
 A comment with no reason is a fault, and a comment that allows nothing is a warning. `mhb check --allowed` lists the allowances that were used.
 
+## Languages
+
+English is the source, and the other languages follow it file by file. `mhb/i18n/languages.yaml` lists them in order: English, then Vietnamese, Chinese (Simplified, `zh-CN`) and Japanese, which are planned. A handbook can replace the list with its own `i18n/languages.yaml`.
+
+Every fixed word of the PDF and the EPUB, such as "Theorem", "Contents" or "Solution to Exercise 1.2", is a message in `mhb/i18n/en/strings.yaml`; the code and the LaTeX style hold none. A language gives its own messages in `mhb/i18n/<folder>/strings.yaml`, and a handbook can change them in `i18n/<folder>/strings.yaml`. A translated message must use the same values as the English one, or the check gives I003.
+
+The translation of `content/<path>` is `i18n/<folder>/<path>`. Its front matter records the first 8 hexadecimal digits of the sha256 of the English file it comes from, and the reviewer:
+
+```yaml
+source_hash: 9c1f4e2a
+reviewed_by: Duc-Tam Nguyen
+```
+
+`mhb i18n status` gives each file one of four states: missing (no file), draft (no reviewer yet), current (reviewed, and the hash is the hash of the English file now) or stale (reviewed, but the English file has changed since). With `--files` it lists each file that is not current, with the hash to record.
+
 ## Layout
 
 | Path | What it holds |
 | --- | --- |
 | `mhb/` | The Python package `mhb` |
-| `mhb/i18n/` | The fixed words of the outputs and the word lists of the prose checks, one folder for each language |
+| `mhb/i18n/` | The list of languages, and for each language the fixed words of the outputs and the word lists of the prose checks |
 | `tex/math3.sty` | The LaTeX style of the PDF |
 | `filters/mhb.lua` | The pandoc filter from the Markdown of a volume to LaTeX and EPUB |
 | `web/book.css` | The style of the EPUB |
