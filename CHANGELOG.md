@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb site build|check|gen|deploy`: the tools of the website (from tamnd/math3) in `site/`, which build, check and deploy https://math3.tamnd.com from a checkout of tamnd/math3.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
