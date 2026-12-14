@@ -290,11 +290,24 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
         pdfp = os.path.join(outdir, "main.pdf")
         if os.path.exists(pdfp):
             info["pdf"] = pdfp
-            try:
-                out = subprocess.run(["pdfinfo", pdfp], capture_output=True, text=True).stdout
-                info["pages"] = int(next(l.split()[-1] for l in out.splitlines() if l.startswith("Pages")))
-            except Exception:
-                pass
+            if n := pdf_pages(pdfp):
+                info["pages"] = n
             if r.returncode == 0 and info.get("pages") and vol.lang == "en":
                 budget.record(book.root, vol, toc, info["pages"])   # for the budget check (B001, B002)
     return info
+
+
+def pdf_pages(path: str) -> int:
+    """The number of pages of a PDF: from `pdfinfo` of poppler, else from the page objects in the file, else 0."""
+    try:
+        out = subprocess.run(["pdfinfo", path], capture_output=True, text=True, timeout=60).stdout
+        for line in out.splitlines():
+            if line.startswith("Pages:"):
+                return int(line.split()[-1])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    try:
+        data = open(path, "rb").read()
+    except OSError:
+        return 0
+    return len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", data))

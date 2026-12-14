@@ -14,8 +14,12 @@ The steps:
    every file is translated, no draft follows an older English text, no file is stale, and `mhb check --lang` gives
    no fault in the files of the volume. A draft that no reviewer has read yet is allowed; its copyright page says
    so. Those files are <code>-<slug>-<lang>.pdf and .epub, and the notes give the state of each language.
-6. `gh release create` makes the tag on the commit of HEAD and uploads the files. When the release exists already,
-   `gh release upload --clobber` replaces the files and `gh release edit` replaces the notes.
+6. `gh release create` makes the tag on the commit of HEAD and uploads the files. When the release exists already on
+   the same commit, `gh release upload --clobber` replaces the files and `gh release edit` replaces the notes. A tag
+   on another commit stops the release.
+
+`mhb publish` (mhb/publish.py) runs the same steps through faults(), build_files(), translations(), write_notes()
+and publish().
 
 The files stay in .cache/release/<version>/ in the handbook. Nothing here needs GitHub Actions.
 """
@@ -38,9 +42,10 @@ def git(root: str, *args: str) -> str:
     return r.stdout.strip()
 
 
-def stable_name(v) -> str:
-    """The name of a volume's files without the version: S11-expressions-and-equations."""
-    return f"{v.code}-{v.slug}"
+def stable_name(v, lang: str = "en") -> str:
+    """The name of a volume's files without the version: S11-expressions-and-equations, and for another language
+    than English the tag after it, S11-expressions-and-equations-vi (docs/languages.md of the handbook)."""
+    return f"{v.code}-{v.slug}" + ("" if lang in ("", "en") else f"-{lang}")
 
 
 def status(v) -> str:
@@ -111,9 +116,90 @@ def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return r
 
 
-def cmd_release(args) -> int:
+def faults(book) -> tuple[list, int]:
+    """Run `mhb check` on the whole handbook. Print each fault, and return the faults and the count of warnings."""
+    from .check import check, counts
+    diags = check(book, None)
+    bad = [d for d in diags if d.level == "fault"]
+    for d in bad:
+        print(d, file=sys.stderr)
+    nf, nw = counts(diags)
+    print(f"mhb check: {nf} faults, {nw} warnings", file=sys.stderr)
+    return bad, nw
+
+
+def build_files(book, vols, version: str, out: str, date: str = "") -> tuple[list[dict], list]:
+    """Build the English PDF and EPUB of the volumes into `out` with `mhb build` (and its cache), and copy each file
+    to its stable name in `out`. Return a row for the notes for each volume, and the files. A failed build stops
+    with SystemExit. translations() builds the other languages."""
+    from .__main__ import main
+    os.makedirs(out, exist_ok=True)
+    cmd = ["build", "--root", book.root, "--volume", ",".join(v.code for v in vols), "--version", version,
+           "--out", out, *(["--date", date] if date else [])]
+    rc = main(cmd)
+    rp = os.path.join(out, "report.json")
+    report = json.load(open(rp)) if os.path.exists(rp) else {}
+    if rc != 0:
+        raise SystemExit("mhb release: a build failed; see the lines above")
+    rows, files = [], []
+    for v in vols:
+        info = report.get(v.code, {})
+        if not info:
+            continue
+        if not info.get("pages") and info.get("pdf") and os.path.exists(info["pdf"]):
+            from .latex import pdf_pages
+            info["pages"] = pdf_pages(info["pdf"]) or ""
+        row = {"code": v.code, "title": v.title, "name": stable_name(v), "state": status(v),
+               "pages": info.get("pages", ""), "figures": info.get("figures", ""),
+               "exercises": info.get("exercises", ""), "cached": bool(info.get("cached"))}
+        for ext in ("pdf", "epub"):
+            src = info.get(ext)
+            if src and os.path.exists(src):
+                dst = os.path.join(out, f"{row['name']}.{ext}")
+                if os.path.abspath(src) != os.path.abspath(dst):
+                    shutil.copy(src, dst)
+                files.append(dst)
+                row[ext] = dst
+        rows.append(row)
+    return rows, files
+
+
+def write_notes(tag: str, commit: str, rows: list[dict], repo: str, out: str, langs: list[dict] | None = None) -> str:
     from . import __version__
-    from .__main__ import load, main, pick
+    nf = os.path.join(out, "NOTES.md")
+    open(nf, "w", encoding="utf-8").write(notes(tag, commit, __version__, rows, repo, langs))
+    return nf
+
+
+def tag_commit(tag: str, repo: str) -> str:
+    """The commit of a tag on GitHub, or "" when the tag does not exist."""
+    r = gh("api", f"repos/{repo}/commits/{tag}", "--jq", ".sha", check=False)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def publish(tag: str, commit: str, files: list[str], notes_file: str, repo: str) -> str:
+    """Create the release `tag` on `commit` with the files, or update the files and the notes of a release that is
+    on the same commit. A tag on another commit stops with SystemExit: a release always matches its commit."""
+    title = f"Math 3.0 {tag}"
+    have = tag_commit(tag, repo)
+    if have and have != commit:
+        raise SystemExit(f"mhb release: the tag {tag} of {repo} is on {have[:12]}, not on {commit[:12]}; "
+                         "pick another version")
+    if gh("release", "view", tag, "-R", repo, check=False).returncode == 0:
+        gh("release", "upload", tag, "-R", repo, "--clobber", *files)
+        gh("release", "edit", tag, "-R", repo, "--title", title, "--notes-file", notes_file)
+        print(f"mhb release {tag}: updated the files and the notes", file=sys.stderr)
+    else:
+        gh("release", "create", tag, "-R", repo, "--target", commit, "--title", title, "--notes-file", notes_file,
+           *files)
+        print(f"mhb release {tag}: created", file=sys.stderr)
+    url = f"https://github.com/{repo}/releases/tag/{tag}"
+    print(url, file=sys.stderr)
+    return url
+
+
+def cmd_release(args) -> int:
+    from .__main__ import load, pick
     tag = args.tag if args.tag.startswith("v") else "v" + args.tag
     version = tag[1:]
     book = load(args)
@@ -123,7 +209,7 @@ def cmd_release(args) -> int:
     commit = git(root, "rev-parse", "HEAD")
 
     print(f"mhb release {tag}: check", file=sys.stderr)
-    if main(["check", "--root", root]) != 0:
+    if faults(book)[0]:
         raise SystemExit("mhb release: mhb check gives faults; fix them first")
 
     vols = [v for v in pick(book, args.volume) if v.chapters]
@@ -131,53 +217,23 @@ def cmd_release(args) -> int:
         raise SystemExit("mhb release: no volume has a written chapter")
     out = os.path.join(root, ".cache", "release", version)
     shutil.rmtree(out, ignore_errors=True)
-    os.makedirs(out)
     print(f"mhb release {tag}: build {', '.join(v.code for v in vols)}", file=sys.stderr)
-    rc = main(["build", "--root", root, "--volume", ",".join(v.code for v in vols), "--version", version,
-               "--out", out])
-    report = json.load(open(os.path.join(out, "report.json")))
-    if rc != 0:
-        raise SystemExit("mhb release: a build failed; see the lines above")
-
-    rows, files = [], []
-    for v in vols:
-        info = report.get(v.code, {})
-        row = {"code": v.code, "title": v.title, "name": stable_name(v), "state": status(v),
-               "pages": info.get("pages", ""), "figures": info.get("figures", ""),
-               "exercises": info.get("exercises", "")}
-        for ext in ("pdf", "epub"):
-            src = info.get(ext)
-            if src and os.path.exists(src):
-                dst = os.path.join(out, f"{row['name']}.{ext}")
-                shutil.copy(src, dst)
-                files.append(dst)
-                row[ext] = dst
-        rows.append(row)
+    rows, files = build_files(book, vols, version, out)
     langs = translations(root, vols, out, version, files)
-    body = notes(tag, commit, __version__, rows, args.repo, langs)
-    nf = os.path.join(out, "NOTES.md")
-    open(nf, "w", encoding="utf-8").write(body)
-    print(body)
+    nf = write_notes(tag, commit, rows, args.repo, out, langs)
+    print(open(nf, encoding="utf-8").read())
     if args.dry_run:
         print(f"mhb release {tag}: dry run, files in {out}", file=sys.stderr)
         return 0
-
-    title = f"Math 3.0 {tag}"
-    if gh("release", "view", tag, "-R", args.repo, check=False).returncode == 0:
-        gh("release", "upload", tag, "-R", args.repo, "--clobber", *files)
-        gh("release", "edit", tag, "-R", args.repo, "--title", title, "--notes-file", nf)
-        print(f"mhb release {tag}: updated the files and the notes", file=sys.stderr)
-    else:
-        gh("release", "create", tag, "-R", args.repo, "--target", commit, "--title", title, "--notes-file", nf,
-           *files)
-        print(f"mhb release {tag}: created", file=sys.stderr)
-    print(f"https://github.com/{args.repo}/releases/tag/{tag}", file=sys.stderr)
+    publish(tag, commit, files, nf, args.repo)
     return 0
 
 
-def translations(root: str, vols: list, out: str, version: str, files: list[str]) -> list[dict]:
+def translations(root: str, vols: list, out: str, version: str, files: list[str],
+                 only: set[str] | None = None) -> list[dict]:
     """Build the volumes that are whole in each active or released language, copy their files to stable names in
-    `out` and add them to `files`. The result has one entry per language other than English, for the notes."""
+    `out` and add them to `files`. The result has one entry per language other than English, for the notes. With
+    `only`, a set of tags in lower case, the other languages are left out."""
     from . import languages
     from .__main__ import main
     from .book import Book
@@ -186,7 +242,7 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
 
     out_langs = []
     for lang in languages.load(root):
-        if lang.state == "source":
+        if lang.state == "source" or (only is not None and lang.tag.lower() not in only):
             continue
         g = {"tag": lang.tag, "name": lang.name, "state": lang.state, "rows": []}
         out_langs.append(g)
@@ -204,7 +260,7 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
             prefix = f"i18n/{lang.folder}/{v.dirname}/"
             t["faults"] = sum(1 for d in diags if d.level == FAULT and (d.path.startswith(prefix) or strings_bad))
             g["rows"].append({"code": v.code, "title": book.volume(v.code).title, "translation": t,
-                              "name": f"{stable_name(v)}-{lang.tag.lower()}"})
+                              "name": stable_name(v, lang.tag.lower())})
             if languages.whole(states) and not t["faults"]:
                 ok.append(v.code)
         if not ok:

@@ -5,18 +5,21 @@
 # Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. When they are not in the environment, the script reads them
 # from $HOME/data/.env (or the file in MATH3_ENV). The values are never printed.
 #
-#   mhb site deploy [--no-build] [--site DIR]
-#   bash deploy.sh [--no-build] [DIR]     the same without mhb (DIR defaults to $MATH3_SITE, else .)
+#   mhb site deploy [--no-build] [--dry-run] [--site DIR]
+#   bash deploy.sh [--no-build] [--dry-run] [DIR]     the same without mhb (DIR defaults to $MATH3_SITE, else .)
 #
-# Without --no-build it first runs build.sh --check; with --no-build it deploys the public/ folder as it is.
+# Without --no-build it first runs build.sh --check; with --no-build it deploys the public/ folder as it is. With
+# --dry-run, wrangler reads the settings and the assets and uploads nothing, and the secrets are not needed.
 set -euo pipefail
 
 tools="$(cd "$(dirname "$0")" && pwd)"
 build=1
+dry=""
 root=""
 for a in "$@"; do
   case "$a" in
     --no-build) build="" ;;
+    --dry-run) dry=1 ;;
     -*) echo "deploy: unknown option $a" >&2; exit 2 ;;
     *) root="$a" ;;
   esac
@@ -26,7 +29,7 @@ if [[ ! -f "$root/wrangler.jsonc" ]]; then
   echo "deploy: $root has no wrangler.jsonc; give the checkout of tamnd/math3" >&2
   exit 1
 fi
-if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+if [[ -z "$dry" ]] && [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
   env_file="${MATH3_ENV:-$HOME/data/.env}"
   if [[ ! -f "$env_file" ]]; then
     echo "deploy: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set and $env_file does not exist" >&2
@@ -37,12 +40,18 @@ if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
   source "$env_file"
   set +a
 fi
-: "${CLOUDFLARE_API_TOKEN:?not set}" "${CLOUDFLARE_ACCOUNT_ID:?not set}"
-export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+if [[ -z "$dry" ]]; then
+  : "${CLOUDFLARE_API_TOKEN:?not set}" "${CLOUDFLARE_ACCOUNT_ID:?not set}"
+  export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+fi
 
 if [[ -n "$build" ]]; then
   bash "$tools/build.sh" --check "$root"
 fi
 
 cd "$root"
-npx -y wrangler@4 deploy
+if [[ -n "$dry" ]]; then
+  npx -y wrangler@4 deploy --dry-run
+else
+  npx -y wrangler@4 deploy
+fi

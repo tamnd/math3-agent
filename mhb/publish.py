@@ -1,0 +1,675 @@
+"""mhb publish: one command that checks, builds, releases (when asked), deploys and verifies Math 3.0.
+
+    mhb publish [--dry-run] [--release vX.Y.Z|patch|minor] [--lang active|en,vi] [--no-books]
+                [--ref main] [--site-ref main] [--url https://math3.tamnd.com] [--state DIR]
+
+The steps, each one in the log of the run:
+
+1. lock      one publish at a time: <state>/lock. A lock older than 2 hours, or of a process of this host that
+             has ended, is stale; the run breaks it and says so.
+2. fetch     handbook main into <state>/handbook and the site shell (tamnd/math3 main) into <state>/site, two
+             clones that belong to mhb: forced checkout and clean, never a working copy that someone edits.
+3. check     `mhb check` on that commit; a fault stops the run with the list.
+4. books     the PDF and the EPUB of each volume with written chapters, in each language to publish (English and
+             each language of i18n/languages.yaml that is not `planned`), with the cache of `mhb build`, so an
+             unchanged volume is not built again. Without a release the version in the files is the next patch.
+5. release   with --release: `gh release create` on that exact commit with the files (mhb/release.py).
+6. site      the reader, site/version.json, the build of public/ with each page marked with the build id, and the
+             checks of the site: links, anchors, text rules and the Content-Security-Policy (mhb/website.py).
+7. deploy    `npx wrangler@4 deploy`, with the secrets from the environment or $HOME/data/.env.
+8. verify    over HTTPS: /version.json gives the new build id, the home page and some reader pages give 200 and
+             carry the build id, the CSP that the server sends allows what the home page loads, and with a release
+             each file downloads from releases/download/<tag>/ and releases/latest/download/.
+
+--dry-run runs every step but the release and the deploy: wrangler checks its settings (`deploy --dry-run`), and
+the verify step only reports what the live site serves.
+
+Exit codes: 0 done, 1 a check or a build fails, 2 a wrong command line, 3 another publish holds the lock, 4 the
+fetch or a tool or a secret is missing, 5 the release fails, 6 the deploy fails, 7 the verify fails.
+
+The state folder is $MHB_PUBLISH_DIR, else $XDG_CACHE_HOME/mhb/publish, else ~/.cache/mhb/publish. It keeps the
+lock, the two clones (the handbook keeps its build cache in .cache/), logs/<run>.log, last.json (the summary of the
+last run) and history.jsonl (one line for each run). The log and the terminal get the same text, with each secret
+and each token-like string replaced by [redacted].
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+
+OK, FAULT, USAGE, LOCKED, SETUP, RELEASE, DEPLOY, VERIFY = 0, 1, 2, 3, 4, 5, 6, 7
+STALE_AFTER = 2 * 3600
+HANDBOOK_GIT = "https://github.com/tamnd/math3-handbook"
+SITE_GIT = "https://github.com/tamnd/math3"
+SITE_URL = "https://math3.tamnd.com"
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 "
+      "Safari/537.36")
+KEEP_LOGS = 300
+
+
+class Stop(Exception):
+    """Stop the run with an exit code and a message."""
+
+    def __init__(self, code: int, msg: str):
+        super().__init__(msg)
+        self.code = code
+
+
+def state_dir(arg: str = "") -> str:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.path.abspath(arg or os.environ.get("MHB_PUBLISH_DIR") or os.path.join(base, "mhb", "publish"))
+
+
+# ---------------------------------------------------------------- lock
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+class Lock:
+    """A lock file made with O_EXCL. It records the process, the host, the time and the command. A lock older than
+    `stale` seconds, or of a process of this host that has ended, is broken with a message."""
+
+    def __init__(self, path: str, stale: int = STALE_AFTER):
+        self.path = path
+        self.stale = stale
+        self.token = f"{os.getpid()}-{time.time_ns()}"
+        self.held = False
+
+    def read(self) -> dict:
+        try:
+            data = json.load(open(self.path, encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def why_stale(self, info: dict, now: float) -> str:
+        """Why the lock is stale, or "" when it holds."""
+        try:
+            started = float(info.get("started") or os.path.getmtime(self.path))
+        except OSError:
+            return ""
+        age = now - started
+        if age > self.stale:
+            return f"it is {age / 3600:.1f} hours old (more than {self.stale / 3600:g})"
+        if info.get("host") == socket.gethostname() and isinstance(info.get("pid"), int) and not alive(info["pid"]):
+            return f"its process {info['pid']} has ended"
+        return ""
+
+    def acquire(self, cmd: str = "", now: float | None = None) -> None:
+        """Take the lock, or raise Stop(LOCKED) with the holder."""
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                info = self.read()
+                why = self.why_stale(info, time.time() if now is None else now)
+                held = (f"pid {info.get('pid', '?')} on {info.get('host', '?')} since "
+                        f"{info.get('started_text', '?')}: {info.get('cmd', '')}")
+                if not why:
+                    raise Stop(LOCKED, f"another publish holds {self.path} ({held}); try again later") from None
+                print(f"mhb publish: broke a stale lock, because {why} ({held})", file=sys.stderr)
+                try:
+                    os.remove(self.path)
+                except FileNotFoundError:
+                    pass
+                continue
+            t = time.time() if now is None else now
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"pid": os.getpid(), "host": socket.gethostname(), "started": t, "token": self.token,
+                           "started_text": datetime.datetime.fromtimestamp(t).isoformat(timespec="seconds"),
+                           "cmd": cmd}, f)
+            self.held = True
+            return
+        raise Stop(LOCKED, f"could not take {self.path}")
+
+    def release(self) -> None:
+        if self.held and self.read().get("token") == self.token:
+            try:
+                os.remove(self.path)
+            except FileNotFoundError:
+                pass
+        self.held = False
+
+
+# ---------------------------------------------------------------- secrets and redaction
+
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|API_?KEY|ACCESS_?KEY|PRIVATE|AUTH|ACCOUNT_ID|CREDENTIAL", re.I)
+PATTERNS = [
+    (re.compile(r"(?i)(authorization:\s*(?:bearer|token|basic)\s+)\S+"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{12,}"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b([A-Z0-9_.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key)[A-Z0-9_.-]*)"
+                r"(\s*[=:]\s*)([\"']?)[^\s\"',;&]+"), r"\1\2\3[redacted]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"), "[redacted]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[redacted]"),
+    (re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@"), r"\1[redacted]@"),
+    (re.compile(r"(?i)([?&](?:sig|signature|token|jwt|access_token|x-amz-signature|x-amz-credential|skoid|sktid)=)"
+                r"[^&\s\"']+"), r"\1[redacted]"),
+    # a run of 32 or more letters, digits, - and _ with at least 4 upper-case letters, 4 lower-case letters and 2
+    # digits: an API token, not a commit hash (lower-case hex), a UUID or a file name as A1-linear-algebra-0.1.4
+    (re.compile(r"(?<![A-Za-z0-9_-])(?=(?:[a-z0-9_-]*[A-Z]){4})(?=(?:[A-Z0-9_-]*[a-z]){4})"
+                r"(?=(?:[A-Za-z_-]*\d){2})[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])"), "[redacted]"),
+]
+
+
+def read_env_file(path: str) -> dict[str, str]:
+    """The KEY=VALUE lines of a .env file (with `export`, quotes and comments). Nothing is printed."""
+    out: dict[str, str] = {}
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.removeprefix("export ").split("=", 1)
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        elif " #" in val:
+            val = val.split(" #", 1)[0].strip()
+        out[key.strip()] = val
+    return out
+
+
+def env_file() -> str:
+    return os.environ.get("MATH3_ENV") or os.path.expanduser("~/data/.env")
+
+
+def secret_values(env: dict[str, str] | None = None, files: list[str] | None = None) -> list[str]:
+    """The values to hide: each variable of the environment whose name looks secret, and each value of the env
+    files, when it has 8 or more characters."""
+    env = os.environ if env is None else env
+    vals = [v for k, v in env.items() if SECRET_NAME.search(k)]
+    for f in [env_file()] if files is None else files:
+        vals += read_env_file(f).values()
+    return sorted({v for v in vals if len(v) >= 8}, key=len, reverse=True)
+
+
+class Redactor:
+    def __init__(self, secrets: list[str] | None = None):
+        self.secrets = sorted({s for s in (secrets or []) if len(s) >= 8}, key=len, reverse=True)
+
+    def __call__(self, text: str) -> str:
+        for s in self.secrets:
+            text = text.replace(s, "[redacted]")
+        for rx, rep in PATTERNS:
+            text = rx.sub(rep, text)
+        return text
+
+
+def cloudflare_ready() -> bool:
+    need = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
+    if all(os.environ.get(k) for k in need):
+        return True
+    have = read_env_file(env_file())
+    return all(os.environ.get(k) or have.get(k) for k in need)
+
+
+# ---------------------------------------------------------------- the log
+
+class Tee:
+    """Send everything that this process and its children write to stdout and stderr through the redactor, to the
+    terminal (stderr) and to the log file with the time of each line."""
+
+    def __init__(self, log_path: str, redact: Redactor):
+        self.log_path = log_path
+        self.redact = redact
+        self.thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        self.saved = (os.dup(1), os.dup(2))
+        r, w = os.pipe()
+        os.dup2(w, 1)
+        os.dup2(w, 2)
+        os.close(w)
+        self.r = r
+        self.log = open(self.log_path, "ab")
+        self.thread = threading.Thread(target=self.pump, daemon=True)
+        self.thread.start()
+        for s in (sys.stdout, sys.stderr):
+            try:
+                s.reconfigure(line_buffering=True)
+            except (AttributeError, ValueError):
+                pass
+
+    def write_term(self, data: bytes) -> None:
+        while data:
+            try:
+                n = os.write(self.saved[1], data)
+            except OSError:
+                return
+            data = data[n:]
+
+    def emit(self, raw: bytes) -> None:
+        text = self.redact(raw.decode("utf-8", "replace"))
+        self.write_term((text + "\n").encode())
+        last = text.split("\r")[-1] if text.strip("\r") else text
+        self.log.write(f"{time.strftime('%H:%M:%S')} {last}\n".encode())
+        self.log.flush()
+
+    def pump(self) -> None:
+        buf = b""
+        while True:
+            try:
+                chunk = os.read(self.r, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            *lines, buf = buf.split(b"\n")
+            for ln in lines:
+                self.emit(ln)
+            if len(buf) > 1 << 16:
+                self.emit(buf)
+                buf = b""
+        if buf:
+            self.emit(buf)
+
+    def stop(self) -> None:
+        if not self.thread:
+            return
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except (OSError, ValueError):
+            pass
+        os.dup2(self.saved[0], 1)
+        os.dup2(self.saved[1], 2)
+        self.thread.join(timeout=15)
+        for fd in (self.r, *self.saved):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.log.close()
+        self.thread = None
+
+
+def prune_logs(folder: str, keep: int = KEEP_LOGS) -> None:
+    logs = sorted(f for f in os.listdir(folder) if f.endswith(".log"))
+    for f in logs[:-keep]:
+        try:
+            os.remove(os.path.join(folder, f))
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- languages
+
+def pick_langs(root: str, arg: str) -> list:
+    """The languages to publish. `active` (the default) is English and each language of the handbook's
+    i18n/languages.yaml in a state that a release includes (active or released); otherwise a list of tags or
+    folders. An unknown tag raises Stop(USAGE)."""
+    from . import languages, release
+    langs = languages.load(root)
+    if arg in ("", "active"):
+        return [x for x in langs if x.state == "source" or x.state in release.RELEASED]
+    want = [t.strip().lower() for t in arg.split(",") if t.strip()]
+    out = []
+    for t in want:
+        hit = next((x for x in langs if t in (x.tag.lower(), x.folder.lower())), None)
+        if hit is None:
+            raise Stop(USAGE, f"no language {t} in i18n/languages.yaml")
+        out.append(hit)
+    return out
+
+
+# ---------------------------------------------------------------- HTTP and verify
+
+@dataclass
+class Response:
+    status: int
+    headers: dict = field(default_factory=dict)
+    body: str = ""
+    error: str = ""
+
+
+def http(url: str, method: str = "GET", timeout: int = 30) -> Response:
+    req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Cache-Control": "no-cache"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read().decode("utf-8", "replace") if method == "GET" else ""
+            return Response(r.status, {k.lower(): v for k, v in r.headers.items()}, body)
+    except urllib.error.HTTPError as e:
+        return Response(e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, "", str(e))
+    except (OSError, ValueError) as e:
+        return Response(0, {}, "", str(e))
+
+
+def reader_paths(site: str, most: int = 3) -> list[str]:
+    """Some pages of the reader to fetch after a deploy: /read/, the first volume, its first chapter, and a chapter
+    of the last volume."""
+    p = os.path.join(site, "site", "read", "volumes.json")
+    try:
+        vols = json.load(open(p, encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(vols, dict):
+        vols = vols.get("volumes", [])
+    out = ["/read/"]
+    if vols:
+        out.append(vols[0].get("url", ""))
+        if vols[0].get("written"):
+            out.append(vols[0]["written"][0].get("url", ""))
+        if len(vols) > 1 and vols[-1].get("written"):
+            out.append(vols[-1]["written"][-1].get("url", ""))
+    return [u for u in dict.fromkeys(out) if u][: most + 1]
+
+
+def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo: str = "", tag: str = "",
+           live_only: bool = False, tries: int = 18, wait: float = 5.0, get=None, sleep=time.sleep) -> list[str]:
+    """Check the deployed site and the release over HTTPS; print each result and return the problems. Each
+    check is tried again for a while, because the edge can give the old version.json or the old copy of a page
+    for some seconds after a deploy. With live_only (a dry run) the build id is not compared and nothing waits."""
+    from . import csp, stamp
+    get = get or http
+    problems: list[str] = []
+
+    def say(line: str):
+        print(f"verify: {line}", file=sys.stderr)
+
+    vurl = f"{base}/version.json"
+    live = {}
+    for i in range(tries):
+        r = get(f"{vurl}?t={int(time.time())}")
+        try:
+            live = json.loads(r.body) if r.status == 200 else {}
+        except ValueError:
+            live = {}
+        if live_only or live.get("build") == build:
+            break
+        if i < tries - 1:
+            sleep(wait)
+    if live_only:
+        say(f"{vurl}: {r.status}, the live build is {live.get('build', 'unknown')}, handbook "
+            f"{str(live.get('handbook', ''))[:12] or 'unknown'}")
+    elif live.get("build") == build:
+        say(f"{vurl}: {r.status}, build {build}, handbook {str(live.get('handbook', ''))[:12]}")
+    else:
+        problems.append(f"{vurl}: {r.status}, the build is {live.get('build', 'missing')}, not {build}")
+
+    for path in ["/", *pages]:
+        url = base + path
+        for i in range(1 if live_only else tries):     # the edge can serve the old page for a while
+            r = get(url)
+            got = stamp.meta_build(r.body)
+            if r.status == 200 and got == build:
+                break
+            if i < tries - 1 and not live_only:
+                sleep(wait)
+        if r.status != 200:
+            problems.append(f"{url}: status {r.status} {r.error}".rstrip())
+            continue
+        if not live_only and got != build:
+            problems.append(f"{url}: 200, but the page has the build {got or 'none'}")
+            continue
+        say(f"{url}: 200" + ("" if live_only else ", same build"))
+        if path == "/":
+            faults = csp.check_page(r.body, r.headers.get("content-security-policy", ""), url, base)
+            problems += faults
+            if not faults:
+                say(f"{url}: the CSP that the server sends allows what the page loads")
+
+    for name in assets:
+        for url in (f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                    f"https://github.com/{repo}/releases/latest/download/{name}"):
+            for i in range(max(1, tries // 3)):
+                r = get(url, method="HEAD")
+                if r.status == 200:
+                    break
+                if i < tries // 3 - 1:
+                    sleep(wait)
+            if r.status == 200:
+                say(f"{url}: 200")
+            else:
+                problems.append(f"{url}: status {r.status}")
+    for p in problems:
+        say("problem: " + p)
+    return problems
+
+
+# ---------------------------------------------------------------- the run
+
+@dataclass
+class Run:
+    id: str
+    state: str
+    log: str
+    dry: bool
+    started: float = field(default_factory=time.time)
+    lines: list = field(default_factory=list)          # the summary, as (step, text)
+    warnings: list = field(default_factory=list)
+    data: dict = field(default_factory=dict)
+
+    def note(self, step: str, text: str) -> None:
+        self.lines.append((step, text))
+        print(f"mhb publish: {step}: {text}", file=sys.stderr)
+
+    def summary(self, code: int, error: str = "") -> str:
+        took = int(time.time() - self.started)
+        word = "done" if code == OK else f"stopped (exit {code})"
+        head = f"mhb publish {self.id}{' (dry run)' if self.dry else ''}: {word} in {took // 60}m{took % 60:02d}s"
+        out = [head, *(f"  {s:<9} {t}" for s, t in self.lines)]
+        out += [f"  warning   {w}" for w in self.warnings]
+        if error:
+            out.append(f"  error     {error}")
+        out.append(f"  log       {self.log}")
+        return "\n".join(out)
+
+
+def preflight(args) -> None:
+    need = ["git", "pandoc", "tectonic", "node", "npm", "npx", "rsync"] + (["gh"] if args.release else [])
+    missing = [t for t in need if not shutil.which(t)]
+    if missing:
+        raise Stop(SETUP, f"these tools are not on PATH: {', '.join(missing)}")
+    if args.no_books and args.release:
+        raise Stop(USAGE, "--release needs the books; leave out --no-books")
+    if not args.dry_run and not cloudflare_ready():
+        raise Stop(SETUP, f"CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are neither in the environment nor in "
+                          f"{env_file()}")
+    if args.release and not args.dry_run:
+        r = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise Stop(SETUP, "gh is not logged in (gh auth status fails)")
+
+
+def steps(args, run: Run) -> None:
+    from . import __version__, gitsync, release, stamp, website
+    from .__main__ import edition_warning
+    from .book import Book
+
+    preflight(args)
+    hb_dir, site_dir = os.path.join(run.state, "handbook"), os.path.join(run.state, "site")
+    try:
+        hb = gitsync.fetch_clean(args.handbook_git, hb_dir, args.ref)
+        site = gitsync.fetch_clean(args.site_git, site_dir, args.site_ref, keep_ignored=False)
+    except gitsync.GitError as e:
+        raise Stop(SETUP, str(e)) from e
+    run.data.update(handbook=hb, site=site)
+    run.note("handbook", f"{args.ref} at {gitsync.describe(hb_dir)}")
+    run.note("site", f"{args.site_ref} at {gitsync.describe(site_dir)}")
+    if w := edition_warning(hb_dir):
+        run.warnings.append(w.removeprefix("mhb: warning: "))
+    run.note("mhb", __version__)
+
+    book = Book(hb_dir)
+    bad, nwarn = release.faults(book)
+    if bad:
+        raise Stop(FAULT, f"mhb check gives {len(bad)} faults on {hb[:12]} (the list is above and in the log)")
+    run.note("check", f"0 faults, {nwarn} warnings")
+
+    all_tags = gitsync.tags(hb_dir)
+    try:
+        tag = gitsync.pick_version(all_tags, args.release or "patch")
+    except ValueError as e:
+        raise Stop(USAGE, str(e)) from e
+    version = tag[1:]
+    langs = pick_langs(hb_dir, args.lang)
+    vols = [v for v in book.volumes if v.chapters]
+    if args.volume != "all":
+        want = {c.strip() for c in args.volume.split(",")}
+        vols = [v for v in vols if v.code in want]
+    rows, files, lang_rows = [], [], []
+    out = os.path.join(hb_dir, ".cache", "release", version)
+    if args.no_books:
+        run.note("books", "not built (--no-books)")
+    else:
+        shutil.rmtree(out, ignore_errors=True)
+        try:
+            if any(x.state == "source" for x in langs):
+                rows, files = release.build_files(book, vols, version, out)
+                done = ", ".join(f"{x['code']} {'cached' if x['cached'] else 'built'}" for x in rows)
+                run.note("books", f"en {version}: {done or 'none'}")
+            others = {x.tag.lower() for x in langs if x.state != "source"}
+            if others:
+                lang_rows = release.translations(hb_dir, vols, out, version, files, only=others)
+        except SystemExit as e:
+            raise Stop(FAULT, str(e)) from e
+        for g in lang_rows:
+            done = [r["code"] for r in g["rows"] if r.get("pdf")]
+            run.note("books", f"{g['tag']} {version}: " + (", ".join(done) if done else
+                     f"no volume is whole in {g['name']}" if g["state"] in release.RELEASED else
+                     f"{g['state']}, not built"))
+        if not args.release:
+            run.note("books", f"in {out} (not released; the version is the next patch)")
+
+    if args.release:
+        nf = release.write_notes(tag, hb, rows, args.repo, out, lang_rows)
+        if args.dry_run:
+            run.note("release", f"{tag} not made (dry run); the notes are in {nf}")
+        else:
+            try:
+                url = release.publish(tag, hb, files, nf, args.repo)
+            except SystemExit as e:
+                raise Stop(RELEASE, str(e)) from e
+            run.note("release", f"{tag} {url}")
+        run.data["release"] = tag
+
+    data = stamp.info(hb, site, args.ref, run=run.id, release=run.data.get("release", ""),
+                      languages=[x.tag for x in langs])
+    run.data["build"] = data["build"]
+    if website.sync(site_dir, hb_dir, data=data) != 0:
+        raise Stop(FAULT, "the site build or its checks fail (the lines above and the log give the faults)")
+    pages = sum(1 for _, _, names in os.walk(os.path.join(site_dir, "public")) for n in names if n.endswith(".html"))
+    run.note("site", f"{pages} pages, build {data['build']}, the checks pass")
+
+    if website.deploy(site_dir, no_build=True, dry_run=args.dry_run) != 0:
+        raise Stop(DEPLOY, "wrangler failed" + (" its dry run" if args.dry_run else ""))
+    run.note("deploy", "wrangler checked the settings, nothing uploaded (dry run)" if args.dry_run
+             else f"deployed to {args.url}")
+
+    if args.no_verify:
+        run.note("verify", "skipped (--no-verify)")
+        return
+    assets = [os.path.basename(f) for f in files] if args.release and not args.dry_run else []
+    problems = verify(args.url, data["build"], reader_paths(site_dir), assets, args.repo, tag,
+                      live_only=args.dry_run)
+    if args.dry_run:
+        run.warnings += [f"live site: {p}" for p in problems]
+        run.note("verify", "read the live site only (dry run)")
+    elif problems:
+        raise Stop(VERIFY, f"{len(problems)} problems: " + "; ".join(problems[:3]))
+    else:
+        extra = f", {len(assets)} release files download" if assets else ""
+        run.note("verify", f"{args.url} serves build {data['build']}{extra}")
+
+
+def cmd_publish(args) -> int:
+    state = state_dir(args.state)
+    logs = os.path.join(state, "logs")
+    os.makedirs(logs, exist_ok=True)
+    rid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    run = Run(rid, state, os.path.join(logs, f"{rid}.log"), args.dry_run)
+    lock = Lock(os.path.join(state, "lock"))
+    cmd = "mhb publish " + " ".join(sys.argv[2:] if len(sys.argv) > 2 else [])
+    try:
+        lock.acquire(cmd.strip())
+    except Stop as e:
+        print(f"mhb publish: {e}", file=sys.stderr)
+        return e.code
+    tee = Tee(run.log, Redactor(secret_values()))
+    code, error = OK, ""
+    try:
+        tee.start()
+        print(f"mhb publish {rid}{' (dry run)' if args.dry_run else ''}: log in {run.log}", file=sys.stderr)
+        steps(args, run)
+    except Stop as e:
+        code, error = e.code, str(e)
+    except SystemExit as e:     # a step of mhb that stops with a message
+        code, error = (e.code, "") if isinstance(e.code, int) else (FAULT, str(e))
+    except KeyboardInterrupt:
+        code, error = FAULT, "interrupted"
+    except Exception as e:      # an error of mhb itself: keep the trace in the log
+        import traceback
+        traceback.print_exc()
+        code, error = FAULT, f"{type(e).__name__}: {e}"
+    finally:
+        text = Redactor(secret_values())(run.summary(code, error))
+        if tee.thread:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            time.sleep(0.2)     # let the pump write the last lines before the summary
+            tee.log.write(("\n" + text + "\n").encode())
+        tee.stop()
+        lock.release()
+    print(text)
+    record = {"run": rid, "exit": code, "dry_run": args.dry_run, "error": error, "log": run.log,
+              "seconds": int(time.time() - run.started), **run.data,
+              "steps": [{"step": s, "text": t} for s, t in run.lines], "warnings": run.warnings}
+    with open(os.path.join(state, "last.json"), "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=1)
+    with open(os.path.join(state, "history.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+    prune_logs(logs)
+    return code
+
+
+def add_parser(sub, common) -> None:
+    from .release import DEFAULT_REPO
+    p = sub.add_parser("publish", help="check, build, release, deploy and verify, from clean clones, in one run")
+    p.add_argument("--dry-run", action="store_true", help="all steps but the release and the deploy")
+    p.add_argument("--release", default="", metavar="VERSION",
+                   help="also make the GitHub release: vX.Y.Z, or patch or minor for the next one after the latest")
+    p.add_argument("--lang", default="active",
+                   help="active (English and each language that is not planned), or a list as en,vi")
+    p.add_argument("--volume", default="all", help="the volumes of the books (default all with written chapters)")
+    p.add_argument("--no-books", action="store_true", help="skip the PDF and the EPUB (not with --release)")
+    p.add_argument("--no-verify", action="store_true", help="skip the checks over HTTPS after the deploy")
+    p.add_argument("--ref", default="main", help="the branch, tag or commit of the handbook (default main)")
+    p.add_argument("--site-ref", default="main", help="the branch, tag or commit of tamnd/math3 (default main)")
+    p.add_argument("--handbook-git", default=HANDBOOK_GIT, help=argparse_hide())
+    p.add_argument("--site-git", default=SITE_GIT, help=argparse_hide())
+    p.add_argument("--repo", default=DEFAULT_REPO, help=f"the repository of the release (default {DEFAULT_REPO})")
+    p.add_argument("--url", default=SITE_URL, help=f"the address of the site to verify (default {SITE_URL})")
+    p.add_argument("--state", default="", help="the state folder (default ~/.cache/mhb/publish)")
+
+
+def argparse_hide():
+    import argparse
+    return argparse.SUPPRESS

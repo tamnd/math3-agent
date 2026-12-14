@@ -6,6 +6,8 @@
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
     mhb site build|check|gen|deploy|pages|sync [--site DIR]   (the website, see mhb/website.py)
+    mhb release vX.Y.Z [--dry-run]                             (a GitHub release, see mhb/release.py)
+    mhb publish [--dry-run] [--release vX.Y.Z|patch]          (all steps from clean clones, see mhb/publish.py)
 
 Each command takes --root DIR, the checkout of the handbook. Without it the root is $MHB_ROOT, else the nearest
 folder above the current folder with an EDITION file, else the current folder. The exit code is 0 for success, 1
@@ -27,7 +29,7 @@ import sys
 
 import yaml
 
-from . import __version__, release, website
+from . import __version__, publish, release, website
 from .paths import ASSETS, HERE
 
 
@@ -232,6 +234,8 @@ def cmd_build(args) -> int:
                         shutil.copy(os.path.join(cdir, f"main.{ext}"), os.path.join(out, f"{name}.{ext}"))
                         info[ext] = os.path.join(out, f"{name}.{ext}")
                 info["cached"] = True
+                if "pdf" in fmts and (n := latex.pdf_pages(info["pdf"])):
+                    info["pages"] = n      # the count of the cached PDF, as a new build gives it
                 report[v.code] = info
                 print(f"{v.code} {v.title}: unchanged, from the cache", file=sys.stderr)
                 continue
@@ -299,13 +303,15 @@ def main(argv=None) -> int:
     t.add_argument("--files", action="store_true", help="list each file that is not current, with its hash")
     website.add_parser(sub, common)
     release.add_parser(sub, common)
+    publish.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return int(e.code or 0) and 2
     args.root = getattr(args, "root", "")
     cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
-            "site": website.cmd_site, "release": release.cmd_release}
+            "site": website.cmd_site, "release": release.cmd_release,
+            "publish": publish.cmd_publish}
     return cmds[args.cmd](args)
 
 

@@ -181,11 +181,11 @@ When the format gets a new form, add it to Z0 and to the list in `tests/test_z0.
 
 ```sh
 mhb release v0.1.0 --dry-run     # check, build into .cache/release/0.1.0/, write NOTES.md, publish nothing
-mhb release v0.1.0               # the same, then gh release create (or upload --clobber when the release exists)
+mhb release v0.1.0               # the same, then gh release create (or upload --clobber when the release is on HEAD)
 mhb release v0.1.1 --volume S11  # only some volumes
 ```
 
-It refuses when `mhb check` gives a fault or a build fails; warnings, such as L001 for a statement with no tie yet, do not stop it. The files of the release have stable names without the version, `<code>-<slug>.pdf` and `<code>-<slug>.epub`, so that `https://github.com/tamnd/math3-handbook/releases/latest/download/S11-expressions-and-equations.pdf` always gives the newest file; the website links there. The notes list each volume as complete or as a draft with the count of written chapters, with its pages, figures and exercises, the commit of the handbook and the version of mhb. The command does not need GitHub Actions.
+It refuses when `mhb check` gives a fault or a build fails; warnings, such as L001 for a statement with no tie yet, do not stop it. It also refuses when the tag exists on another commit than HEAD, so the files of a release always come from the commit of its tag. It prints the faults of the check and the count of warnings. The files of the release have stable names without the version, `<code>-<slug>.pdf` and `<code>-<slug>.epub`, so that `https://github.com/tamnd/math3-handbook/releases/latest/download/S11-expressions-and-equations.pdf` always gives the newest file; the website links there. The notes list each volume as complete or as a draft with the count of written chapters, with its pages, figures and exercises, the commit of the handbook and the version of mhb. The command does not need GitHub Actions.
 
 A release also holds the translations. For each language whose state is `active` or `released`, it runs `mhb check --lang` and builds each volume that is whole in the language: every file is translated, no file is stale, no draft follows an older English text, and the check gives no fault in the files of the volume. A draft that no reviewer has read yet is allowed, and its copyright page says so. These files are `<code>-<slug>-vi.pdf` and `.epub`. The notes have a section for each language, with the state of each volume and the count of translated files.
 
@@ -199,9 +199,10 @@ mhb site gen --site ../math3            # write the computed figures of the home
 mhb site build --site ../math3 --check  # assemble ../math3/public/, render the math with KaTeX, check the pages
 mhb site check --site ../math3          # check public/ as it is
 mhb site deploy --site ../math3         # build, check, then npx -y wrangler@4 deploy
+mhb site deploy --site ../math3 --dry-run  # the same, but wrangler uploads nothing
 ```
 
-The build needs Python 3, rsync, and Node with npm. It installs KaTeX from `site/package-lock.json` with `npm ci` into `$MHB_NODE_DIR` (default `~/.cache/mhb/node`), once for each version of the lock file. `tex.mjs` replaces each `<span class="tex">` and `<div class="tex-d">` of a page with the output of KaTeX, and keeps the punctuation after a formula on its line in a `<span class="nobr">`. `check_site.py` fails on a broken local link, a page without language, title or main landmark, an inline script or style, math that KaTeX did not render, a dash, or a word of the banned list.
+The build needs Python 3, rsync, and Node with npm. It installs KaTeX from `site/package-lock.json` with `npm ci` into `$MHB_NODE_DIR` (default `~/.cache/mhb/node`), once for each version of the lock file. `tex.mjs` replaces each `<span class="tex">` and `<div class="tex-d">` of a page with the output of KaTeX, and keeps the punctuation after a formula on its line in a `<span class="nobr">`. `check_site.py` fails on a broken local link, a page without language, title or main landmark, an inline script or style, math that KaTeX did not render, a dash, or a word of the banned list. `mhb site check` and `mhb site build --check` also check the Content-Security-Policy of `_headers` against what the pages load (`mhb/csp.py`).
 
 The deploy needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. When they are not in the environment, `site/deploy.sh` reads them from `$HOME/data/.env`, or from the file in `MATH3_ENV`, and never prints them. Each script also runs without `mhb`, for example `bash site/build.sh --check ../math3`.
 
@@ -216,6 +217,45 @@ mhb site pages --site ../math3 --root ../math3-handbook --downloads no   # the r
 mhb site deploy --site ../math3                # then deploy
 ```
 
+## Publishing
+
+One command on the coordinator's Mac publishes the handbook: it checks main, builds the books, makes a release when you ask for one, builds and deploys the site, and then checks the live site.
+
+```sh
+mhb publish --dry-run              # every step but the release and the deploy
+mhb publish                        # deploy the site of handbook main
+mhb publish --release patch        # also release the books as the next patch version (v0.1.3 gives v0.1.4)
+mhb publish --release v0.2.0       # or as a version you name
+bash site/publish.sh --dry-run     # the same from any folder, with the locked environment of this checkout
+```
+
+The run never uses a working copy that a person or an agent edits. It fetches handbook main and tamnd/math3 main into two clones of its own, with a forced checkout and a clean, so a figure that a build redrew never blocks the next run. Then it runs `mhb check` on that commit and stops with the list of faults. It builds the PDF and the EPUB of each volume with written chapters, in English and in each language of `i18n/languages.yaml` in the state `active` or `released` (`--lang en,vi` chooses the languages). A language other than English goes through the same `translations()` as `mhb release`: only the volumes that are whole in the language and have no fault of `mhb check --lang`, as `<code>-<slug>-<lang>.pdf` and `.epub`. The cache of `mhb build` keeps a volume that did not change. Without `--release`, the version in the files is the next patch, so a release later on the same day finds its files in the cache.
+
+With `--release`, the run makes the GitHub release of tamnd/math3-handbook on the commit that it checked and built, with the code of `mhb release`. A tag that exists already on another commit stops the run. Next it writes the reader, `version.json` and the site, and marks each page with the build id in `<meta name="math3-build">`. The checks of the site follow: links, anchors, the text rules, and the Content-Security-Policy of `shell/_headers` against each script, style sheet, image, font and connection of the pages. The check knows that the beacon of Cloudflare Web Analytics, which the edge injects, posts to cloudflareinsights.com. Then `npx wrangler@4 deploy` uploads the site, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment or from `$HOME/data/.env`.
+
+Last, the run fetches https://math3.tamnd.com/version.json until it gives the new build id (up to 90 seconds). It fetches the home page and some reader pages and checks that each gives 200 and carries that build id. It also checks that the CSP header that the server sends allows what the home page loads. After a release it checks that each file downloads from `releases/download/<tag>/` and from `releases/latest/download/`.
+
+Only one publish runs at a time. The lock is `~/.cache/mhb/publish/lock`; a run breaks a lock that is older than 2 hours, or whose process on this host has ended, and says so. The folder (`$MHB_PUBLISH_DIR`, else `$XDG_CACHE_HOME/mhb/publish`) also keeps the clones, a log for each run in `logs/`, `last.json` with the summary of the last run and `history.jsonl` with a line for each run. The log and the terminal show the same text, and each secret and each string that looks like a token is replaced by `[redacted]`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Done |
+| 1 | A check or a build fails |
+| 2 | A wrong command line |
+| 3 | Another publish holds the lock |
+| 4 | A fetch fails, or a tool or a secret is missing |
+| 5 | The release fails |
+| 6 | The deploy fails |
+| 7 | The live site or a release file is not as built |
+
+To publish each hour, add a line such as this one to the crontab of the Mac. A run that finds the lock exits with 3 and does nothing.
+
+```sh
+17 * * * * PATH=/opt/homebrew/bin:/usr/bin:/bin bash $HOME/github/tamnd/math3-agent/site/publish.sh >/dev/null 2>&1
+```
+
+`mhb site sync` and `mhb release` use the same functions for their steps: the fetch of `mhb/gitsync.py`, `faults()`, `build_files()` and `publish()` of `mhb/release.py`, and `sync()`, `check()` and `deploy()` of `mhb/website.py`.
+
 ## Layout
 
 | Path | What it holds |
@@ -226,7 +266,8 @@ mhb site deploy --site ../math3                # then deploy
 | `filters/mhb.lua` | The pandoc filter from the Markdown of a volume to LaTeX and EPUB |
 | `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
-| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
+| `mhb/publish.py`, `mhb/gitsync.py`, `mhb/csp.py`, `mhb/stamp.py` | `mhb publish`: the lock, the log, the clones, the check of the CSP, the build stamp and the checks after a deploy |
+| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`mhb publish` from any folder), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |

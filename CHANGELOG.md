@@ -4,6 +4,26 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-15
+
+### Added
+
+- `mhb publish`: one command on the Mac that publishes Math 3.0 from clean clones. It takes a lock (one run at a time; a lock older than 2 hours, or of a process of this host that has ended, is broken with a message), fetches handbook main and tamnd/math3 main into two clones of its own with a forced checkout and a clean, runs `mhb check` and stops on a fault with the list, builds the PDF and the EPUB of each volume with the build cache, makes the GitHub release with `--release vX.Y.Z` or `--release patch` (the next patch after the highest tag), builds the site and runs its checks, deploys it with wrangler, and verifies the live site over HTTPS. `--dry-run` runs every step but the release and the deploy, and lets wrangler check its settings with `deploy --dry-run`. Each run writes a log in `~/.cache/mhb/publish/logs/`, with each secret and each string that looks like a token replaced by `[redacted]`, and a summary in `last.json` and `history.jsonl`. The exit codes are in the README, section "Publishing".
+- The languages of `mhb publish`: English and each language of `i18n/languages.yaml` in the state `active` or `released`, or the list of `--lang`. Other languages than English go through `translations()` of `mhb release`, so `mhb publish` builds the same Vietnamese files as `mhb release`: the volumes that are whole in the language and have no fault of `mhb check --lang`, with the names `<code>-<slug>-<lang>`.
+- The build stamp: `mhb site sync` and `mhb publish` write `/version.json` (the build id, the commits of the handbook and of the site, the version of mhb and the time) and put `<meta name="math3-build" content="...">` into the head of each page. After a deploy, `mhb publish` waits until the site gives the new build id, then checks that the home page and some reader pages give 200 with that id (it waits for each page too, because the edge can give the old copy of a page for some seconds after version.json is new), that the CSP header that the server sends allows what the home page loads, and, after a release, that each file downloads from `releases/download/<tag>/` and `releases/latest/download/`.
+- The CSP check (`mhb/csp.py`): `mhb site check`, `mhb site build --check`, `mhb site sync` and `mhb publish` fail when a page loads a script, a style sheet, an image or a font, or a script connects to a host, that the Content-Security-Policy of `_headers` does not allow, or when a page has an event handler attribute. It knows that the beacon of Cloudflare Web Analytics, which the edge injects, posts to cloudflareinsights.com, the case that broke the site before.
+- `mhb site deploy --dry-run`, and `bash site/publish.sh`, which runs `mhb publish` from the checkout of math3-agent that holds it, for cron.
+
+### Changed
+
+- `mhb site sync`, `mhb release` and `mhb publish` share their steps: the fetch of `mhb/gitsync.py`, `faults()`, `build_files()`, `translations()`, `write_notes()` and `publish()` of `mhb/release.py`, and `sync()`, `check()` and `deploy()` of `mhb/website.py`.
+- `mhb release` refuses a tag that exists on another commit than the one it builds, so the files of a release always come from the commit of its tag. Before, it replaced the files of the old release with files of another commit. It now prints the faults of `mhb check` and the count of warnings, not each warning.
+- `mhb site deploy` without `--no-build` runs the build and the checks of mhb, the CSP check included, before the deploy.
+
+### Fixed
+
+- A volume that `mhb build` took from its cache had no page count, so the table of the release notes had an empty Pages cell, as S1 in the notes of handbook 0.1.4. `mhb build` now counts the pages of the cached PDF (with `pdfinfo` of poppler, else from the page objects of the file), and `mhb release` counts the pages of each PDF that still has no count. A test builds a small PDF and checks both.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

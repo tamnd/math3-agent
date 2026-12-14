@@ -1,0 +1,443 @@
+"""Tests of `mhb publish` that need no network, no gh and no wrangler: the lock, the version pick, the CSP check,
+the redaction, the build stamp, the verify step with a fake server and the guard of a release on its commit.
+
+    uv run pytest tests/test_publish.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from mhb import csp, gitsync, publish, release, stamp
+from mhb.__main__ import main
+from mhb.book import Book
+
+# ---------------------------------------------------------------- lock
+
+
+def test_lock_is_exclusive(tmp_path):
+    p = str(tmp_path / "lock")
+    a = publish.Lock(p)
+    a.acquire("first")
+    with pytest.raises(publish.Stop) as e:
+        publish.Lock(p).acquire("second")
+    assert e.value.code == publish.LOCKED
+    assert "first" in str(e.value)
+    a.release()
+    assert not os.path.exists(p)
+    b = publish.Lock(p)
+    b.acquire("second")
+    assert json.load(open(p))["cmd"] == "second"
+    b.release()
+
+
+def test_a_lock_older_than_two_hours_is_broken(tmp_path, capsys):
+    p = str(tmp_path / "lock")
+    old = time.time() - 2 * 3600 - 60
+    json.dump({"pid": os.getpid(), "host": socket.gethostname(), "started": old, "cmd": "old run"}, open(p, "w"))
+    lock = publish.Lock(p)
+    lock.acquire("new run")
+    assert "broke a stale lock" in capsys.readouterr().err
+    assert json.load(open(p))["cmd"] == "new run"
+    lock.release()
+
+
+def test_a_young_lock_of_a_live_process_holds(tmp_path):
+    p = str(tmp_path / "lock")
+    json.dump({"pid": os.getpid(), "host": socket.gethostname(), "started": time.time() - 3600}, open(p, "w"))
+    with pytest.raises(publish.Stop):
+        publish.Lock(p).acquire()
+
+
+def test_the_lock_of_an_ended_process_is_broken(tmp_path):
+    p = str(tmp_path / "lock")
+    child = subprocess.Popen(["true"])
+    child.wait()
+    json.dump({"pid": child.pid, "host": socket.gethostname(), "started": time.time()}, open(p, "w"))
+    lock = publish.Lock(p)
+    lock.acquire()
+    assert lock.held
+    lock.release()
+
+
+def test_release_leaves_the_lock_of_another_run(tmp_path):
+    p = str(tmp_path / "lock")
+    lock = publish.Lock(p)
+    lock.acquire()
+    json.dump({"token": "someone-else", "started": time.time()}, open(p, "w"))
+    lock.release()
+    assert os.path.exists(p)
+
+
+# ---------------------------------------------------------------- versions
+
+
+def test_pick_version():
+    tags = ["v0.1.0", "v0.1.2", "v0.1.10", "v0.1.9", "not-a-version", "v0.2.0-rc1"]
+    assert gitsync.latest(tags) == "v0.1.10"
+    assert gitsync.pick_version(tags, "patch") == "v0.1.11"
+    assert gitsync.pick_version(tags, "minor") == "v0.2.0"
+    assert gitsync.pick_version(tags, "v1.0.0") == "v1.0.0"
+    assert gitsync.pick_version(tags, "1.0.0") == "v1.0.0"
+    assert gitsync.pick_version([], "patch") == "v0.1.0"
+    with pytest.raises(ValueError):
+        gitsync.pick_version(tags, "next")
+
+
+def test_fetch_clean_drops_local_changes(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    run = lambda *a: subprocess.run(["git", "-C", str(src), *a], check=True, capture_output=True)  # noqa: E731
+    run("init", "-q", "-b", "main")
+    (src / "a.txt").write_text("one\n")
+    (src / ".gitignore").write_text(".cache/\n")
+    run("add", ".")
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one")
+    dst = str(tmp_path / "clone")
+    sha = gitsync.fetch_clean(str(src), dst, "main")
+    assert len(sha) == 40
+    open(os.path.join(dst, "a.txt"), "w").write("changed by a redraw\n")
+    open(os.path.join(dst, "stray.txt"), "w").write("x")
+    os.makedirs(os.path.join(dst, ".cache"))
+    open(os.path.join(dst, ".cache", "kept"), "w").write("x")
+    (src / "a.txt").write_text("two\n")
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "two")
+    sha2 = gitsync.fetch_clean(str(src), dst, "main")
+    assert sha2 != sha
+    assert open(os.path.join(dst, "a.txt")).read() == "two\n"
+    assert not os.path.exists(os.path.join(dst, "stray.txt"))
+    assert os.path.exists(os.path.join(dst, ".cache", "kept"))
+    gitsync.fetch_clean(str(src), dst, "main", keep_ignored=False)
+    assert not os.path.exists(os.path.join(dst, ".cache"))
+
+
+# ---------------------------------------------------------------- CSP
+
+CSP_LINE = ("  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+            "script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com")
+HEADERS = """/*
+  X-Frame-Options: DENY
+{CSP}
+
+/fonts/*
+  Cache-Control: public
+""".replace("{CSP}", CSP_LINE)
+
+
+def site(tmp_path, page: str, headers: str = HEADERS, js: str = "", css: str = "") -> str:
+    pub = tmp_path / "public"
+    (pub / "read").mkdir(parents=True)
+    (pub / "js").mkdir()
+    (pub / "css").mkdir()
+    (pub / "_headers").write_text(headers)
+    (pub / "index.html").write_text(page)
+    (pub / "read" / "index.html").write_text("<html><head></head><body></body></html>")
+    (pub / "js" / "a.js").write_text(js)
+    (pub / "css" / "a.css").write_text(css)
+    return str(pub)
+
+
+def test_csp_allows_the_site_as_it_is(tmp_path):
+    page = ('<html><head><link rel="stylesheet" href="/css/a.css"><script src="/js/a.js"></script>'
+            '<script src="https://static.cloudflareinsights.com/beacon.min.js"></script></head>'
+            '<body><img src="data:image/png;base64,AA" alt=""></body></html>')
+    assert csp.check_tree(site(tmp_path, page, css="@font-face{src:url(/fonts/a.woff2)}")) == []
+
+
+def test_csp_finds_a_script_host_that_is_not_allowed(tmp_path):
+    page = '<html><head><script src="https://cdn.example.com/x.js"></script></head></html>'
+    faults = csp.check_tree(site(tmp_path, page))
+    assert faults == ["index.html: the CSP blocks script-src-elem https://cdn.example.com/x.js"]
+
+
+def test_csp_finds_a_connection_of_a_script(tmp_path):
+    page = '<html><head><script src="/js/a.js"></script></head></html>'
+    faults = csp.check_tree(site(tmp_path, page, js='fetch("https://api.example.org/v1/x")'))
+    assert faults == ["index.html: the CSP blocks connect-src https://api.example.org/v1/x"]
+
+
+def test_csp_knows_where_the_injected_beacon_connects(tmp_path):
+    headers = HEADERS.replace(" https://cloudflareinsights.com", "")
+    page = '<html><head><script src="https://static.cloudflareinsights.com/beacon.min.js"></script></head></html>'
+    faults = csp.check_tree(site(tmp_path, page, headers=headers))
+    assert faults == ["index.html: the CSP blocks connect-src https://cloudflareinsights.com/cdn-cgi/rum"]
+
+
+def test_csp_finds_fonts_and_event_handlers(tmp_path):
+    page = '<html><head><link rel="stylesheet" href="/css/a.css"></head><body onload="go()"></body></html>'
+    faults = csp.check_tree(site(tmp_path, page, css="@font-face{src:url(https://fonts.example.com/a.woff2)}"))
+    assert "index.html: the CSP blocks font-src https://fonts.example.com/a.woff2" in faults
+    assert "index.html: the CSP blocks script-src-attr inline" in faults
+
+
+def test_csp_without_headers_is_a_fault(tmp_path):
+    pub = site(tmp_path, "<html></html>")
+    os.remove(os.path.join(pub, "_headers"))
+    assert "no _headers file" in csp.check_tree(pub)[0]
+    assert csp.check_tree(site(tmp_path / "b", "<html></html>", headers="/*\n  X-Frame-Options: DENY\n")) == [
+        "index.html: no Content-Security-Policy in _headers (and 1 more pages)"]
+
+
+def test_csp_sources():
+    pol = csp.parse_csp("default-src 'none'; script-src 'self' *.example.com https://a.org/lib/; img-src https:")[0]
+    assert csp.allows(pol, "script-src-elem", "https://math3.tamnd.com/js/x.js")
+    assert csp.allows(pol, "script-src-elem", "https://cdn.example.com/x.js")
+    assert not csp.allows(pol, "script-src-elem", "https://example.com/x.js")
+    assert csp.allows(pol, "script-src-elem", "https://a.org/lib/x.js")
+    assert not csp.allows(pol, "script-src-elem", "https://a.org/other.js")
+    assert csp.allows(pol, "img-src", "https://any.host/p.png")
+    assert not csp.allows(pol, "font-src", "https://math3.tamnd.com/f.woff2")   # default-src 'none'
+    assert csp.matches("/fonts/*", "/fonts/a.woff2") and not csp.matches("/fonts/*", "/css/a.css")
+
+
+def test_check_page_of_the_live_site():
+    page = '<html><head><script src="https://static.cloudflareinsights.com/beacon.min.js"></script></head></html>'
+    good = "script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
+    assert csp.check_page(page, good) == []
+    assert csp.check_page(page, "script-src 'self'")[0].endswith(
+        "blocks script-src-elem https://static.cloudflareinsights.com/beacon.min.js")
+    assert "no Content-Security-Policy" in csp.check_page(page, "")[0]
+
+
+# ---------------------------------------------------------------- redaction
+
+CF = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7dEf0h"
+
+
+def test_redact_the_known_secrets(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text(f'export CLOUDFLARE_API_TOKEN="{CF}"\nCLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef\n'
+                   "# a comment\nSHORT=abc\n")
+    vals = publish.secret_values({"HOME": "/Users/x", "GH_TOKEN": "ghp_" + "a1B2" * 9}, [str(env)])
+    assert CF in vals and "0123456789abcdef0123456789abcdef" in vals and "abc" not in vals
+    assert "/Users/x" not in vals
+    r = publish.Redactor(vals)
+    out = r("account 0123456789abcdef0123456789abcdef, token " + CF)
+    assert "0123456789abcdef" not in out and CF not in out
+
+
+def test_redact_token_looking_text():
+    r = publish.Redactor()
+    commit = "3fa7d463bce1658b1a67f4cb5a5eca54ad525dc4"
+    uuid = "1f2e3d4c-5b6a-4789-8abc-def012345678"
+    text = (f"commit {commit} version {uuid} CLOUDFLARE_API_TOKEN={CF} Authorization: Bearer abc.def.ghi12345 "
+            "gh token ghp_abcdefghijklmnopqrstuvwxyz0123456789 https://u:pw@example.com/x "
+            "https://release-assets.example/x?sp=r&sig=AbC%2Fdef&jwt=eyJhbGciOi.eyJpc3MiOi.RL29Y6dT3k free " + CF)
+    out = r(text)
+    assert commit in out and uuid in out
+    name = "/x/.cache/release/0.1.4/S23-vectors-and-complex-numbers-0.1.4.pdf"
+    assert r(name) == name
+    for secret in (CF, "abc.def.ghi12345", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "u:pw@", "AbC%2Fdef",
+                   "eyJhbGciOi"):
+        assert secret not in out, secret
+    assert "CLOUDFLARE_API_TOKEN=[redacted]" in out
+    assert r("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set") == (
+        "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set")
+
+
+def test_the_tee_redacts_the_output_of_children(tmp_path):
+    log = str(tmp_path / "run.log")
+    tee = publish.Tee(log, publish.Redactor([CF]))
+    tee.start()
+    try:
+        os.write(1, f"from python {CF}\n".encode())   # pytest replaces sys.stdout, so write to the descriptor
+        subprocess.run(["sh", "-c", f"echo from a child {CF} >&2"])
+    finally:
+        tee.stop()
+    text = open(log).read()
+    assert "from python [redacted]" in text and "from a child [redacted]" in text and CF not in text
+
+
+# ---------------------------------------------------------------- stamp and verify
+
+
+def test_stamp_marks_each_page(tmp_path):
+    pub = tmp_path / "public"
+    (pub / "read").mkdir(parents=True)
+    (pub / "index.html").write_text("<html><head><title>x</title></head></html>")
+    (pub / "read" / "index.html").write_text("<html><head></head></html>")
+    assert stamp.mark_pages(str(pub), "B1") == 2
+    assert stamp.mark_pages(str(pub), "B1") == 0
+    assert stamp.meta_build((pub / "index.html").read_text()) == "B1"
+    data = stamp.info("3fa7d463bce1658b1a67f4cb5a5eca54ad525dc4", "1f7c146")
+    assert data["build"].endswith("-3fa7d463bce1")
+    p = stamp.write_version(str(tmp_path), data)
+    assert json.load(open(p))["handbook"].startswith("3fa7d46")
+
+
+CSP_OK = "default-src 'none'; script-src 'self'"
+
+
+def fake_server(build: str, stale_for: int = 0, assets_ok: bool = True, page_stale_for: int = 0):
+    calls = {"version": 0, "page": 0}
+
+    def get(url, method="GET"):
+        if "/version.json" in url:
+            calls["version"] += 1
+            b = build if calls["version"] > stale_for else "old"
+            return publish.Response(200, {}, json.dumps({"build": b, "handbook": "3fa7d463bce1"}))
+        if "github.com" in url:
+            return publish.Response(200 if assets_ok else 404)
+        calls["page"] += 1
+        b = build if calls["page"] > page_stale_for else "old"
+        page = f'<html><head><meta name="math3-build" content="{b}"></head></html>'
+        return publish.Response(200, {"content-security-policy": CSP_OK}, page)
+    return get, calls
+
+
+def test_verify_waits_for_the_new_build():
+    get, calls = fake_server("B2", stale_for=2)
+    problems = publish.verify("https://x.test", "B2", ["/read/"], get=get, sleep=lambda s: None)
+    assert problems == [] and calls["version"] == 3
+
+
+def test_verify_waits_for_the_edge_to_give_the_new_page():
+    """The real deploy of 0.1.12 met this: version.json was new, and /read/s1/how-many/ was old for a while."""
+    get, calls = fake_server("B2", page_stale_for=2)
+    problems = publish.verify("https://x.test", "B2", ["/read/"], get=get, sleep=lambda s: None)
+    assert problems == [] and calls["page"] == 4
+
+
+def test_verify_reports_an_old_build_and_missing_files():
+    get, _ = fake_server("B1", assets_ok=False)
+    problems = publish.verify("https://x.test", "B2", ["/read/"], ["A1-linear-algebra.pdf"], "o/r", "v0.1.4",
+                              tries=3, get=get, sleep=lambda s: None)
+    assert any("version.json" in p and "not B2" in p for p in problems)
+    assert any(p.startswith("https://x.test/read/: 200, but the page has the build B1") for p in problems)
+    assert any("releases/latest/download/A1-linear-algebra.pdf: status 404" in p for p in problems)
+
+
+def test_verify_in_a_dry_run_does_not_compare_the_build():
+    get, _ = fake_server("B1")
+    assert publish.verify("https://x.test", "B2", ["/read/"], live_only=True, get=get, sleep=lambda s: None) == []
+
+
+# ---------------------------------------------------------------- release on its commit
+
+
+def test_release_refuses_a_tag_on_another_commit(monkeypatch):
+    calls = []
+
+    def gh(*args, check=True):
+        calls.append(args)
+        if args[0] == "api":
+            return SimpleNamespace(returncode=0, stdout="aaaaaaaaaaaa1111\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(release, "gh", gh)
+    with pytest.raises(SystemExit, match="is on aaaaaaaaaaaa, not on bbbbbbbbbbbb"):
+        release.publish("v0.1.4", "bbbbbbbbbbbb2222", ["a.pdf"], "NOTES.md", "o/r")
+    assert all(c[0] == "api" for c in calls)
+
+
+def test_release_creates_a_new_tag_on_the_commit(monkeypatch):
+    calls = []
+
+    def gh(*args, check=True):
+        calls.append(args)
+        return SimpleNamespace(returncode=1 if args[0] in ("api", "release") and args[1] != "create" else 0,
+                               stdout="", stderr="")
+    monkeypatch.setattr(release, "gh", gh)
+    url = release.publish("v0.1.4", "bbbb2222", ["a.pdf"], "NOTES.md", "o/r")
+    assert url == "https://github.com/o/r/releases/tag/v0.1.4"
+    create = next(c for c in calls if c[:2] == ("release", "create"))
+    assert create[create.index("--target") + 1] == "bbbb2222" and "a.pdf" in create
+
+
+def test_stable_name_of_a_language():
+    v = SimpleNamespace(code="A1", slug="linear-algebra")
+    assert release.stable_name(v) == "A1-linear-algebra"
+    assert release.stable_name(v, "vi") == "A1-linear-algebra-vi"
+
+
+# ---------------------------------------------------------------- command line
+
+
+def test_publish_command_line():
+    assert main(["publish", "--nothing"]) == 2
+
+
+def test_publish_stops_when_another_run_holds_the_lock(tmp_path, monkeypatch):
+    monkeypatch.setenv("MHB_PUBLISH_DIR", str(tmp_path))
+    lock = publish.Lock(str(tmp_path / "lock"))
+    lock.acquire("held by a test")
+    try:
+        assert main(["publish", "--dry-run"]) == publish.LOCKED
+    finally:
+        lock.release()
+
+
+def test_pick_langs(handbook):
+    root = handbook({"i18n/languages.yaml": """
+        - {tag: en, folder: en, name: English, state: source}
+        - {tag: vi, folder: vi, name: Tiếng Việt, state: active}
+        - {tag: ja, folder: ja, name: 日本語, state: planned}
+    """})
+    assert [x.tag for x in publish.pick_langs(root, "active")] == ["en", "vi"]
+    assert [x.tag for x in publish.pick_langs(root, "en,ja")] == ["en", "ja"]
+    with pytest.raises(publish.Stop):
+        publish.pick_langs(root, "fr")
+
+
+# ---------------------------------------------------------------- the page count of a cached book
+
+def tiny_pdf(path, pages: int):
+    """A small valid PDF with this many empty pages."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>",
+            f"<< /Type /Pages /Kids [{' '.join(f'{3 + i} 0 R' for i in range(pages))}] /Count {pages} >>"]
+    objs += ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"] * pages
+    out, offsets = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode()
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{off:010d} 00000 n \n".encode() for off in offsets)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    open(path, "wb").write(out)
+
+
+def test_pdf_pages(tmp_path, monkeypatch):
+    from mhb import latex
+    p = str(tmp_path / "a.pdf")
+    tiny_pdf(p, 3)
+    assert latex.pdf_pages(p) == 3
+    monkeypatch.setattr(latex.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no pdfinfo")))
+    assert latex.pdf_pages(p) == 3          # from the page objects
+    assert latex.pdf_pages(str(tmp_path / "missing.pdf")) == 0
+
+
+def test_a_cached_book_keeps_its_page_count(tmp_path, monkeypatch):
+    """A build from the cache gives no page count in its report; the row of the notes counts the PDF."""
+    import mhb.__main__ as cli
+    out = str(tmp_path / "out")
+    v = SimpleNamespace(code="S1", slug="numbers-to-100", title="Numbers to 100", chapters=[1], planned=[])
+
+    def fake_main(argv):
+        pdf = os.path.join(out, "S1-numbers-to-100-0.1.5.pdf")
+        tiny_pdf(pdf, 2)
+        json.dump({"S1": {"pdf": pdf, "cached": True, "figures": 4}}, open(os.path.join(out, "report.json"), "w"))
+        return 0
+    monkeypatch.setattr(cli, "main", fake_main)
+    rows, files = release.build_files(SimpleNamespace(root=str(tmp_path)), [v], "0.1.5", out)
+    assert rows[0]["pages"] == 2 and rows[0]["cached"]
+    assert files == [os.path.join(out, "S1-numbers-to-100.pdf")]
+    assert "| S1 Numbers to 100 | complete | 2 | 4 |" in release.notes("v0.1.5", "abc", "0.1.11", rows, "o/r")
+
+
+def test_translations_keep_only_the_languages_of_publish(tmp_path):
+    """`mhb publish --lang en` leaves out Vietnamese; a planned language gives a row for the notes and no build."""
+    import shutil as sh
+    root = str(tmp_path / "h")
+    sh.copytree(os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook"), root)
+    vols = [v for v in Book(root).volumes if v.chapters]
+    files = []
+    assert release.translations(root, vols, str(tmp_path / "out"), "9.9.9", files, only=set()) == []
+    got = release.translations(root, vols, str(tmp_path / "out"), "9.9.9", files, only={"vi"})
+    assert [(g["tag"], g["state"]) for g in got] == [("vi", "planned")] and files == []
