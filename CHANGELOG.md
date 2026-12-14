@@ -4,6 +4,16 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-15
+
+### Changed
+
+- Writing no longer waits for Lean. Writers write the text, and a Lean follower adds the ties later, so the Lean checks now let a statement come before its tie.
+- L001 is a warning, not a fault, at every level, when a formal statement of a volume with `lean_lib` has no tie in `lean/book.json` and no `lean="none: <reason>"`. The message is the same, and the hint says that the Lean follower adds the tie. An empty reason, or a tie and a reason on the same block, is still a fault.
+- L002 is a warning, not a fault, when an entry of `lean/book.json` names a label that the book does not have, because Lean can be ahead of the text or a label can be renamed. A tie to a label of another volume, or of a kind that does not match, is still a fault.
+- L003, L005 and the box rule of L006 do not change: a tie at the school and undergraduate levels that has `sorry`, an axiom beyond the three standard ones, or only a statement is a fault, and a `::: lean` box that names a label with no tie is a fault.
+- `mhb release` refuses only on faults, so these warnings do not stop a release. A test checks that `mhb check` exits with 0 when it gives only the warnings of L001 and L002.
+
 ## [0.1.9] - 2026-12-15
 
 ### Added
@@ -131,7 +141,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.10...HEAD
+
+[0.1.10]: https://github.com/tamnd/math3-agent/compare/v0.1.9...v0.1.10
 
 [0.1.9]: https://github.com/tamnd/math3-agent/compare/v0.1.8...v0.1.9
 

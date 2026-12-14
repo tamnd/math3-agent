@@ -10,6 +10,9 @@ from __future__ import annotations
 import json
 import os
 
+import pytest
+
+from mhb.__main__ import main
 from mhb.book import Book
 from mhb.check import check
 
@@ -103,9 +106,17 @@ def test_a_volume_without_lean_lib_has_no_lean_checks(handbook):
     assert lcodes(lean_root(handbook, decls=[], lean_lib="", boxes="")) == []
 
 
-def test_l001_a_statement_with_no_tie(handbook):
+def test_l001_a_statement_with_no_tie_is_a_warning(handbook):
     root = lean_root(handbook, decls=[decl("def:set", "definition")], boxes="::: lean def:set\n:::\n")
-    assert lcodes(root) == [("L001", "fault", SETS, 11)]
+    assert lcodes(root) == [("L001", "warning", SETS, 11)]
+    d = [x for x in check(Book(root)) if x.code == "L001"]
+    assert "the Lean follower adds the tie" in d[0].hint
+
+
+@pytest.mark.parametrize("level", ["elementary", "middle", "high", "undergraduate", "graduate", "research"])
+def test_l001_no_tie_is_a_warning_at_every_level(handbook, level):
+    root = lean_root(handbook, decls=[decl("def:set", "definition")], level=level, boxes="::: lean def:set\n:::\n")
+    assert lcodes(root) == [("L001", "warning", SETS, 11)]
 
 
 def test_l001_a_reason_is_enough(handbook):
@@ -130,9 +141,9 @@ def test_l001_a_deprecated_tie_is_no_tie(handbook):
     assert [(x.code, x.line) for x in d] == [("L001", 11)] and "deprecated" in d[0].msg
 
 
-def test_l002_a_tie_to_no_label(handbook):
+def test_l002_a_tie_to_no_label_is_a_warning(handbook):
     root = lean_root(handbook, decls=TIES + [decl("thm:four")])
-    assert lcodes(root) == [("L002", "fault", "lean/book.json", 45)]
+    assert lcodes(root) == [("L002", "warning", "lean/book.json", 45)]
 
 
 def test_l002_a_definition_tied_to_a_theorem_and_back(handbook):
@@ -156,7 +167,15 @@ def test_l002_ignores_other_volumes_and_deprecated_entries(handbook):
 
 def test_l002_a_tie_in_the_wrong_volume(handbook):
     root = lean_root(handbook, decls=[decl("def:set", "definition"), decl("thm:three", volume="Y2")])
-    assert [x[0] for x in lcodes(root)] == ["L002"]
+    assert [x[:2] for x in lcodes(root)] == [("L002", "fault")]
+
+
+def test_the_warnings_do_not_stop_check_or_release(handbook):
+    # mhb release runs `mhb check` and refuses on a nonzero exit, so the warnings of L001 and L002 must give 0
+    root = lean_root(handbook, decls=[decl("def:set", "definition"), decl("thm:four")],
+                     boxes="::: lean def:set\n:::\n")
+    assert sorted(x[:2] for x in lcodes(root)) == [("L001", "warning"), ("L002", "warning")]
+    assert main(["check", "--root", root]) == 0
 
 
 def test_l003_a_sorry_at_the_high_level(handbook):

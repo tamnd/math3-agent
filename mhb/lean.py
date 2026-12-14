@@ -3,12 +3,14 @@
 A volume has Lean when its volume.yaml gives `lean_lib`. A tie is an entry of lean/book.json with the label of a
 block; an entry with `deprecated: true` is no tie. The checks:
 
-- L001 (fault): in a volume with Lean, each definition, theorem, proposition, lemma and corollary has a tie, or the
-  attribute lean="none: <reason>" with a reason, but not both.
+- L001: in a volume with Lean, each definition, theorem, proposition, lemma and corollary has a tie, or the
+  attribute lean="none: <reason>" with a reason, but not both. A statement with neither is a warning, because the
+  text does not wait for Lean: a Lean follower adds the tie later. An empty reason, or a tie and a reason, is a fault.
 - L002 (fault): each entry of book.json whose volume is in the series names a label of the book, of a matching kind,
   in that volume. A definition takes a definition, an inductive type, a structure, an instance or a `def ... : Prop`;
   a theorem, proposition, lemma or corollary takes a theorem or a `def ... : Prop`; an algorithm takes a definition or
-  a theorem; an exercise takes an exercise or a solution.
+  a theorem; an exercise takes an exercise or a solution. An entry whose label is not in the book is only a warning
+  (Lean is ahead of the text, or the label was renamed); a label of another volume or of the wrong kind is a fault.
 - L003 (fault): at the elementary, middle, high and undergraduate levels, each tie is complete, has no `sorry`, and
   uses no axioms beyond propext, Classical.choice and Quot.sound; and a theorem, proposition, lemma or corollary has a
   proof, not only a `def ... : Prop`. The stubs of the library Exercises, which hold `sorry` on purpose, are exempt.
@@ -114,9 +116,10 @@ def check_volume(book, v, conv, diags: Diags):
                             "drop the attribute, or the tie in math3-lean")
         elif not t:
             gone = " (its only tie is deprecated)" if f.label in every else ""
-            diags.fault(f.path, f.line, 1, "L001", f'{what} has no tie in {BOOK_JSON}{gone} and no '
-                        'lean="none: <reason>"', f'tie it with @[book "{f.label}"] in math3-lean, or give the reason'
-                        if f.label else "give it a label and a tie, or the reason")
+            diags.warn(f.path, f.line, 1, "L001", f'{what} has no tie in {BOOK_JSON}{gone} and no '
+                       'lean="none: <reason>"', "the Lean follower adds the tie later" + (
+                           f' (@[book "{f.label}"] in math3-lean), or give the reason' if f.label
+                           else "; give it a label, or the reason"))
         if not t:
             continue
         # L003 and L004: a proof, or only a statement
@@ -175,8 +178,8 @@ def check_ties(book, codes: list[str] | None, diags: Diags):
         label, kind, name = str(d["label"]), str(d.get("kind", "")), d.get("name", "")
         lab = book.state.labels.get(label)
         if lab is None:
-            diags.fault(BOOK_JSON, line, 1, "L002", f"{name} is tied to {label}, which is no label of the book",
-                        "fix the label in math3-lean, or deprecate the declaration")
+            diags.warn(BOOK_JSON, line, 1, "L002", f"{name} is tied to {label}, which is no label of the book",
+                       "write the text with the label, or fix the label in math3-lean, or deprecate the declaration")
             continue
         if lab.volume != vol:
             diags.fault(BOOK_JSON, line, 1, "L002", f"{name} of the volume {vol} is tied to {label}, which is in "
