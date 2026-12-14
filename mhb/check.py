@@ -15,7 +15,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    section (C006), and the promises, forward references to concepts with no home (C009, listed).
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
    in the `concepts` of its chapter (C002); the tables of symbols agree with the notation registry (C007, C008); each
-   chapter has the parts of its anatomy (S002); and the pages keep to the budgets (B001, B002).
+   chapter has the parts of its anatomy (S002); the pages keep to the budgets (B001, B002); and each figure program
+   has its picture figs/<code>/<name>.svg beside it, drawn from the program as it is now (F003).
 5. For the whole series: each released label still exists (R003), each record of refs/ is cited (R005, a
    warning), the list of languages is well formed (S003), and the strings of each language agree with English
    (I003, in languages.py).
@@ -125,6 +126,26 @@ def _anatomy(v, diags: Diags):
             diags.fault(ch.index.rel, line, 1, "S002", "the goals come before the opening figure")
 
 
+def _pictures(book: Book, code: str, diags: Diags):
+    """F003: the picture beside each figure program exists and has the sha256 of the program and its helpers. A
+    picture with no record (drawn before mhb wrote records) gives one warning for the volume, not a fault."""
+    from . import figs
+
+    bare = []
+    for p in figs.programs(book.root, code):
+        why = figs.stale(book.root, p)
+        rel = os.path.relpath(p.path, book.root).replace(os.sep, "/")
+        if "no record" in why:
+            bare.append(rel)
+        elif why:
+            diags.fault(rel, p.line, 1, "F003", why, f"run mhb figs --volume {code}, and commit the picture")
+    if bare:
+        n = len(bare)
+        what = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"
+        diags.warn(bare[0], 1, 1, "F003", what.format(c=code) + " no record of the program",
+                   f"run mhb figs --volume {code}, and commit the pictures")
+
+
 def _released(book: Book, diags: Diags):
     """R003: each label of .mhb/labels-released.txt is still defined."""
     rel = ".mhb/labels-released.txt"
@@ -208,6 +229,7 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
         notation.check_tables(v, notation.collect(v), book.notation, homes, book.diags)
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
+        _pictures(book, v.code, book.diags)
     _released(book, book.diags)
     languages.check_strings(book.root, book.diags)
     if codes is None:

@@ -693,7 +693,7 @@ class Converter:
             if o.label and self.role != "index" and o.label not in self.seen:
                 self.warn(i, "R004", f"the figure {o.label} comes before the text refers to it",
                           f"refer to it with @{o.label} before the figure")
-            if not any(os.path.exists(os.path.join(self.root, "figs", self.volume.code, prog + e)) for e in (".py",)):
+            if not _figure_exists(self.root, self.volume.code, prog):
                 self.fault(i, "F001", f"the figure program figs/{self.volume.code}/{prog}.py does not exist")
         base = os.path.join(self.figdir, prog)
         pdf = next((base + e for e in (".pdf", ".png") if os.path.exists(base + e)), base + ".pdf")
@@ -868,3 +868,11 @@ def glue(head: str, text: str) -> str:
     if body and not re.match(r"^\s*(\$\$|[-*+] |\d+\. |```|~~~|:::|\||#|\[\]\{#|>)", body):
         return f"{head} {body}"
     return f"{head}\n\n{body}"
+
+
+def _figure_exists(root: str, code: str, name: str) -> bool:
+    """A program figs/<code>/<name>.py, or a module of figs/<code>/ that registers <name> with @figure."""
+    if os.path.exists(os.path.join(root, "figs", code, name + ".py")):
+        return True
+    from .figs import known
+    return name in known(root, code)

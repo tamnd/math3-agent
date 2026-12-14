@@ -2,7 +2,7 @@
 
     mhb check  [--volume A1,A2|all] [--format text|json|github] [--allowed]
     mhb build  [--volume A1|all] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
-    mhb figs   [--volume A1|all] [--only NAME] [--force]
+    mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL]
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
     mhb site build|check|gen|deploy|pages|sync [--site DIR]   (the website, see mhb/website.py)
@@ -116,10 +116,17 @@ def cmd_check(args) -> int:
 def cmd_figs(args) -> int:
     from . import figs
     root = find_root(args.root)
+    if args.where:
+        lines = figs.where(root, args.where)
+        print("\n".join(lines) if lines else f"no figure {args.where}")
+        return 0 if lines else 1
     drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
     print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
     for f in failed:
         print(f"failed: {f}")
+    if args.index:
+        for path in figs.write_index(root, args.volume):
+            print(f"index: {os.path.relpath(path, root)}", file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -263,10 +270,14 @@ def main(argv=None) -> int:
     b.add_argument("--date", default="", help="the date on the title page (default today)")
     b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
     b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume")
-    f = sub.add_parser("figs", parents=[common], help="draw the figures of figs/<code>/ into .cache/figs/")
+    f = sub.add_parser("figs", parents=[common],
+                       help="draw the figures of figs/<code>/ beside their programs and into .cache/figs/")
     f.add_argument("--volume", default="all")
     f.add_argument("--only", default="", help="draw only the figures whose names contain this text")
     f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
+    f.add_argument("--index", action="store_true", help="also write figs/<code>/README.md, the map of the figures")
+    f.add_argument("--where", default="", metavar="NAME", help="print the program of a figure (name or fig: label) "
+                   "and the places that use it, and draw nothing")
     n = sub.add_parser("number", parents=[common], help="print the labels with their numbers")
     n.add_argument("--volume", default="all")
     t = sub.add_parser("i18n", parents=[common], help="the state of the translations")

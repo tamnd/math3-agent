@@ -7,6 +7,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Added
 
 - `mhb site pages` and `mhb site sync`: the web reader of the handbook, a page for each chapter or section with math, figures, solutions in place and links to the PDF and EPUB; `sync` takes the handbook at a ref and builds the site with it.
+- `mhb.figlib`, the figure library of the handbook (called `math3fig` in the plan): the style of the book (colours, line widths, sizes for the 5.35 in text block), a TikZ canvas with labels kept in the frame, panels (a), (b), (c), a camera for figures in space with depth order, a matplotlib backend, a kit for school figures and a kit for linear algebra. A program may hold several figures with `@figure(name, size=...)`; `tikz()` and `draw(base)` still work. See `docs/figures.md` and the gallery in `docs/figures/gallery.md`.
+- `mhb figs` writes the picture `figs/<code>/<name>.svg` beside its program, small and the same at each run, with a record of its program, function and labels (SVG `<metadata id="m3-figure">`, PDF key `M3Figure`, PNG text `m3-figure`).
+- `mhb figs --where NAME|fig:LABEL` and `mhb figs --index`, which writes `figs/<code>/README.md`.
+- Check F003: a picture beside a program is missing or older than its program. Pictures with no record give one warning for each volume.
+
+### Fixed
+
+- A figure is drawn again when a helper of its folder changes (the files `_*.py` and each module of the folder that the program imports), or, for a program that uses `mhb.figlib`, when the library changes. Before, only the program and the preamble were in the stamp, and the cache had to be cleared by hand. A module of the folder that a program imports and that has no figure is no longer taken for a figure.
 
 ## [0.1.3] - 2026-12-14
 

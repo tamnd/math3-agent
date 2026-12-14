@@ -7,7 +7,10 @@ requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Duc-Tam Nguyen" }]
-dependencies = ["PyYAML>=6.0.4", "Pillow>=13", "fonttools>=4.69"]
+dependencies = ["PyYAML>=6.0.4", "Pillow>=13", "fonttools>=4.69", "numpy>=2.3"]
+
+[project.optional-dependencies]
+plots = ["matplotlib>=3.10"]
 
 [project.scripts]
 mhb = "mhb.__main__:main"
