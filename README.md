@@ -126,6 +126,18 @@ uv run mhb build --root testdata/handbook --volume Z0     # testdata/handbook/bu
 
 When the format gets a new form, add it to Z0 and to the list in `tests/test_z0.py`.
 
+## Releases
+
+`mhb release` publishes the PDF and the EPUB of each volume that has written chapters as a GitHub release of the handbook. Run it in a clean checkout of main of tamnd/math3-handbook, with `gh` logged in.
+
+```sh
+mhb release v0.1.0 --dry-run     # check, build into .cache/release/0.1.0/, write NOTES.md, publish nothing
+mhb release v0.1.0               # the same, then gh release create (or upload --clobber when the release exists)
+mhb release v0.1.1 --volume S11  # only some volumes
+```
+
+It refuses when `mhb check` gives a fault or a build fails. The files of the release have stable names without the version, `<code>-<slug>.pdf` and `<code>-<slug>.epub`, so that `https://github.com/tamnd/math3-handbook/releases/latest/download/S11-expressions-and-equations.pdf` always gives the newest file; the website links there. The notes list each volume as complete or as a draft with the count of written chapters, with its pages, figures and exercises, the commit of the handbook and the version of mhb. The command does not need GitHub Actions.
+
 ## The website
 
 The site https://math3.tamnd.com is built and deployed from here. Its static sources (the HTML, CSS, JavaScript, fonts and page layout in `shell/`, and `wrangler.jsonc`) are in [tamnd/math3](https://github.com/tamnd/math3); the tools that turn them into the deployed folder are in `site/` of this repository. Give the checkout of tamnd/math3 with `--site`, or set `$MATH3_SITE`, or run the command in that folder.

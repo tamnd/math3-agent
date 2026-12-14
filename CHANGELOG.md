@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-14
+
+### Added
+
+- `mhb release vX.Y.Z [--volume] [--repo] [--dry-run]`: check, build each volume with written chapters, and publish the PDF and the EPUB as a GitHub release of the handbook, with the stable names `<code>-<slug>.pdf` and `<code>-<slug>.epub` and notes that mark each volume complete or draft.
+
 ## [0.1.2] - 2026-12-14
 
 ### Fixed
@@ -56,7 +62,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.3...HEAD
+
+[0.1.3]: https://github.com/tamnd/math3-agent/compare/v0.1.2...v0.1.3
 
 [0.1.2]: https://github.com/tamnd/math3-agent/compare/v0.1.1...v0.1.2
 

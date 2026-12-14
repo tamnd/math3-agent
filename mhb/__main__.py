@@ -27,7 +27,7 @@ import sys
 
 import yaml
 
-from . import __version__, website
+from . import __version__, release, website
 from .paths import ASSETS, HERE
 
 
@@ -275,13 +275,14 @@ def main(argv=None) -> int:
     t.add_argument("--volume", default="all")
     t.add_argument("--files", action="store_true", help="list each file that is not current, with its hash")
     website.add_parser(sub, common)
+    release.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return int(e.code or 0) and 2
     args.root = getattr(args, "root", "")
     cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
-            "site": website.cmd_site}
+            "site": website.cmd_site, "release": release.cmd_release}
     return cmds[args.cmd](args)
 
 
