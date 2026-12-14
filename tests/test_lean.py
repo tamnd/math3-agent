@@ -249,9 +249,15 @@ def test_l006_a_box_with_no_tie(handbook):
     assert lcodes(root) == [("L006", "fault", SETS, 25)]
 
 
-def test_l006_a_tied_statement_with_no_box(handbook):
-    root = lean_root(handbook, boxes="::: lean def:set\n:::\n")
-    assert lcodes(root) == [("L006", "warning", SETS, 11)]
+def test_l006_one_box_is_enough_for_a_section(handbook):
+    assert lcodes(lean_root(handbook, boxes="::: lean def:set\n:::\n")) == []
+
+
+def test_l006_a_section_with_ties_and_no_box(handbook):
+    root = lean_root(handbook, boxes="")
+    got = [x for x in check(Book(root)) if x.code.startswith("L")]
+    assert [(x.code, x.level, x.path, x.line) for x in got] == [("L006", "warning", SETS, 7)]
+    assert "2 tied formal statements (def:set, thm:three)" in got[0].msg
 
 
 def test_l006_no_box_at_the_elementary_level(handbook):

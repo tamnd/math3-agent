@@ -17,7 +17,9 @@ block; an entry with `deprecated: true` is no tie. The checks:
 - L005: book.json comes from the commit that EDITION pins, with the same Lean and Mathlib. A pin that is still
   `pending` gives one warning; a pin that differs is a fault; `dirty: true` is a fault.
 - L006: each ::: lean box names a tied label (fault). At each level but elementary, where the reader sees no Lean,
-  each tied formal statement has a box (warning). The appendix "How to read Lean" is not checked yet.
+  a section (one file) that has tied formal statements has at least one box (warning, one for the section), as
+  docs/writing.md, section 6, asks for "at most one box for each section". A box under every tie is fine too. The
+  appendix "How to read Lean" is not checked yet.
 """
 
 from __future__ import annotations
@@ -96,7 +98,8 @@ def check_volume(book, v, conv, diags: Diags):
         return
     proven = {str(d.get("proves")) for ds in tied.values() for d in ds if d.get("proves")}
     every = {str(d["label"]) for d in entries(book)}
-    boxed = {lab for lab, _, _ in conv.boxes}
+    boxed_in = {path for _, path, _ in conv.boxes}   # the files (sections) that have a box
+    tied_in: dict[str, list] = {}                     # file: its tied formal statements
     for f in conv.formal:
         t = tied.get(f.label, []) if f.label else []
         reason = f.lean
@@ -124,10 +127,15 @@ def check_volume(book, v, conv, diags: Diags):
             elif v.level in STATED_LEVELS:
                 diags.warn(f.path, f.line, 1, "L004", f"{f.label} has only a statement in Lean (def ... : Prop), "
                            "with no proof yet")
-        # L006: the box under the statement
-        if v.level != "elementary" and f.label not in boxed:
-            diags.warn(f.path, f.line, 1, "L006", f"{f.label} has a tie but no ::: lean box",
-                       f"write ::: lean {f.label} after the statement or its proof")
+        tied_in.setdefault(f.path, []).append(f)
+    # L006: a section (one file) with tied statements has at least one box, above the elementary level
+    if v.level != "elementary":
+        for path, fs in tied_in.items():
+            if path not in boxed_in:
+                names = ", ".join(f.label for f in fs)
+                diags.warn(path, fs[0].line, 1, "L006", f"the section has {len(fs)} tied formal "
+                           f"statement{'s' if len(fs) > 1 else ''} ({names}) but no ::: lean box",
+                           f"write ::: lean {fs[0].label} after a main result of the section")
     if v.level not in PROOF_LEVELS:
         return
     # L003: each tie of a label of the volume is complete and uses only the standard axioms

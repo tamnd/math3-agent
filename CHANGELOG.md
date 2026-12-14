@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-15
+
+### Changed
+
+- L006 now gives its warning for each section, not for each tie, as `docs/writing.md`, section 6, asks for "at most one box for each section" in school and undergraduate volumes. A section (one file) that has tied formal statements and no `::: lean` box gives one warning, at its first tied statement, with the labels of its ties. Elementary volumes give none, because the reader sees no Lean. A box under each tie, as in S11 and S23, is also correct, and mhb does not count the boxes of a section. On the handbook at main, A1 has 6 such warnings (it had 43), and S11 and S23 have none.
+
 ## [0.1.7] - 2026-12-15
 
 ### Added
@@ -110,7 +116,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.8...HEAD
+
+[0.1.8]: https://github.com/tamnd/math3-agent/compare/v0.1.7...v0.1.8
 
 [0.1.7]: https://github.com/tamnd/math3-agent/compare/v0.1.6...v0.1.7
 
