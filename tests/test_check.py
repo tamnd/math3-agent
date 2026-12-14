@@ -294,3 +294,14 @@ def test_allowances(handbook, capsys):
     out = capsys.readouterr()
     assert f"{PAIRS}:5: W003 allowed (1): the list reads best as one sentence" in out.out
     assert "2 faults, 2 warnings, 1 allowed" in out.err
+
+
+def test_the_banned_list_with_entries(handbook):
+    """The handbook's own form: `entries:` with `phrase`, `context` for a word banned in one sense, marks to W001."""
+    root = handbook({"style/banned.yaml": "entries:\n"
+                     "  - {phrase: distinct, group: hype, reason: a test}\n"
+                     "  - {phrase: deep, group: hype, reason: praise, context: as praise}\n"
+                     "  - {phrase: \"\\u2014\", group: marks, reason: no em dash}\n",
+                     SETS: "---\ntitle: Sets\n---\n\nA distinct and deep idea.\n"})
+    got = [(d.code, d.level) for d in check(Book(root)) if d.path == SETS and d.code.startswith("W")]
+    assert got == [("W002", "fault"), ("W006", "warning")]

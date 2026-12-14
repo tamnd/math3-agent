@@ -8,6 +8,11 @@ to read.
   sentences. A sentence is passive when a form of "be" comes before a past participle: "is defined", "was given".
 - W005 (warning): an informal word or phrase: "a lot", "stuff", and "kind of" or "sort of" when no determiner
   makes a noun of them ("this kind of matrix" is fine).
+- W006 (warning): a word of the banned list that is banned only in one sense (an entry with `context`), as "deep"
+  as praise; the check cannot see the sense, so the second reading decides.
+
+The banned list of the handbook is `entries:` with `phrase`, `group`, `reason`, `use` and `context`, or the older
+`banned:` with `word`. Entries of the group `marks` (the dashes and the ellipsis character) are left to W001.
 
 The checks read only prose: the body of a Markdown file without its code blocks, displays, tables, block fences and
 comments, and in each line without its inline code, mathematics, references, citations, concept references, link
@@ -46,7 +51,7 @@ _SKIP = re.compile(r"^\s*(:::|\||<!--|\$\$)")
 
 @dataclass
 class Words:
-    banned: list[tuple[re.Pattern, str, str, str]]     # pattern, word, reason, replacement
+    banned: list[tuple[re.Pattern, str, str, str, str]]     # pattern, word, reason, replacement, context
     informal: list[tuple[re.Pattern, str]]
     participles: set[str]
     determiners: set[str]
@@ -65,13 +70,19 @@ def load_words(root: str = "", lang: str = "en") -> Words:
     own = os.path.join(root, "style", "banned.yaml") if root else ""
     if own and os.path.exists(own):
         data = yaml.safe_load(open(own, encoding="utf-8")) or []
-        banned = data.get("banned", []) if isinstance(data, dict) else data
+        if isinstance(data, dict):
+            data = data.get("entries", data.get("banned"))
+        if not isinstance(data, list):
+            raise ValueError(f"{own}: the banned list must be a list, or a map with `entries:`")
+        banned = data
     out = []
     for e in banned:
         e = e if isinstance(e, dict) else {"word": str(e)}
-        w = str(e.get("word") or "").strip()
-        if w:
-            out.append((_phrase(w), w, str(e.get("reason") or ""), str(e.get("use") or "")))
+        w = str(e.get("phrase") or e.get("word") or "").strip()
+        if not w or e.get("group") == "marks" or not re.search(r"\w", w):
+            continue                                  # the marks are W001
+        out.append((_phrase(w), w, str(e.get("reason") or e.get("group") or ""), str(e.get("use") or ""),
+                    str(e.get("context") or "")))
     return Words(out, [(_phrase(w), w) for w in d.get("informal") or []], set(d.get("participles") or []),
                  set(d.get("determiners") or []), list(d.get("abbreviations") or []))
 
@@ -140,11 +151,15 @@ def check(text: str, words: Words) -> list[Fault]:
                          r"never|only|first|still|each|all)\s+)?(?:\w+ly\s+)?(\w+)\b", re.I)
     for n, ln in prose_lines(text):
         body = re.sub(r"^\s*(?:#+|[-*+]|\d+\.)\s+", lambda m: " " * len(m.group(0)), ln)
-        for rx, _word, reason, use in words.banned:
+        for rx, _word, reason, use, context in words.banned:
             for m in rx.finditer(body):
                 hint = f"use {use}" if use else "leave it out or say it in plain words"
-                out.append(Fault(n, m.start() + 1, "W002", f"\"{m.group(0)}\" is on the banned list ({reason})",
-                                 hint))
+                if context:
+                    out.append(Fault(n, m.start() + 1, "W006", f"\"{m.group(0)}\" is banned {context} ({reason})",
+                                     hint))
+                else:
+                    out.append(Fault(n, m.start() + 1, "W002",
+                                     f"\"{m.group(0)}\" is on the banned list ({reason})", hint))
         for rx, w in words.informal:
             for m in rx.finditer(body):
                 if w in ("kind of", "sort of"):

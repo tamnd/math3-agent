@@ -57,7 +57,7 @@ Each problem has a code, a file and a line. A fault makes the check fail; a warn
 | Codes | What they check |
 | --- | --- |
 | S001 to S005 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules |
-| W001 to W005 | Dashes and the ellipsis character, words on the banned list, sentences of more than 35 words, too many passive sentences, informal words |
+| W001 to W006 | Dashes and the ellipsis character, words on the banned list (the handbook's `style/banned.yaml` with `entries:`, else the list of mhb), sentences of more than 35 words, too many passive sentences, informal words, and words banned only in one sense (a warning) |
 | B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over in pages counted by a build |
 | C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |
 | I003 | The strings of each language: each message parses and uses the values of the English message |

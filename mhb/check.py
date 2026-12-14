@@ -6,7 +6,7 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    concepts/*.yaml (S003, C002 for a home that is no section, C005 for the graph) and the notation registry
    notation/registry.yaml (S003, C007, C008).
 2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), and the prose
-   checks of prose.py on each Markdown file (W002 to W005).
+   checks of prose.py on each Markdown file (W002 to W006).
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels
    with a wrong prefix or defined twice (R001), references to no label (R002), figures that come before the text
    refers to them (R004), citations of works that are not in refs/ (R005), an exercise with two solutions or two
@@ -39,7 +39,7 @@ from .content import _line_of
 from .diag import FAULT, WARNING, Diags
 
 ALLOW = re.compile(r"^\s*(?:<!--|#)\s*mhb:allow\s+([A-Z][0-9]{3}(?:\s*,\s*[A-Z][0-9]{3})*)\s*(.*?)\s*(?:-->)?\s*$")
-WARNINGS = ("W003", "W004", "W005")
+WARNINGS = ("W003", "W004", "W005", "W006")
 
 
 @dataclass(frozen=True)
