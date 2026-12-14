@@ -36,7 +36,7 @@ The sum of two even numbers is even.
 If $m = 2j$ and $n = 2k$, then $m + n = 2(j + k)$.
 :::
 
-::: corollary cor:odd-count (Count the odd terms)
+::: corollary cor:odd-count (Count the odd terms) {lean="none: the sample library ties only two theorems"}
 A sum of integers is odd exactly when an odd number of its terms are odd.
 :::
 

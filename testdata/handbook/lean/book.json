@@ -1,16 +1,38 @@
 {
+  "schema": 1,
+  "repository": "tamnd/math3-lean",
+  "commit": "",
+  "dirty": false,
+  "toolchain": "4.36.0",
+  "mathlib": {"rev": "v4.36.0", "commit": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"},
   "decls": [
     {
       "label": "thm:odd-add-odd",
+      "volume": "Z0",
+      "library": "Z0",
+      "kind": "theorem",
       "name": "Math3.Z0.odd_add_odd",
       "statement": "theorem odd_add_odd {m n : ℤ} (hm : Odd m) (hn : Odd n) : Even (m + n)",
-      "axioms": ["propext", "Classical.choice", "Quot.sound"]
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "sorry": false,
+      "complete": true,
+      "status": "proved",
+      "proves": null,
+      "deprecated": false
     },
     {
       "label": "thm:odd-sum",
+      "volume": "Z0",
+      "library": "Z0",
+      "kind": "theorem",
       "name": "Math3.Z0.sum_odd",
       "statement": "theorem sum_odd (n : ℕ) : ∑ i ∈ Finset.range n, (2 * i + 1) = n ^ 2",
-      "axioms": ["propext", "sorryAx"]
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "sorry": false,
+      "complete": true,
+      "status": "proved",
+      "proves": null,
+      "deprecated": false
     }
   ]
 }

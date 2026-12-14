@@ -16,10 +16,13 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
    in the `concepts` of its chapter (C002); the tables of symbols agree with the notation registry (C007, C008); each
    chapter has the parts of its anatomy (S002); the pages keep to the budgets (B001, B002); and each figure program
-   has its picture figs/<code>/<name>.svg beside it, drawn from the program as it is now (F003).
-5. For the whole series: each released label still exists (R003), each record of refs/ is cited (R005, a
-   warning), the list of languages is well formed (S003), and the strings of each language agree with English
-   (I003, in languages.py).
+   has its picture figs/<code>/<name>.svg beside it, drawn from the program as it is now (F003); and the Lean checks
+   of lean.py: each formal statement has a tie or a reason (L001), each tie has a proof at the levels that need one
+   (L003, L004), and the Lean boxes agree with the ties (L006).
+5. For the whole series: each entry of lean/book.json names a label of a matching kind (L002), book.json is clean
+   and comes from the pin of EDITION (L005), each released label still exists (R003), each record of refs/ is cited
+   (R005, a warning), the list of languages is well formed (S003), and the strings of each language agree with
+   English (I003, in languages.py).
 
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
@@ -33,7 +36,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from . import budget, languages, notation, prose, style
+from . import budget, languages, lean, notation, prose, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diags
@@ -230,6 +233,9 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
         _pictures(book, v.code, book.diags)
+        lean.check_volume(book, v, conv, book.diags)
+    lean.check_ties(book, codes, book.diags)
+    lean.check_pin(book, book.diags)
     _released(book, book.diags)
     languages.check_strings(book.root, book.diags)
     if codes is None:

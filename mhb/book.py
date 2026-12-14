@@ -34,6 +34,7 @@ class Book:
         self.s = Strings(lang, root=self.root)
         self.refs = Refs(os.path.join(self.root, "refs"))
         self.state = State()
+        self.lean_file: dict | None = None   # lean/book.json as it is, or None when there is none
         self.state.lean = self._lean()
         self.codes = {v.code for v in self.volumes}
         self.concepts = concepts.load(self.root, self.content, self.diags)
@@ -50,6 +51,10 @@ class Book:
         except (OSError, ValueError) as e:
             self.diags.fault("lean/book.json", 1, 1, "S003", f"lean/book.json cannot be read: {e}")
             return {}
+        if not isinstance(data, dict):
+            self.diags.fault("lean/book.json", 1, 1, "S003", "lean/book.json must be an object with a list decls")
+            return {}
+        self.lean_file = data
         return {str(d["label"]): d for d in data.get("decls", []) if isinstance(d, dict) and d.get("label")}
 
     def volume(self, code: str) -> Volume | None:

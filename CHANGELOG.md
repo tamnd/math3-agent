@@ -4,6 +4,23 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-15
+
+### Added
+
+- The Lean checks L001 to L006 of `mhb check`, as the handbook gives them in `docs/lean.md`, section 7. Before, `mhb check` had none of them, and a formal statement with no Lean tie passed with no diagnostic. A volume has Lean when its `volume.yaml` gives `lean_lib`. An entry of `lean/book.json` with `deprecated: true` is no tie.
+  - L001 (fault): each definition, theorem, proposition, lemma and corollary of a volume with Lean has a tie, or `lean="none: <reason>"` with a reason that is not empty. A block with both is a fault. A theorem of math3-lean whose docstring says "Part of `label`" has no attribute, so it is not in `book.json`; the label is tied by the main theorem, and `proves` (the name of a `def ... : Prop` that a theorem proves) has nothing to do with it.
+  - L002 (fault): each entry whose volume is in the series names a label of the book in that volume, with a matching kind. A definition takes a Lean definition, inductive type, structure, instance or `def ... : Prop`. A theorem, proposition, lemma or corollary takes a theorem or a `def ... : Prop`. An algorithm takes a definition or a theorem. An exercise takes an exercise or a solution. So a definition of the book that is tied to a Lean theorem is a fault, as `docs/content-format.md`, section 10, says. Entries of other volumes and deprecated entries are not checked.
+  - L003 (fault): at the elementary, middle, high and undergraduate levels, each tie is complete, has no `sorry`, and uses only the axioms `propext`, `Classical.choice` and `Quot.sound`. A theorem, proposition, lemma or corollary needs a proof: a Lean theorem with its label, or a theorem whose `proves` names its `def ... : Prop`. A definition may be a `def ... : Prop`. The stubs of the library Exercises are exempt.
+  - L004 (warning): at the graduate and research levels, a theorem, proposition, lemma or corollary whose only tie is a `def ... : Prop`.
+  - L005: `book.json` comes from the pin of `EDITION`. `commit` must be `lean_commit` (the full hash, or a prefix of 7 or more characters). `toolchain` must be `lean_toolchain` after `leanprover/lean4:` and a leading `v` are removed, so `leanprover/lean4:v4.36.0` and `4.36.0` are the same. `mathlib.rev` must be `mathlib_tag`, with or without `v`. A pin that differs is a fault. While a pin is still `pending`, there is one warning, so that the handbook can be checked until the pin lands. `dirty: true` is a fault, and so is a volume with `lean_lib` when there is no `book.json`.
+  - L006: each `::: lean` box names a label with a tie (a fault). Each tied formal statement has a box, at each level but elementary, where the reader sees no Lean (a warning, not a fault: A1 has boxes for 14 of its 60 ties, and `docs/writing.md`, section 6, makes the box optional). The appendix "How to read Lean" is not checked, because no volume has it yet.
+- `mhb/lean.py` holds the Lean checks, and `tests/test_lean.py` tests each code.
+
+### Changed
+
+- The test volume Z0: `lean_lib` is `Z0`, `lean/book.json` has the fields of an export of math3-lean, the theorem `thm:odd-sum` has a complete proof, and the five formal statements with no tie give their reason with `lean="none: ..."`. So Z0 still checks clean.
+
 ### Fixed
 
 - `mhb site sync` stopped with "Your local changes would be overwritten by checkout" when the pictures redrawn in its clone of the handbook differed from those of the next ref. The clone belongs to mhb, so the checkout is now forced and the clone cleaned.
@@ -93,7 +110,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.7...HEAD
+
+[0.1.7]: https://github.com/tamnd/math3-agent/compare/v0.1.6...v0.1.7
+
+[0.1.6]: https://github.com/tamnd/math3-agent/compare/v0.1.5...v0.1.6
 
 [0.1.5]: https://github.com/tamnd/math3-agent/compare/v0.1.4...v0.1.5
 

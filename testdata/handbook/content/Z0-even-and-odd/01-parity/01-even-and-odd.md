@@ -4,13 +4,13 @@ title: Even and odd
 
 A whole number is an **even number** when its coins pair off with none left, and an **odd number** when one coin is left. Whether a number is even or odd is its **parity**. The coins only work for numbers above zero, so the definition uses multiplication instead.
 
-::: definition def:even (Even and odd numbers)
+::: definition def:even (Even and odd numbers) {lean="none: Mathlib has Even and Odd, and the sample library adds no declaration for them"}
 An integer $n$ is even when $n = 2k$ for an integer $k$. It is odd when $n = 2k + 1$ for an integer $k$.
 :::
 
 The integers are the numbers $\dots, -2, -1, 0, 1, 2, \dots$, and we write $\Z$ for all of them together. So $0$ is even because $0 = 2 \cdot 0$, and $-3$ is odd because $-3 = 2 \cdot (-2) + 1$. Later you meet [[square-number>|square numbers]], which have a parity too.
 
-::: theorem thm:even-or-odd (Even or odd)
+::: theorem thm:even-or-odd (Even or odd) {lean="none: Mathlib has it as Int.even_or_odd, and the sample library does not state it again"}
 (a) Each integer is even or odd. (b) No integer is both.
 :::
 
@@ -34,7 +34,7 @@ Give your child a handful of buttons and ask for pairs. Talk about the button le
 
 You do not have to pair a large number of coins. The last digit of a number tells its [parity]{.idx}.
 
-::: proposition prop:last-digit (The last digit)
+::: proposition prop:last-digit (The last digit) {lean="none: the sample library has no decimal digits"}
 A whole number is even exactly when its last digit is $0$, $2$, $4$, $6$ or $8$.
 :::
 

@@ -145,6 +145,16 @@ class Exercise:
 
 
 @dataclass
+class Formal:
+    """A definition, theorem, proposition, lemma or corollary, where the text has it."""
+    kind: str
+    label: str
+    lean: str | None   # the attribute lean=, as lean="none: <reason>", or None
+    path: str
+    line: int
+
+
+@dataclass
 class _Open:
     """A fenced div that is open while the converter reads its body."""
     kind: str
@@ -186,6 +196,8 @@ class Converter:
         self.solutions: list[Block] = []
         self.answers: list[Block] = []
         self.lean_reasons: list[tuple[str, str, str, int]] = []   # label, reason, path, line
+        self.formal: list[Formal] = []   # the formal statements, for the Lean checks
+        self.boxes: list[tuple[str, str, int]] = []               # ::: lean boxes: label, path, line
         self.links: list[tuple[str, str, str, int]] = []          # Link sections: label, volume, path, line
         self.index: list = []           # index.Place
         self.prose: list = []           # index.Prose
@@ -650,6 +662,8 @@ class Converter:
         num = self._numbered(o, k, i)
         if "lean" in o.attrs and k.formal:
             self.lean_reasons.append((o.label, o.attrs["lean"], self._path, self._line0 + i))
+        if k.formal and not self.collect:
+            self.formal.append(Formal(o.kind, o.label, o.attrs.get("lean"), self._path, self._line0 + i))
         if name and o.kind in ("theorem", "algorithm"):
             self._place(index.name_hit(name), o.anchor, i)
         head = f"[{self._head_text(self.s(f'kind.{o.kind}'), num, name, i)}]{{latex-cmd=\"mhbsthead\"}}"
@@ -745,6 +759,8 @@ class Converter:
         if o.label and o.label.split(":")[0] not in TIED:
             self.fault(i, "R001", f"a lean box names a statement, not {o.label}")
         self._box(o, "lean", self.s("kind.lean"))
+        if o.label and not self.collect:
+            self.boxes.append((o.label, self._path, self._line0 + i))
         if o.label and not self.collect and o.label not in self.labels:
             self.fault(i, "R002", f"the lean box names {o.label}, which is no label")
         d = self.state.lean.get(o.label)

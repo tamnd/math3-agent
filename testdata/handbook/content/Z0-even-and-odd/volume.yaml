@@ -4,7 +4,7 @@ title: Even and Odd
 level: middle
 budget: 24
 prerequisites: []
-lean_lib: Math3.Z0
+lean_lib: Z0
 chapters:
   - 01-parity
   - 02-odd-sums
