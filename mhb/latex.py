@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import time
 
-from . import budget
+from . import budget, codestyle
 from .book import Book
 from .content import Volume
 from .cover import cover_png
@@ -26,7 +26,8 @@ from .util import shelf_hue, tex
 def pandoc_latex(md: str) -> str:
     cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
            "--lua-filter", asset("filters", "mhb.lua"),
-           "--top-level-division=chapter", "--wrap=preserve", "--syntax-highlighting=pygments"]
+           "--top-level-division=chapter", "--wrap=preserve",
+           "--syntax-highlighting=" + codestyle.theme()]
     r = subprocess.run(cmd, input=md, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError("pandoc failed:\n" + r.stderr[-4000:])
@@ -235,6 +236,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
     open(os.path.join(outdir, "body.tex"), "w").write(body)
     open(os.path.join(outdir, "main.tex"), "w").write(main_tex(book, vol, version, date))
     shutil.copy(asset("tex", "math3.sty"), outdir)
+    open(os.path.join(outdir, "mhbcode.tex"), "w").write(codestyle.latex())
     s = book.s
     cover_png(vol, book.series.title, book.series.author, s("book.volume", code=vol.code),
               s("book.edition", version=version), os.path.join(outdir, "cover.png"))

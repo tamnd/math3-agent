@@ -20,7 +20,8 @@
   BoldFont=*-Bold,BoldItalicFont=*-BoldItalic,Scale=1.0,Numbers=Proportional]
 \setsansfont{LibertinusSans}[Extension=.otf,UprightFont=*-Regular,ItalicFont=*-Italic,
   BoldFont=*-Bold,BoldItalicFont=*-Bold]
-\setmonofont{DejaVuSansMono}[Extension=.ttf,UprightFont=*,BoldFont=*-Bold,Scale=0.82]
+\setmonofont{DejaVuSansMono}[Extension=.ttf,UprightFont=*,BoldFont=*-Bold,ItalicFont=*-Oblique,
+  BoldItalicFont=*-BoldOblique,Scale=0.82,Ligatures=TeXOff]
 \setmathfont{LibertinusMath-Regular.otf}
 \setmathfont{STIXTwoMath-Regular.otf}[range={"22B8}]   % ⊸ (\multimap) is missing from Libertinus Math
 \newfontfamily\mhbfbA{LibertinusMath-Regular.otf}
@@ -227,7 +228,8 @@
 \DefineVerbatimEnvironment{mhbverbatim}{Verbatim}{fontsize=\small,commandchars=\\\{\}}
 % the file of a Go listing, over it in small grey type, and kept on the page of the listing as a heading is
 \newcommand\mhbcodesrc[1]{\par\addvspace{6pt plus 2pt}\noindent{\footnotesize\color{mhbmuted}#1}\par\nobreak
-  \vspace{1pt}\@afterheading}
+  \vspace{1pt}\global\mhbaftersrctrue\@afterheading}
+\newif\ifmhbaftersrc
 
 % ------------------------------------------------------------------ the boxes of a chapter
 % \begin{mhbpitfall}{Title} ... \end{mhbpitfall}: a box with its title set on the frame
@@ -346,45 +348,20 @@
       \let\mhb@last\mhb@p
     \fi}}
 
-% ------------------------------------------------------------------ highlighted code (pandoc's Tok macros, a muted theme)
-\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},fontsize=\small,breaklines=true,breakanywhere=true}
-\newenvironment{Shaded}{}{}
-\definecolor{mhbkey}{HTML}{8A3B12}
-\definecolor{mhbstr}{HTML}{2F6B3A}
-\definecolor{mhbnum}{HTML}{1F5E99}
-\definecolor{mhbcom}{HTML}{7A7F87}
-\definecolor{mhbfun}{HTML}{5B2F91}
-\newcommand{\NormalTok}[1]{#1}
-\newcommand{\KeywordTok}[1]{\textcolor{mhbkey}{\textbf{#1}}}
-\newcommand{\ControlFlowTok}[1]{\textcolor{mhbkey}{\textbf{#1}}}
-\newcommand{\ImportTok}[1]{\textcolor{mhbkey}{#1}}
-\newcommand{\DataTypeTok}[1]{\textcolor{mhbfun}{#1}}
-\newcommand{\BuiltInTok}[1]{\textcolor{mhbfun}{#1}}
-\newcommand{\FunctionTok}[1]{\textcolor{mhbfun}{#1}}
-\newcommand{\DecValTok}[1]{\textcolor{mhbnum}{#1}}
-\newcommand{\BaseNTok}[1]{\textcolor{mhbnum}{#1}}
-\newcommand{\FloatTok}[1]{\textcolor{mhbnum}{#1}}
-\newcommand{\ConstantTok}[1]{\textcolor{mhbnum}{#1}}
-\newcommand{\CharTok}[1]{\textcolor{mhbstr}{#1}}
-\newcommand{\SpecialCharTok}[1]{\textcolor{mhbstr}{#1}}
-\newcommand{\StringTok}[1]{\textcolor{mhbstr}{#1}}
-\newcommand{\VerbatimStringTok}[1]{\textcolor{mhbstr}{#1}}
-\newcommand{\SpecialStringTok}[1]{\textcolor{mhbstr}{#1}}
-\newcommand{\CommentTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
-\newcommand{\DocumentationTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
-\newcommand{\AnnotationTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
-\newcommand{\CommentVarTok}[1]{\textcolor{mhbcom}{\textit{#1}}}
-\newcommand{\InformationTok}[1]{\textcolor{mhbcom}{#1}}
-\newcommand{\WarningTok}[1]{\textcolor{mhbcom}{\textbf{#1}}}
-\newcommand{\AlertTok}[1]{\textcolor{red!60!black}{#1}}
-\newcommand{\ErrorTok}[1]{\textcolor{red!60!black}{#1}}
-\newcommand{\OtherTok}[1]{#1}
-\newcommand{\VariableTok}[1]{#1}
-\newcommand{\OperatorTok}[1]{#1}
-\newcommand{\AttributeTok}[1]{\textcolor{mhbfun}{#1}}
-\newcommand{\ExtensionTok}[1]{#1}
-\newcommand{\PreprocessorTok}[1]{\textcolor{mhbkey}{#1}}
-\newcommand{\RegionMarkerTok}[1]{#1}
+% ------------------------------------------------------------------ highlighted code (pandoc's Tok macros)
+% A listing in the mono font at \small, no frame and no tint. A line wider than the text breaks, at a space when it
+% can, and the rest goes on the next line at the same indent after a grey hook. A short listing stays on one page
+% (filters/mhb.lua puts \mhbcodekeep in front of it); a long one may break across pages.
+\newif\ifmhbcodekeep
+\newcommand\mhbcodekeep{\global\mhbcodekeeptrue}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},fontsize=\small,baselinestretch=1.05,
+  breaklines=true,breakanywhere=true,breakautoindent=true,breaksymbolindentleft=1.2em,breaksymbolsepleft=0.4em,
+  breaksymbolleft={\textcolor{mhbcodecomment}{\footnotesize\ensuremath{\hookrightarrow}}}}
+\newenvironment{Shaded}{\par\ifmhbaftersrc\global\mhbaftersrcfalse\else\addvspace{5pt plus 2pt}\fi
+  \ifmhbcodekeep\fvset{samepage=true}\global\mhbcodekeepfalse\fi}{\par\addvspace{7pt plus 2pt}}
+% the colours of the tokens and their macros: mhbcode.tex, which mhb/latex.py writes from mhb/codestyle.py, the one
+% style of the code in the PDF, the EPUB and the web
+\input{mhbcode.tex}
 
 % ------------------------------------------------------------------ title and copyright
 % \mhbcover{file}: the cover image over the whole of the first page, then a blank page

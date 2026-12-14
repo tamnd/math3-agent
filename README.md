@@ -59,6 +59,12 @@ A Go listing is a fence with the region of a file of `examples/`:
 
 Pandoc does not read such a fence as code, so mhb writes it as `{.go data-file="..." data-region="..."}`, and the PDF, the EPUB and the web reader all show a listing in colour with the name of its file over it in small grey type.
 
+The look of a listing is in one place, `mhb/codestyle.py`. It gives each kind of token a colour of the book: keywords in the one blue (#1f4e8a, and #8db4e6 in the dark theme), comments in grey italic, strings in a dark grey, and the rest in the ink. No other file sets the colour of a token. From it mhb writes the pandoc theme for `--syntax-highlighting` (all three formats), the Tok macros of the PDF (`mhbcode.tex`, read by `tex/math3.sty`), and the CSS of the reader (`/read/code-<hash>.css`).
+
+- PDF: DejaVu Sans Mono at 0.82 of the text, a little smaller than the text, with no frame and no tint. A line too long for the page breaks at a space, and the next line starts with a grey hook. A listing of at most 16 lines stays on one page (`LINES_KEPT`); a longer one can break across pages.
+- EPUB: the system monospace font on a light tint. A long line wraps inside the page, with a hanging indent, so the code never runs off a phone screen.
+- Web reader: the same colours, with the dark theme, on the code background of the site and with no border, at no less than 15 px. A long line scrolls inside the listing, never the page. The file name over a listing is a link to the file on GitHub, and the lines have no numbers or anchors, so a copy of the code is only the code.
+
 A work of `refs/<key>.yaml` gives its fields as the docstring of `mhb/refs.py` lists them. `journal` (of an article) and `booktitle` (of a chapter in a book) are other names for `venue`, so the list of works cited prints them.
 
 The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program or the style changes.

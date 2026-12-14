@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import urllib.request
 
+from . import codestyle
 from .content import Chapter, Volume
 from .md import label_id
 from .paths import asset
@@ -143,7 +144,7 @@ def blocks_md(conv, expand) -> str:
 
 def pandoc(md: str) -> str:
     cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "html5", "--wrap=none",
-           "--syntax-highlighting=none", "--lua-filter", asset("filters", "site.lua")]
+           "--syntax-highlighting=" + codestyle.theme(), "--lua-filter", asset("filters", "site.lua")]
     r = subprocess.run(cmd, input=md, capture_output=True, text=True)
     if r.returncode != 0:
         raise Fault(f"pandoc failed: {r.stderr.strip()[:2000]}")
@@ -370,7 +371,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if pg.kind == "chapter" and len(pg.parts) == 1:
             body += "\n" + in_chapter(pg, pages, s)
         body = re.sub(r"<!-- mhb-after (\S+) -->", details(blocks, s), body)
-        pg.html = stars(lean(anchors(levels(body))))
+        pg.html = stars(lean(anchors(levels(codestyle.web_html(body, SOURCE_URL)))))
 
     # the figures
     hue = shelf_hue(v.code)
@@ -558,6 +559,10 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     if os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(out)
+    css = codestyle.web_css_name()   # the style of the code listings, from mhb/codestyle.py
+    with open(os.path.join(out, css), "w", encoding="utf-8") as f:
+        f.write(codestyle.web_css())
+    css_link = f'<link rel="stylesheet" href="{prefix}{css}">\n'
     webs = [build_volume(book, v, prefix, split_mode, out, faults) for v in chosen]
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
@@ -574,6 +579,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         os.makedirs(d, exist_ok=True)
         page = fill(tpl, {"lang": lang, "footer": s("site.built", commit=footer_src or "main", date=date),
                           "edition": sha[:7] or "main", **fields})
+        page = page.replace("</head>", css_link + "</head>", 1)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page)
 

@@ -13,6 +13,7 @@
 -- In EPUB a heading with a number gets the number in front of its text.
 
 local is_latex = FORMAT:match("latex") ~= nil
+local LINES_KEPT = 16   -- a listing of at most this many lines stays on one page; tests check it equals mhb/codestyle.py
 
 local function has(el, c)
   for _, x in ipairs(el.classes or {}) do if x == c then return true end end
@@ -224,5 +225,10 @@ function CodeBlock(el)
   if is_latex and has(el, "plain") then
     local t = el.text:gsub("[\\{}]", { ["\\"] = "\\textbackslash{}", ["{"] = "\\{", ["}"] = "\\}" })
     return pandoc.RawBlock("latex", "\\begin{mhbverbatim}\n" .. t .. "\n\\end{mhbverbatim}")
+  end
+  -- a short listing stays on one page (mhb/codestyle.py LINES_KEPT, \mhbcodekeep in tex/math3.sty)
+  if is_latex then
+    local _, n = el.text:gsub("\n", "")
+    if n + 1 <= LINES_KEPT then return { pandoc.RawBlock("latex", "\\mhbcodekeep"), el } end
   end
 end

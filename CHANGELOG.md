@@ -4,6 +4,20 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-15
+
+### Changed
+
+- Code listings, such as the Go listings of `examples/`, now look the same in the PDF, the EPUB and the web reader, in the colours of the book: keywords in the one blue, comments in grey italic, strings in a dark grey, and the rest in the ink. There is no red and no other colour. Before, the PDF used brown, green and purple, the EPUB used the colours of pygments, and the web reader had no highlighting.
+- The style is in one place, `mhb/codestyle.py`. From it mhb writes the pandoc theme for `--syntax-highlighting` of the three formats, the Tok macros of the PDF (`mhbcode.tex`, read by `tex/math3.sty`), and the CSS of the web reader. `tex/math3.sty` no longer has colours of its own for code.
+- PDF: the code has no frame, no tint, and comments in DejaVu Sans Mono Oblique. A line that is too long breaks at a space and the next line starts with a grey hook, so no line goes past the margin. A listing of at most 16 lines stays on one page; a longer one can break across pages. The gap between the file name and the code is smaller.
+- EPUB: the code uses the monospace font of the system on a light tint, the file name is in small grey type, and a long line wraps inside the page with a hanging indent, so no line runs off a phone screen.
+- Web reader: each page links `/read/code-<hash>.css`, with the light and the dark colours. A long line scrolls inside the listing and never the page, the code is at least 15 px, and on a wide screen a listing can take some of the empty column at the right, so a line of 80 characters needs no scroll bar. The file name over a listing is a link to the file on GitHub. The lines have no anchors, so a copy of the code is only the code.
+
+### Fixed
+
+- A straight quote `"` in code printed as a curly quote in the PDF, in listings and in inline code. The monospace font now has `Ligatures=TeXOff`.
+
 ## [0.1.10] - 2026-12-15
 
 ### Changed

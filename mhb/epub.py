@@ -10,6 +10,7 @@ import subprocess
 import time
 import zipfile
 
+from . import codestyle
 from .book import Book
 from .content import Volume
 from .cover import cover_png
@@ -28,6 +29,7 @@ def volume_css(vol: Volume, outdir: str) -> str:
     css = open(asset("web", "book.css"), encoding="utf-8").read()
     css = (css.replace("#2B59C3", f"#{hue}").replace("#20448f", f"#{dark}")
               .replace("#F1F4FB", f"#{tint}").replace("#A9B9E3", f"#{soft}"))
+    css += "\n/* the colours of the code, from mhb/codestyle.py */\n" + codestyle.token_css()
     path = os.path.join(outdir, "epub.css")
     open(path, "w", encoding="utf-8").write(css)
     return path
@@ -144,7 +146,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
            "--math-method=mathml", "--toc", "--toc-depth=3", "--split-level=1",
            "--css", volume_css(vol, outdir),
            "--epub-cover-image", cover, "--resource-path", outdir + ":" + ASSETS,
-           "--syntax-highlighting=pygments"]
+           "--syntax-highlighting=" + codestyle.theme()]
     r = subprocess.run(cmd, capture_output=True, text=True)
     info = {"epub_s": round(time.time() - t, 1), "epub_ok": r.returncode == 0}
     if r.returncode:

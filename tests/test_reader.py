@@ -85,6 +85,20 @@ def test_a_chapter_page(site):
     assert 'class="page-src"' in p
 
 
+def test_a_go_listing(site):
+    from mhb import codestyle
+    p = page(site, "z0/odd-sums")
+    # the style of the code is one file next to the pages, linked from each page
+    name = codestyle.web_css_name()
+    assert (site / name).read_text() == codestyle.web_css()
+    assert f'<link rel="stylesheet" href="/read/{name}">' in p
+    # the file name over the listing goes to the file, and the code is highlighted without line anchors
+    assert ('<div class="codesrc">\n<p><a href="https://github.com/tamnd/math3-handbook/blob/main/'
+            'examples/Z0/oddsum/oddsum.go"><code>examples/Z0/oddsum/oddsum.go</code></a></p>') in p
+    assert '<pre class="sourceCode go">' in p and '<span class="op">:=</span>' in p
+    assert 'href="#cb' not in p
+
+
 def test_links_go_to_their_pages(site):
     ids = {}
     for f in site.rglob("index.html"):
