@@ -160,6 +160,9 @@ def norm_text(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip())
 
 
+_BARE = re.compile(r"\\[A-Za-z]+|\\?[^\sA-Za-z0-9{}\\$]")     # one sign or one command: <, =, \le, \cdot
+
+
 def symbols(cell: str) -> list[str]:
     """The symbols of a cell of the column Symbol, in normal form."""
     out: list[str] = []
@@ -172,6 +175,9 @@ def symbols(cell: str) -> list[str]:
         for part in (p for q in _top_split(body, ";") for p in _top_split(q, ",")):
             part = part.strip()
             if not part:
+                continue
+            if _BARE.fullmatch(part):
+                out.append(part)      # a sign on its own, as $<$ or $\\le$, is the symbol of the row
                 continue
             if re.search(r"\\in(?![A-Za-z])|\\subset|\\le(?![A-Za-z])|\\ge(?![A-Za-z])|<|>", part):
                 continue      # t \in [0, 1] qualifies the symbol before it
@@ -186,7 +192,7 @@ def symbols(cell: str) -> list[str]:
         w = norm_text(w)
         if w:
             out.append(w)
-    return [s for s in out if s and s != r"\dots" and re.search(r"[A-Za-z0-9]", s)]
+    return [s for s in out if s and s != r"\dots" and (re.search(r"[A-Za-z0-9]", s) or _BARE.fullmatch(s))]
 
 
 # ------------------------------------------------------------------ meanings

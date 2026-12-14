@@ -35,6 +35,9 @@ def test_symbols_of_a_cell():
     assert notation.symbols("$B_{i,n}(t)$") == notation.symbols("$B_{i,n}(u)$") == ["B_{i,n}(·)"]
     assert notation.symbols("$t \\in [0, 1]$") == []
     assert notation.symbols("In, On, Out") == ["In", "On", "Out"]
+    # a sign on its own is the symbol of its row
+    signs = ("$=$", "$<$", "$>$", "$\\le$", "$+$")
+    assert [notation.symbols(c) for c in signs] == [["="], ["<"], [">"], ["\\le"], ["+"]]
 
 
 def test_same_meaning_in_other_words():
