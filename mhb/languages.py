@@ -133,14 +133,22 @@ class FileState:
     recorded: str = "" # the hash in the translated file
     hash: str = ""     # the hash of the English file now
 
+    @property
+    def behind(self) -> bool:
+        """A draft whose English file has changed since the translator read it."""
+        return self.state == "draft" and self.recorded != self.hash
+
 
 def sources(vol) -> list[str]:
     """The English files of a volume, relative to the root, in the order of the book."""
-    out = [vol.yaml_rel] + [f.rel for f in vol.front]
+    def rel(f) -> str:
+        return f.source or f.rel        # a translated file keeps the path of its English file
+
+    out = [vol.yaml_rel] + [rel(f) for f in vol.front]
     for ch in vol.chapters:
         out.append(ch.yaml_rel)
-        out += [f.rel for f in ch.files] + ([ch.solutions.rel] if ch.solutions else [])
-    return out + [f.rel for f in vol.back]
+        out += [rel(f) for f in ch.files] + ([rel(ch.solutions)] if ch.solutions else [])
+    return out + [rel(f) for f in vol.back]
 
 
 def translated(lang: Language, rel: str) -> str:
@@ -178,11 +186,26 @@ def status(book, lang: Language, codes: list[str] | None = None) -> dict[str, li
 
 
 def summary(states: list[FileState]) -> str:
-    """"7 of 12 current (58%), 2 stale, 1 draft, 2 missing"."""
+    """"7 of 12 current (58%), 2 stale, 1 draft, 2 missing"; a draft of an older English text is "behind"."""
     n = {s: sum(1 for f in states if f.state == s) for s in STATES}
     share = round(100 * n["current"] / len(states)) if states else 0
-    rest = ", ".join(f"{n[s]} {s}" for s in STATES[1:] if n[s])
-    return f"{n['current']} of {len(states)} current ({share}%)" + (f", {rest}" if rest else "")
+    rest = [f"{n[s]} {s}" + (f" ({b} behind)" if s == "draft" and (b := sum(f.behind for f in states)) else "")
+            for s in STATES[1:] if n[s]]
+    return f"{n['current']} of {len(states)} current ({share}%)" + (f", {', '.join(rest)}" if rest else "")
+
+
+def counts(states: list[FileState]) -> dict[str, int]:
+    """The count of files in each state, and of drafts that are behind."""
+    out = {s: sum(1 for f in states if f.state == s) for s in STATES}
+    out["behind"] = sum(f.behind for f in states)
+    out["total"] = len(states)
+    return out
+
+
+def whole(states: list[FileState]) -> bool:
+    """A volume that a release of the language may include: every file is there, and each one translates the English
+    text as it is now. A draft (not reviewed) is allowed; the copyright page then says so."""
+    return bool(states) and all(f.state in ("current", "draft") and not f.behind for f in states)
 
 
 def strings_done(root: str, lang: Language) -> tuple[int, int]:

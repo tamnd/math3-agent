@@ -24,6 +24,11 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    (R005, a warning) and keeps to the schema of refs.py (R006), the list of languages is well formed (S003), and the
    strings of each language agree with English (I003, in languages.py).
 
+With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
+i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
+and the text rules W001 and S005), the faults that the converter finds in them (R002), the terms of the concept
+registry (I002, a warning), and the strings (I003).
+
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
 
@@ -186,7 +191,7 @@ def _records(book: Book, diags: Diags):
                        hint if "the field" in msg else "")
 
 
-def allowances(book: Book, diags: Diags) -> tuple[Diags, list[Allowance]]:
+def allowances(book: Book, diags: Diags, files=None) -> tuple[Diags, list[Allowance]]:
     """Drop the diagnostics that a comment on the line before allows. A comment with no reason is a fault, and a
     comment that allows nothing is a warning."""
     texts: dict[str, list[str]] = {}
@@ -210,7 +215,7 @@ def allowances(book: Book, diags: Diags) -> tuple[Diags, list[Allowance]]:
             found[(d.path, d.line - 1)] = Allowance(a.path, a.line, a.codes, a.reason, a.used + 1)
             continue
         keep.append(d)
-    for _, rel in _files(book):
+    for _, rel in (_files(book) if files is None else files):
         for i, ln in enumerate(lines(rel), 1):
             if "mhb:allow" not in ln:
                 continue
@@ -227,7 +232,10 @@ def allowances(book: Book, diags: Diags) -> tuple[Diags, list[Allowance]]:
 
 def check(book: Book, codes: list[str] | None = None) -> Diags:
     """All diagnostics of the volumes `codes` (all volumes when None). The loader and the first pass always read the
-    whole series, because references cross volumes. The allowances are in the attribute `allowed` of the result."""
+    whole series, because references cross volumes. The allowances are in the attribute `allowed` of the result.
+    A translated book gives the checks of its language instead."""
+    if book.lang is not None:
+        return check_lang(book, codes)
     _style(book, book.diags)
     book.collect()
     cited: set[str] = set()
@@ -262,3 +270,26 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
 
 def counts(diags: Diags) -> tuple[int, int]:
     return sum(d.level == FAULT for d in diags), sum(d.level == WARNING for d in diags)
+
+
+def check_lang(book: Book, codes: list[str] | None = None) -> Diags:
+    """The checks of a translation (`mhb check --lang vi`): the checks of translation.py on the translated files, the
+    faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), and the strings
+    of the languages (I003). The diagnostics of the English files are the business of `mhb check`."""
+    from . import translation
+
+    lang = book.lang
+    translation.check(book, lang, codes, book.diags)
+    book.collect()
+    for v in book.volumes:
+        if codes is not None and v.code not in codes:
+            continue
+        _, _, conv = book.markdown(v)
+        translation.terms(book, v, conv, book.diags)
+    languages.check_strings(book.root, book.diags)
+    mine = (f"i18n/{lang.folder}/", "mhb/i18n/")
+    found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
+    kept, allowed = allowances(book, found, list(translation.files(book.root, lang)))
+    out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
+    out.allowed = allowed
+    return out

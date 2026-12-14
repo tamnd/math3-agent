@@ -73,6 +73,8 @@ class File:
     body: str
     line0: int       # the line of the file where the body starts
     text: str        # the whole file
+    source: str = ""        # in a translated book: the English file that this file translates
+    fallback: bool = False  # in a translated book: the English file, because the translation is missing
 
     @property
     def title(self) -> str:
@@ -134,6 +136,8 @@ class Volume:
     planned: list[str] = field(default_factory=list)     # the chapter folders of volume.yaml not written yet
     front: list[File] = field(default_factory=list)
     back: list[File] = field(default_factory=list)
+    lang: str = "en"         # the language of the text (translation.py swaps in the translated files)
+    translation: dict = field(default_factory=dict)   # in a translated book: the count of files in each state
 
     @property
     def dirname(self) -> str:

@@ -61,9 +61,11 @@ def cmap(name: str) -> frozenset:
 
 
 class Fallback:
-    def __init__(self):
+    def __init__(self, keep: str = ""):
+        """`keep`: letters that stay in the text font, though not every font of TEXT_FONTS has them."""
         ensure_fonts()
         self.common = set.intersection(*(set(cmap(f)) for f in TEXT_FONTS))
+        self.common |= {ord(c) for c in keep if ord(c) in cmap(TEXT_FONTS[0])}
         self.memo: dict[str, str | None] = {}
         self.missing: dict[str, int] = {}
 

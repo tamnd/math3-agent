@@ -271,6 +271,7 @@ class Converter:
                  codes: set[str] | None = None):
         self.volume = volume            # content.Volume
         self.s = strings
+        self.text_lang = strings.lang    # the language of the file being converted
         self.state = state
         self.labels = state.labels
         self.refs = refs
@@ -370,6 +371,7 @@ class Converter:
         """Convert the body of a file. `role` is section, index, part (notes, summary, exercises), solutions, front
         or back."""
         self._path, self._line0 = f.rel, f.line0
+        self.text_lang = "en" if getattr(f, "fallback", False) else self.s.lang   # an untranslated file stays English
         self.role = role
         self._link = None
         return self.text(f.body)
@@ -426,7 +428,12 @@ class Converter:
             self.fault(i, "C003", f"[[{cid}]] names no concept of the registry",
                        "add the concept to concepts/<shelf>.yaml, or correct the id")
             return alias or cid.replace("-", " ")
-        text = alias or c.term_of(self.s.lang)
+        lang = self.text_lang
+        text = alias or c.term_of(lang)
+        if not alias and lang not in c.term:
+            self.warn(i, "I002", f"[[{cid}]] has no {self.s.lang} term in the registry, so it prints the English "
+                      f"term {text}", f"write [[{cid}|...]] with the word of the text, or add `term: {self.s.lang}:` "
+                      f"to {cid} in {c.path}")
         h = c.home
         if h is None:
             if forward:
@@ -524,7 +531,23 @@ class Converter:
         return ln
 
     def _bold(self, text: str, i: int, col: int):
-        """C001: a bold term is the term of a concept whose home is this section."""
+        """C001: a bold term is the term of a concept whose home is this section. In another language the term is the
+        one of that language in the registry (I002, a warning); a concept with no term in the language takes any bold
+        text at its home."""
+        lang = self.text_lang
+        if lang != "en":
+            from .concepts import norm
+            mine = self.concepts.homed_in(self.here)
+            hit = [c for c in mine if lang in c.term and norm(text) in {norm(x) for x in c.names(lang)}]
+            free = [c for c in mine if lang not in c.term and c.id not in self.bolded]
+            if hit or free:
+                self.bolded.update(c.id for c in (hit or free[:1]))
+                return
+            want = ", ".join(f"**{c.term[lang]}** ({c.id})" for c in mine if lang in c.term)
+            self.warn(i, "I002", f"the bold term {text} is not the {lang} term of a concept homed here" +
+                      (f"; the registry has {want}" if want else ""),
+                      "use the term of the concept registry, or do not make the text bold", col=max(col, 1))
+            return
         cs = self.concepts.find(text)
         mine = [c for c in cs if c.home and c.home.key == self.here]
         if mine:

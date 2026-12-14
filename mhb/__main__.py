@@ -1,7 +1,7 @@
 """mhb: check the source of the handbook and build its volumes.
 
-    mhb check  [--volume A1,A2|all] [--format text|json|github] [--allowed]
-    mhb build  [--volume A1|all] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
+    mhb check  [--volume A1,A2|all] [--lang vi] [--format text|json|github] [--allowed]
+    mhb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
     mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL]
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
@@ -70,14 +70,19 @@ def edition_warning(root: str) -> str:
     return f"mhb: warning: EDITION pins math3-agent {pin}, but this is mhb {__version__}"
 
 
-def load(args):
+def load(args, lang: str = ""):
+    """The book of the handbook, in the language of --lang (English by default)."""
     from .book import Book
     root = find_root(args.root)
     if not os.path.isdir(os.path.join(root, "content")):
         raise SystemExit(f"mhb: {root} has no content/ folder; give the handbook with --root")
     if w := edition_warning(root):
         print(w, file=sys.stderr)
-    return Book(root)
+    lang = lang or getattr(args, "lang", "en") or "en"
+    try:
+        return Book(root, lang)
+    except ValueError as e:
+        raise SystemExit(f"mhb: {e}") from None
 
 
 def pick(book, which: str):
@@ -145,7 +150,7 @@ def cmd_i18n(args) -> int:
     """Print the state of the translation of each volume in each language, and with --files the state of each file
     that is not current."""
     from . import languages
-    book = load(args)
+    book = load(args, "en")
     langs = languages.load(book.root)[1:]
     if args.lang != "all":
         want = {t.strip().lower() for t in args.lang.split(",")}
@@ -158,12 +163,14 @@ def cmd_i18n(args) -> int:
         done, total = languages.strings_done(book.root, lang)
         print(f"{lang.tag} {lang.name} ({lang.state}): {done} of {total} strings")
         for code, files in languages.status(book, lang, codes).items():
-            print(f"  {code}: {languages.summary(files)}")
+            ready = "; a release includes it" if languages.whole(files) else ""
+            print(f"  {code}: {languages.summary(files)}{ready}")
             if not args.files:
                 continue
             for f in files:
-                if f.state == "stale":
-                    print(f"    stale    {f.path}: from {f.recorded}, the English file is now {f.hash}")
+                if f.state == "stale" or f.behind:
+                    print(f"    {'behind' if f.behind else 'stale':8} {f.path}: from {f.recorded or 'no hash'}, "
+                          f"the English file is now {f.hash}")
                 elif f.state != "current":
                     print(f"    {f.state:8} {f.path}: source_hash {f.hash}")
     return 0
@@ -184,7 +191,7 @@ def builder_hash() -> str:
 
 def volume_key(book, v, md: str, fmts: set[str], version: str, date: str) -> str:
     h = hashlib.sha256()
-    for part in (builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, version, date, md):
+    for part in (builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, v.lang, version, date, md):
         h.update(part.encode())
         h.update(b"\0")
     for f in sorted(glob.glob(os.path.join(book.figdir(v), "*"))):   # the figures
@@ -210,13 +217,15 @@ def cmd_build(args) -> int:
         if failed:
             print(f"{v.code}: figures that failed: {', '.join(failed)}", file=sys.stderr)
         md, info, _ = book.markdown(v)
-        d = os.path.join(out, v.code)
+        if book.lang is not None:
+            info["translation"] = dict(v.translation)
+        d = os.path.join(out, v.code if book.lang is None else f"{v.code}-{book.lang.folder}")
         os.makedirs(d, exist_ok=True)
         name = out_name(v, version)
         cdir = ""
         if not args.no_cache and "tex" not in fmts:
             key = volume_key(book, v, md, fmts, version, date)
-            cdir = os.path.join(book.root, ".cache", "build", f"{v.code}-{key}")
+            cdir = os.path.join(book.root, ".cache", "build", f"{os.path.basename(d)}-{key}")
             if all(os.path.exists(os.path.join(cdir, f"main.{e}")) for e in ("pdf", "epub") if e in fmts):
                 for ext in ("pdf", "epub"):
                     if ext in fmts:
@@ -263,6 +272,7 @@ def main(argv=None) -> int:
     c.add_argument("--volume", default="all")
     c.add_argument("--format", choices=("text", "json", "github"), default="text")
     c.add_argument("--allowed", action="store_true", help="list the mhb:allow comments and what each allows")
+    c.add_argument("--lang", default="en", help="check the translation into this language (as vi) instead of English")
     b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
     b.add_argument("--volume", default="all")
     b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")
@@ -270,6 +280,8 @@ def main(argv=None) -> int:
     b.add_argument("--date", default="", help="the date on the title page (default today)")
     b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
     b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume")
+    b.add_argument("--lang", default="en", help="build the volume in this language (as vi): the English volume with "
+                   "the translated text, and English where a file is not translated yet")
     f = sub.add_parser("figs", parents=[common],
                        help="draw the figures of figs/<code>/ beside their programs and into .cache/figs/")
     f.add_argument("--volume", default="all")

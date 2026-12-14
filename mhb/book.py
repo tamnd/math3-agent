@@ -32,6 +32,13 @@ class Book:
         self.series = self.content.series
         self.volumes = self.content.volumes
         self.s = Strings(lang, root=self.root)
+        self.lang = None              # languages.Language of a translated book, None for English
+        if lang != "en":
+            from . import languages, translation
+            self.lang = languages.language(lang, self.root)
+            if self.lang is None or self.lang.state == "source":
+                raise ValueError(f"no language {lang} to translate into in i18n/languages.yaml")
+            translation.overlay(self.content, self.lang, self.diags)
         self.refs = Refs(os.path.join(self.root, "refs"))
         self.state = State()
         self.lean_file: dict | None = None   # lean/book.json as it is, or None when there is none
@@ -94,7 +101,7 @@ class Book:
             conv.start_chapter("", f"front-{f.slug}")
             conv.at("", (vi, 0, 0))
             out.append(conv.heading(1, f, "", f"sec:{f.slug}"))
-            out.append(conv.file(f, "front"))
+            out.append(self._untranslated(f) + conv.file(f, "front"))
             if not conv.collect:
                 out.append(self._works_list(self._works(conv.cited, conv, f.rel), f"works-{f.slug}"))
         for ch in v.chapters:
@@ -106,7 +113,7 @@ class Book:
             conv.at(concepts.file_key(v.code, "99-back", os.path.basename(f.path)), (vi, 10**6, i))
             out.append(conv.heading(1, File(f.path, f.rel, {**f.fm, "title": title}, f.body, f.line0, f.text), "",
                                     f"sec:{f.slug}"))
-            out.append(conv.file(f, "back"))
+            out.append(self._untranslated(f) + conv.file(f, "back"))
             if not conv.collect:
                 out.append(self._works_list(self._works(conv.cited, conv, f.rel), f"works-{letter}"))
         if not conv.collect:
@@ -122,18 +129,18 @@ class Book:
         out = [conv.heading(1, head, n, ch.label)]
         if ch.index:
             conv.at(concepts.file_key(v.code, ch.folder, "index.md"), (vi, ch.num, concepts.INDEX))
-            out.append(conv.file(ch.index, "index"))
+            out.append(self._untranslated(ch.index) + conv.file(ch.index, "index"))
         for k, f in enumerate(ch.sections, 1):
             conv.at(concepts.file_key(v.code, ch.folder, os.path.basename(f.path)), (vi, ch.num, k))
             out.append(conv.heading(2, f, f"{n}.{k}", f"sec:{f.slug}"))
-            out.append(conv.file(f, "section"))
+            out.append(self._untranslated(f) + conv.file(f, "section"))
         conv.sec = n
         conv.at(f"{v.code}/{ch.folder}/parts", (vi, ch.num, concepts.PARTS))
         for f, part in ((ch.notes, "notes"), (ch.summary, "summary"), (ch.exercises, "exercises")):
             if f is None:
                 continue
             out.append(conv.heading(2, f, "", ident=f"{part}-{n}"))
-            out.append(conv.file(f, "part"))
+            out.append(self._untranslated(f) + conv.file(f, "part"))
         if ch.solutions:
             conv.file(ch.solutions, "solutions")   # the blocks go to the appendix and the answers below
         if not conv.collect:
@@ -143,6 +150,15 @@ class Book:
             keys = list(conv.cited) + [k for k in ch.sources if k not in conv.cited]
             out.append(self._works_list(self._works(keys, conv, ch.yaml_rel), f"works-{n}"))
         return "\n\n".join(x for x in out if x.strip())
+
+    def _untranslated(self, f: File) -> str:
+        """The note before a file that stays English in a translated book: "not translated yet", with a mark in the
+        margin of the PDF."""
+        if not f.fallback or self.lang is None:
+            return ""
+        return ("::: {.untranslated latex-env=\"mhbuntranslated\"}\n"
+                f"[{self.s('i18n.untranslated_mark')}]{{.untranslatedmark latex-cmd=\"mhbuntranslatedmark\"}} "
+                f"{self.s('i18n.untranslated')}\n:::\n\n")
 
     def _works(self, keys: list[str], conv: Converter, rel: str) -> list[str]:
         """The entries of the works with these keys (for a chapter: those it cites, in the order of the text, then
@@ -183,5 +199,6 @@ class Book:
 
 
 def out_name(v: Volume, version: str) -> str:
-    """The file name of a volume without its extension: A1-linear-algebra-0.4.0."""
-    return f"{v.code}-{v.slug}-{version}"
+    """The file name of a volume without its extension: A1-linear-algebra-0.4.0, and A1-linear-algebra-0.4.0-vi in
+    another language."""
+    return f"{v.code}-{v.slug}-{version}" + ("" if v.lang == "en" else f"-{v.lang.lower()}")

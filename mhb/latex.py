@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import time
+import unicodedata
 
 from . import budget, codestyle
 from .book import Book
@@ -45,7 +46,42 @@ def copyright_text(book: Book, vol: Volume, version: str, date: str) -> list[str
               edition=s("book.edition", version=version)),
             s("book.copyright", year=date[:4], author=se.author, license=se.license),
             s("book.prerequisites", list=pre) if pre else s("book.no_prerequisites"),
-            s("book.built", date=date, version=version)]
+            s("book.built", date=date, version=version)] + translation_notes(book, vol)
+
+
+def translation_notes(book: Book, vol: Volume) -> list[str]:
+    """In a translated volume: a note when a reviewer has not read the translation yet, and in a draft build a note
+    on the files that stay English or follow an older English text."""
+    t, s = vol.translation, book.s
+    if book.lang is None or not t:
+        return []
+    out = []
+    if t.get("draft") or t.get("stale"):
+        out.append(s("i18n.unreviewed"))
+    if t.get("missing"):
+        out.append(s("i18n.incomplete", missing=t["missing"], total=t["total"]))
+    if t.get("behind") or t.get("stale"):
+        out.append(s("i18n.behind", count=t.get("behind", 0) + t.get("stale", 0)))
+    return out
+
+
+# The settings of main.tex for each language other than English. Vietnamese writes words of one syllable, and a
+# syllable is never split at the end of a line: no hyphenation, and more stretch between words instead. Libertinus
+# Serif Bold Italic lacks Ơ, ơ, Ư and ư, so the bold italic (bold terms in the italic body of a theorem) is the
+# Semibold Italic of Libertinus 7.051, which mhb ships in tex/ under the SIL Open Font License.
+LANG_TEX = {
+    "vi": r"""\setmainfont{LibertinusSerif}[Extension=.otf,UprightFont=*-Regular,ItalicFont=*-Italic,
+  BoldFont=*-Bold,BoldItalicFont=*-SemiboldItalic,Scale=1.0,Numbers=Proportional]
+\lefthyphenmin=62 \righthyphenmin=62 \emergencystretch=3em
+\AtBeginDocument{\lefthyphenmin=62 \righthyphenmin=62 }
+""",
+}
+LANG_FILES = {"vi": ["LibertinusSerif-SemiboldItalic.otf"]}
+# the letters of each language that the text fonts have, though the mono font lacks some: not sent to a fallback font,
+# so that they keep the bold and the italic of the text around them
+VIETNAMESE = "".join(chr(o) for o in [*range(0xC0, 0x1B1), *range(0x1EA0, 0x1EFA)]
+                     if unicodedata.category(chr(o)).startswith("L"))
+LANG_LETTERS = {"vi": VIETNAMESE}
 
 
 def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
@@ -60,7 +96,7 @@ def main_tex(book: Book, vol: Volume, version: str, date: str) -> str:
 \RequirePackage{{xcolor}}
 \definecolor{{mhbaccent}}{{HTML}}{{{shelf_hue(vol.code)}}}
 \usepackage{{math3}}
-\renewcommand\mhbcontentsname{{{tex(s("book.contents"))}}}
+{LANG_TEX.get(vol.lang, "")}\renewcommand\mhbcontentsname{{{tex(s("book.contents"))}}}
 \renewcommand\mhbfigurename{{{tex(s("kind.figure"))}}}
 \renewcommand\mhbfigmissing{{{tex(s("figure.missing"))}}}
 \renewcommand\mhbvolumeline{{{volume}\enspace·\enspace {title}}}
@@ -218,7 +254,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
     body = body.replace("\\begin{verbatim}", "\\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\\small]")
     body = body.replace("\\end{verbatim}", "\\end{Verbatim}")
     t1 = time.time()
-    fb = Fallback()
+    fb = Fallback(keep=LANG_LETTERS.get(vol.lang, ""))
     body = fb.apply(body)
     body = brace_scripts(body)
     body = break_names(body)
@@ -237,6 +273,8 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
     open(os.path.join(outdir, "main.tex"), "w").write(main_tex(book, vol, version, date))
     shutil.copy(asset("tex", "math3.sty"), outdir)
     open(os.path.join(outdir, "mhbcode.tex"), "w").write(codestyle.latex())
+    for f in LANG_FILES.get(vol.lang, []):
+        shutil.copy(asset("tex", f), outdir)
     s = book.s
     cover_png(vol, book.series.title, book.series.author, s("book.volume", code=vol.code),
               s("book.edition", version=version), os.path.join(outdir, "cover.png"))
@@ -257,6 +295,6 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
                 info["pages"] = int(next(l.split()[-1] for l in out.splitlines() if l.startswith("Pages")))
             except Exception:
                 pass
-            if r.returncode == 0 and info.get("pages"):
+            if r.returncode == 0 and info.get("pages") and vol.lang == "en":
                 budget.record(book.root, vol, toc, info["pages"])   # for the budget check (B001, B002)
     return info

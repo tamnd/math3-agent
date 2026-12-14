@@ -229,16 +229,59 @@ def entries(places: list[Place], case: Counter) -> dict[str, Entry]:
     return out
 
 
-def sort_key(s: str) -> str:
+def sort_key(s: str, lang: str = "en") -> str:
+    if lang == "vi":
+        return _vi_key(s)
     s = unicodedata.normalize("NFKD", _MATH.sub("", s))
     s = "".join(c for c in s if not unicodedata.combining(c))
     return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
 
 
-def letter(s: str) -> str:
+def letter(s: str, lang: str = "en") -> str:
     """The letter of the group of an entry; "" for the group of symbols, which comes first."""
+    if lang == "vi":
+        first = _vi_letters(s)[:1]
+        return unicodedata.normalize("NFC", first[0][0] + first[0][1]).upper() if first else ""
     k = sort_key(s)
     return k[:1].upper() if k[:1].isalpha() else ""
+
+
+# The order of the Vietnamese alphabet (the letters f, j, w and z of foreign words where the Latin alphabet has them),
+# and of the tones: none, grave (huyền), hook (hỏi), tilde (ngã), acute (sắc), dot below (nặng). A letter with a
+# breve, a circumflex or a horn is a letter of its own; the tones only order words that are the same without them.
+# This is the order of Vietnamese dictionaries and of the Vietnamese collation of Unicode CLDR.
+_VI_ALPHABET = ["a", "a\u0306", "a\u0302", "b", "c", "d", "đ", "e", "e\u0302", "f", "g", "h", "i", "j", "k", "l", "m",
+                "n", "o", "o\u0302", "o\u031b", "p", "q", "r", "s", "t", "u", "u\u031b", "v", "w", "x", "y", "z"]
+_VI_RANK = {x: k for k, x in enumerate(_VI_ALPHABET)}
+_VI_MARKS = "\u0306\u0302\u031b"
+_VI_TONES = "\u0300\u0309\u0303\u0301\u0323"
+
+
+def _vi_letters(s: str) -> list[tuple[str, str, int]]:
+    """The letters and digits of a text, each as (base, letter mark, tone)."""
+    s = unicodedata.normalize("NFD", text_only(_MATH.sub("", s)).lower())
+    out: list[tuple[str, str, int]] = []
+    for c in s:
+        if unicodedata.combining(c):
+            if out and c in _VI_MARKS:
+                b, _, t = out[-1]
+                out[-1] = (b, c, t)
+            elif out and c in _VI_TONES:
+                b, m, _ = out[-1]
+                out[-1] = (b, m, _VI_TONES.index(c) + 1)
+        elif c.isalnum() or c == " ":
+            out.append((c, "", 0))
+    while out and out[0][0] == " ":
+        out.pop(0)
+    return out
+
+
+def _vi_key(s: str) -> str:
+    """The key of a Vietnamese entry: the letters in the order of the alphabet, then the tones."""
+    letters = _vi_letters(s)
+    first = "".join(c if c == " " or c.isdigit() else chr(0x100 + _VI_RANK.get(c + m, 0x80 + ord(c) % 0x7000))
+                    for c, m, _ in letters)
+    return first.rstrip() + "\x01" + "".join(str(t) for c, _, t in letters if c != " ")
 
 
 def preview(p: Place, places: list[Place]) -> bool:
@@ -290,13 +333,14 @@ def appendix(places: list[Place], case: Counter, s, see: dict[str, str] | None =
     if not es:
         return ""
     add_see(es, see or {})
-    order = sorted(es.values(), key=lambda e: (letter(e.text) != "", sort_key(e.text), e.text))
+    lang = getattr(s, "lang", "en")
+    order = sorted(es.values(), key=lambda e: (letter(e.text, lang) != "", sort_key(e.text, lang), e.text))
     pdf = ["\\begin{mhbindex}"]
     epub = []
     head = None
     word = s("index.see")
     for e in order:
-        g = letter(e.text)
+        g = letter(e.text, lang)
         if g != head:
             head = g
             g = g or s("index.symbols")
@@ -308,7 +352,7 @@ def appendix(places: list[Place], case: Counter, s, see: dict[str, str] | None =
             continue
         pdf.append(f"\\mhbidx{{{tex(e.text)}}}{{{_pdf_pages(e)}}}")
         epub.append(f"{e.text} {_epub_refs(e)}".rstrip())
-        for sub in sorted(e.subs.values(), key=lambda x: (sort_key(x.text), x.text)):
+        for sub in sorted(e.subs.values(), key=lambda x: (sort_key(x.text, lang), x.text)):
             pdf.append(f"\\mhbidxsub{{{tex(sub.text)}}}{{{_pdf_pages(sub)}}}")
             epub.append(f" {sub.text} {_epub_refs(sub)}".rstrip())
     pdf.append("\\end{mhbindex}")

@@ -1,0 +1,9 @@
+title: Tính chẵn lẻ
+budget: 10
+concepts: [even-number, odd-number, parity]
+figures: [z0-pairs]
+sources: [euclid, joyce1996]
+source: content/Z0-even-and-odd/01-parity/chapter.yaml
+source_hash: b04605c4
+translator: the tests of mhb
+reviewed_by: ""

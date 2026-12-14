@@ -83,6 +83,13 @@ book.no_prerequisites: This volume has no prerequisites.
 figure.missing: figure not drawn
 book.about: About this book
 
+# a volume in another language (mhb build --lang vi)
+i18n.untranslated_mark: Not translated
+i18n.untranslated: This part is not translated yet, so it is in English.
+i18n.unreviewed: This translation is a draft. A reviewer has not read it yet.
+i18n.incomplete: "This is a draft build: {missing} of {total} files are not translated yet, and they are in English."
+i18n.behind: "{count, plural, one {# file translates} other {# files translate}} an older version of the English text."
+
 # the web reader (mhb site pages)
 site.home: Home
 site.read: Read

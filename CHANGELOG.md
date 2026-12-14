@@ -4,6 +4,24 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+### Added
+
+- `--lang` for `mhb check` and `mhb build`. A translated book is the English book, with its structure, labels, numbers, figures, references, concept graph and Lean ties, and the prose of each file comes from `i18n/<folder>/` when that file exists. A file with no translation stays English, with the note "Chưa dịch" (not translated) before it and a mark in the margin of the PDF.
+- `mhb build --volume X --lang vi` writes `<code>-<slug>-<version>-vi.pdf` and `.epub`. English keeps its names. The figures stay English for now.
+- The copyright page of a translated volume says when a reviewer has not read the translation yet, and in a draft build how many files stay English and how many follow an older English text.
+- `mhb check --lang vi` checks the translated files. I001 (fault): the same blocks, kinds, labels and attributes in the same order, the same headings with attributes, display math and code, the same cross references, citations and concept references in each stretch of prose, and a full front matter (`source`, `source_hash`, `translator`, `reviewed_by`); a YAML file keeps every English key but `title`; a file that translates no English file. I002 (warning): a bold term at a home that is not the term of the language in `concepts/<shelf>.yaml`, or a `[[id]]` whose concept has no term in the language. I004: a word of `i18n/<folder>/banned.yaml`. I005: text that is not in Unicode NFC. The text rules (dashes, the ellipsis character) and R002 apply to the translated files too.
+- `mhb/i18n/vi/strings.yaml` translates every message: Định lý, Chứng minh, Trong Lean, Mục lục, Chỉ mục, and the words of the website.
+- Vietnamese typography: no hyphenation, Libertinus Serif with the semibold italic of Libertinus 7.051 for bold italic (the bold italic has no Ơ, ơ, Ư, ư), Vietnamese letters kept in the text font inside code, `lang="vi"` and `xml:lang="vi"` in the EPUB, and an index in the Vietnamese order of letters and tones.
+- `mhb release` builds the volumes that are whole in each `active` or `released` language and attaches `<code>-<slug>-vi.pdf` and `.epub`. A volume is whole when every file is translated, no file is stale, no draft follows an older English text, and `mhb check --lang` gives no fault in it. A draft that no reviewer has read is allowed. The notes have a section on each language.
+- `mhb i18n status` says "behind" for a draft of an older English text, and says when a release can include a volume.
+- Z0 has a Vietnamese translation of some of its files in `testdata/handbook/i18n/vi/`. The other files test the fallback to English. `tests/test_translation.py` tests the fallback, each check and the build.
+
+### Changed
+
+- `vi` in `mhb/i18n/languages.yaml` now has Libertinus Serif as its text font.
+
 ## [0.1.11] - 2026-12-15
 
 ### Changed
@@ -155,7 +173,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.0...HEAD
+
+[0.2.0]: https://github.com/tamnd/math3-agent/compare/v0.1.11...v0.2.0
+
+[0.1.11]: https://github.com/tamnd/math3-agent/compare/v0.1.10...v0.1.11
 
 [0.1.10]: https://github.com/tamnd/math3-agent/compare/v0.1.9...v0.1.10
 

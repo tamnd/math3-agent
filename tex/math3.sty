@@ -219,6 +219,9 @@
 % \mhbhomeref{A1 §3.2}: the home of a concept, at its first use in a chapter, in the outer margin
 \RequirePackage{marginnote}
 \newcommand\mhbhomeref[1]{\marginnote{\raggedright\footnotesize\sffamily\color{mhbmuted}#1}}
+% a file that a translated book prints in English: a note before it, with a mark in the outer margin
+\newenvironment{mhbuntranslated}{\par\addvspace{4pt}\noindent\small\itshape\color{mhbmuted}}{\par\addvspace{6pt}}
+\newcommand\mhbuntranslatedmark[1]{\marginnote{\raggedright\footnotesize\sffamily\bfseries\upshape\color{mhbaccentdark}#1}}
 \newcommand\mhbsthead[1]{{\upshape\sffamily\bfseries\color{mhbaccentdark}#1}}
 % the end of a proof: the square at the right of the last line, or on a new line if it does not fit
 \newcommand\mhbqed[1]{\ifhmode\unskip\nobreak\hfil\penalty50\hskip1em\null\nobreak\hfil{\upshape#1}%

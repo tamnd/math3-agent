@@ -1,0 +1,112 @@
+# The fixed words of the PDF, the EPUB and the web reader in Vietnamese. Each key is a message of
+# mhb/i18n/en/strings.yaml, with the same values in braces. Vietnamese has one plural form, "other";
+# a case such as =1 still picks an exact number.
+
+kind.definition: Định nghĩa
+kind.theorem: Định lý
+kind.proposition: Mệnh đề
+kind.lemma: Bổ đề
+kind.corollary: Hệ quả
+kind.example: Ví dụ
+kind.remark: Nhận xét
+kind.algorithm: Thuật toán
+kind.exercise: Bài tập
+kind.figure: Hình
+kind.equation: Công thức
+kind.section: Mục
+kind.chapter: Chương
+kind.appendix: Phụ lục
+kind.pitfall: Lỗi thường gặp
+kind.check: Tự kiểm tra
+kind.answer: Đáp án
+kind.proof: Chứng minh
+kind.informal: Nói đơn giản
+kind.solution: Lời giải
+kind.hint: Gợi ý
+kind.lean: Trong Lean
+
+note.parents: Dành cho phụ huynh
+note.teachers: Dành cho giáo viên
+note.history: Bạn có biết?
+
+ref.other_volume: "{volume}, {ref}"
+ref.equation: ({number})
+ref.number: "{word} {number}"
+ref.unnumbered: "{word} trong Mục {section}"
+
+stmt.head: "{word} {number}"
+exercise.lean: Lean
+exercise.compute: Tính trên máy
+exercise.stars: "{level, plural, =1 {★} =2 {★★} =3 {★★★} other {★★★★}}"
+answers.title: Đáp án
+answers.of: Mục {number}
+solution.of: "{what} Bài tập {number}"
+lean.name: "Tên trong Lean: {name}"
+lean.complete: Chứng minh trong Lean đã hoàn chỉnh.
+lean.open: Chứng minh trong Lean chưa hoàn chỉnh.
+lean.missing: Phát biểu của {label} có trong math3-lean, nhưng bản book.json này chưa có nó.
+
+chapter.title: Chương {number}
+appendix.title: "Phụ lục {letter}: {title}"
+works_cited: Tài liệu tham khảo
+concept.home: "{volume} §{section}"
+
+solutions.title: Lời giải
+solutions.intro: Phụ lục này có lời giải và gợi ý của các bài tập, theo từng chương. Đầu mỗi lời giải là một liên kết về bài tập của nó.
+notation.title: Ký hiệu
+notation.intro: Phụ lục này liệt kê các ký hiệu của tập sách, cùng ý nghĩa của chúng và mục nơi mỗi ký hiệu xuất hiện lần đầu.
+notation.symbol: Ký hiệu
+notation.meaning: Ý nghĩa
+notation.section: Mục
+notation.chapter: Chương
+notation.latin: Chữ cái Latinh
+notation.greek: Chữ cái Hy Lạp
+notation.other: Ký hiệu khác
+index.title: Chỉ mục
+index.intro: Mỗi thuật ngữ chỉ đến các trang có nó. Trang in đậm là nơi thuật ngữ được định nghĩa.
+index.intro_epub: Mỗi thuật ngữ liên kết đến các mục có nó. Mục in đậm là nơi thuật ngữ được định nghĩa.
+index.symbols: Ký hiệu
+index.see: xem
+index.see_also: xem thêm
+
+book.contents: Mục lục
+book.cover: Bìa
+book.series: Math 3.0
+book.volume: Tập {code}
+book.edition: Phiên bản {version}
+book.draft: Bản nháp
+book.copyright: "Bản quyền © {year} {author}. Cuốn sách này theo giấy phép {license}. Trong khuôn khổ của giấy phép đó, bạn có thể sao chép, sửa đổi và chia sẻ sách với bạn bè, nhóm học và lớp học của bạn."
+book.line: "{series}, {volume}: {title}. {edition}."
+book.built: Được tạo ngày {date} từ mã nguồn của phiên bản {version}.
+book.prerequisites: "Cần học trước tập này: {list}."
+book.no_prerequisites: Tập này không cần kiến thức của tập nào trước nó.
+figure.missing: hình chưa được vẽ
+book.about: Về cuốn sách này
+
+i18n.untranslated_mark: Chưa dịch
+i18n.untranslated: Phần này chưa được dịch, nên còn bằng tiếng Anh.
+i18n.unreviewed: Bản dịch này là bản nháp. Người duyệt chưa đọc lại bản dịch.
+i18n.incomplete: "Đây là bản dựng nháp: {missing} trong {total} tệp chưa được dịch và còn bằng tiếng Anh."
+i18n.behind: "{count, plural, other {# tệp}} dịch từ một phiên bản cũ hơn của văn bản tiếng Anh."
+
+site.home: Trang chủ
+site.read: Đọc
+site.read_title: Đọc Math 3.0
+site.read_intro: Các tập đã có chương được viết. Mỗi chương trên web giống như trong bản PDF, với lời giải và các phát biểu Lean mở ngay tại chỗ.
+site.contents: Mục lục
+site.in_chapter: Trong chương này
+site.of_chapter: "{part} của Chương {num}"
+site.previous: Trang trước
+site.next: Trang tiếp
+site.pager: Trang trước và trang tiếp
+site.source: Mã nguồn
+site.page_source: Mã nguồn của trang này
+site.pdf: PDF
+site.epub: EPUB
+site.download: "Toàn bộ tập sách: {links}."
+site.download_draft: "Bản nháp của toàn bộ tập sách, với các chương đã viết: {links}."
+site.draft: "{written}, bản nháp"
+site.no_release: Bản PDF và EPUB của tập này sẽ có trong lần phát hành đầu tiên của bộ sách.
+site.written: "Đã viết {done, plural, other {# chương}} trên {total}"
+site.all_written: Đã viết đủ {total} chương
+site.built: "Được tạo từ math3-handbook {commit} ngày {date}."

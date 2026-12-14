@@ -32,6 +32,8 @@ mhb build --volume A1 --formats tex                # only the LaTeX, in build/A1
 mhb figs --volume A1                               # draw the figures into .cache/figs/A1/
 mhb number --volume A1                             # list the labels with their numbers
 mhb i18n status --lang vi --files                  # the state of the Vietnamese translation, file by file
+mhb check --lang vi --volume S1                    # the checks of the Vietnamese files of S1
+mhb build --volume S1 --lang vi                    # build/S1-numbers-<version>-vi.pdf and .epub
 ```
 
 `mhb check` prints one line for each problem, in the form that editors read:
@@ -79,7 +81,10 @@ Each problem has a code, a file and a line. A fault makes the check fail; a warn
 | W001 to W006 | Dashes and the ellipsis character, words on the banned list (the handbook's `style/banned.yaml` with `entries:`, else the list of mhb), sentences of more than 35 words, too many passive sentences, informal words, and words banned only in one sense (a warning) |
 | B001, B002 | The page budget of each chapter and volume: a warning at 10% over, a fault at 25% over in pages counted by a build |
 | C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |
+| I001 | With `--lang`: a translated file has the structure of its English file. The blocks, their kinds, labels and attributes, the headings with attributes, the display math and the code come in the same order, and each stretch of prose between them has the same cross references, citations and concept references. The front matter names its English file in `source` and has `source_hash`, `translator` and `reviewed_by`; a YAML file keeps every English key but `title`. A file below `i18n/<folder>/` that translates no English file is also a fault |
+| I002 | With `--lang` (a warning): a bold term at a home is the term of the language in the concept registry (`term: vi:` in `concepts/<shelf>.yaml`), and a `[[id]]` with no text names a concept that has a term in the language |
 | I003 | The strings of each language: each message parses and uses the values of the English message |
+| I004, I005 | With `--lang`: a word of `i18n/<folder>/banned.yaml` (I004), and text that is not in Unicode NFC (I005) |
 | R001 to R006 | Labels, references, citations, released labels, works cited nowhere, figures that come before the text refers to them, and the records of `refs/`. R006 is a fault for a record that is not YAML or whose `key` is not its file name, and a warning for a record with no title, year or authors, with no doi, url, isbn or publisher, or with a field that is not in the schema of `mhb/refs.py` (mhb does not print such a field) |
 | X001 | Each Go listing is a region of a file of `examples/`: the fence gives `file=` and `region=`, the file has the lines `// region <name>` and `// endregion`, and the listing is the same as the lines between them, apart from the indent of the whole listing. The fault gives the first line that differs |
 | L001 | In a volume with `lean_lib`, each definition, theorem, proposition, lemma and corollary has a tie in `lean/book.json` or `lean="none: <reason>"` with a reason, but not both. An entry with `deprecated: true` is no tie. A statement with neither is a warning, because the text does not wait for Lean: the Lean follower adds the tie later. An empty reason, or a tie and a reason, is a fault |
@@ -137,7 +142,25 @@ source_hash: 9c1f4e2a
 reviewed_by: Duc-Tam Nguyen
 ```
 
-`mhb i18n status` gives each file one of four states: missing (no file), draft (no reviewer yet), current (reviewed, and the hash is the hash of the English file now) or stale (reviewed, but the English file has changed since). With `--files` it lists each file that is not current, with the hash to record.
+`mhb i18n status` gives each file one of four states: missing (no file), draft (no reviewer yet), current (reviewed, and the hash is the hash of the English file now) or stale (reviewed, but the English file has changed since). A draft whose hash is not the hash of the English file now is "behind". With `--files` it lists each file that is not current, with the hash to record.
+
+A full front matter of a translated file is:
+
+```yaml
+---
+title: Chẵn và lẻ
+source: content/Z0-even-and-odd/01-parity/01-even-and-odd.md
+source_hash: 2fbb6f33
+translator: <name>
+reviewed_by: ""
+---
+```
+
+`--lang vi` makes the book of a language. It is the English book, with its structure, labels, numbers, figures, references, concept graph and Lean ties, and the prose of each file comes from `i18n/vi/` when that file exists. A file with no translation stays English: the build puts the note "Chưa dịch" (not translated) before it, and in the PDF a mark in the margin. The copyright page says when a reviewer has not read the translation yet, and how many files stay English or follow an older English text. The files of a build are `<code>-<slug>-<version>-vi.pdf` and `.epub`; English keeps its names. The figures stay English for now.
+
+`mhb check --lang vi` checks only the translated files: I001 to I005 above, the text rules (dashes, the ellipsis character), the references of the converter (R002), and the strings (I003). The checks of the English files are the business of `mhb check`.
+
+The Vietnamese PDF has no hyphenation. Its text font is Libertinus Serif, which has every Vietnamese letter; its bold italic has no Ơ, ơ, Ư and ư, so the Vietnamese build takes the semibold italic of Libertinus 7.051 from `tex/` for bold italic. The index sorts terms in the Vietnamese order of letters (a ă â b c d đ e ê ... o ô ơ ... u ư ...), then by tone. The EPUB has `xml:lang="vi"`.
 
 ## The test volume
 
@@ -163,6 +186,8 @@ mhb release v0.1.1 --volume S11  # only some volumes
 ```
 
 It refuses when `mhb check` gives a fault or a build fails; warnings, such as L001 for a statement with no tie yet, do not stop it. The files of the release have stable names without the version, `<code>-<slug>.pdf` and `<code>-<slug>.epub`, so that `https://github.com/tamnd/math3-handbook/releases/latest/download/S11-expressions-and-equations.pdf` always gives the newest file; the website links there. The notes list each volume as complete or as a draft with the count of written chapters, with its pages, figures and exercises, the commit of the handbook and the version of mhb. The command does not need GitHub Actions.
+
+A release also holds the translations. For each language whose state is `active` or `released`, it runs `mhb check --lang` and builds each volume that is whole in the language: every file is translated, no file is stale, no draft follows an older English text, and the check gives no fault in the files of the volume. A draft that no reviewer has read yet is allowed, and its copyright page says so. These files are `<code>-<slug>-vi.pdf` and `.epub`. The notes have a section for each language, with the state of each volume and the count of translated files.
 
 ## The website
 

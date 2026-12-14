@@ -31,7 +31,7 @@
   script: Latin with stacked diacritics
   state: planned
   plural: other
-  fonts: {text: Noto Serif, math: Libertinus Math, mono: DejaVu Sans Mono}
+  fonts: {text: Libertinus Serif, math: Libertinus Math, mono: DejaVu Sans Mono}
   terms: Vietnamese university textbooks
   reviewers: []
 

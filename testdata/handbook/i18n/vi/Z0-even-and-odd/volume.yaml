@@ -1,0 +1,14 @@
+code: Z0
+slug: even-and-odd
+title: Chẵn và lẻ
+level: middle
+budget: 24
+prerequisites: []
+lean_lib: Z0
+chapters:
+  - 01-parity
+  - 02-odd-sums
+source: content/Z0-even-and-odd/volume.yaml
+source_hash: 460223a9
+translator: the tests of mhb
+reviewed_by: ""
