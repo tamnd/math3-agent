@@ -71,7 +71,9 @@ def handbook(arg: str, ref: str) -> str:
     if not os.path.isdir(os.path.join(d, ".git")):
         subprocess.run(["git", "clone", "-q", HANDBOOK, d], check=True)
     subprocess.run(["git", "-C", d, "fetch", "-q", "--tags", "origin", ref], check=True)
-    subprocess.run(["git", "-C", d, "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
+    # The clone belongs to mhb, and `mhb figs` redraws the pictures in it, so a checkout drops what changed.
+    subprocess.run(["git", "-C", d, "checkout", "-q", "--force", "--detach", "FETCH_HEAD"], check=True)
+    subprocess.run(["git", "-C", d, "clean", "-q", "-d", "--force"], check=True)
     sha = subprocess.run(["git", "-C", d, "log", "-1", "--format=%h %cs %s"], capture_output=True, text=True).stdout
     print(f"handbook at {ref}: {sha.strip()}", file=sys.stderr)
     return d

@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- `mhb site sync` stopped with "Your local changes would be overwritten by checkout" when the pictures redrawn in its clone of the handbook differed from those of the next ref. The clone belongs to mhb, so the checkout is now forced and the clone cleaned.
+
 ## [0.1.6] - 2026-12-15
 
 ### Fixed
