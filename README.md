@@ -331,6 +331,8 @@ bash site/publish.sh --remote server3 --release patch
 
 No secret goes to HOST: the Cloudflare secrets and the gh login stay on the Mac, and the command line of the build on HOST has no secret. HOST keeps its clones and its build cache, so the next run builds only the volumes that changed. The exit codes are the same. An exit 1 to 4 of the build on HOST is the exit of the run, and when ssh fails (exit 255) the exit is 4.
 
+The default is no `--remote`: the books build on the Mac. A measure on 2026-12-15, the same books and the same versions of tectonic and pandoc: one English book took 25 s of tectonic on the Mac (S1, 10 cores, a load of 15 to 20 from other work) and 111 s on server1 (4 cores, 5 GB, three books at a time). The 34 English books of a cold build took 25 min on server1 with `--jobs 3`, after 37 min to draw all the figures; the Mac built 30 of them one at a time in 35 min, and builds `--jobs 8` by default now. server1 has room for its caches (184 GB free), but it is slower for every book and has little memory for more than three at a time. A remote build pays off only when the Mac must stay free. server2, server3 and server4 have too little free disk for the stores of books and figures (about 400 MB for the English books and their figures, and more with each release, up to the cap): do not use them for `--remote`.
+
 ## Layout
 
 | Path | What it holds |
