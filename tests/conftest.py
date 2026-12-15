@@ -280,6 +280,7 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("MHB_PANDOC_DIR", str(tmp_path_factory.mktemp("pandoc")))      # never the store of the user
     monkeypatch.setenv("MHB_FIG_DIR", str(tmp_path_factory.mktemp("figstore")))
     monkeypatch.setenv("MHB_BOOK_DIR", str(tmp_path_factory.mktemp("bookstore")))
+    monkeypatch.setenv("MHB_CHECK_DIR", str(tmp_path_factory.mktemp("check")))
     monkeypatch.setenv("MHB_TEX_DIR", str(tmp_path_factory.mktemp("tex")))
     monkeypatch.setenv("MHB_SITE_CHECK_DIR", str(tmp_path_factory.mktemp("sitecheck")))
     monkeypatch.setenv("MHB_NO_WEB", "1")      # the dry run of the reader (P001) only in the tests that ask for it
