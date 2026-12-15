@@ -421,7 +421,7 @@ def cmd_build(args) -> int:
     jobs = max(1, min(args.jobs or book_jobs(), len(todo) or 1))
     failures = []
     if todo:
-        print(f"mhb build: {len(todo)} books to build, {jobs} at a time", file=sys.stderr)
+        print(f"mhb build: {len(todo)} book{"s" * (len(todo) != 1)} to build, {jobs} at a time", file=sys.stderr)
         if fmts & {"tex", "pdf"}:
             ensure_fonts()             # once, before the builds that read the fonts at the same time
         with ThreadPoolExecutor(jobs) as pool:        # tectonic and pandoc run as processes, one core each
