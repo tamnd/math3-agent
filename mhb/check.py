@@ -59,7 +59,7 @@ from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
 
 ALLOW = re.compile(r"^\s*(?:<!--|#)\s*mhb:allow\s+([A-Z][0-9]{3}(?:\s*,\s*[A-Z][0-9]{3})*)\s*(.*?)\s*(?:-->)?\s*$")
-WARNINGS = ("W003", "W004", "W005", "W006")
+WARNINGS = ("W003", "W004", "W005", "W006", "W007")
 
 
 @dataclass(frozen=True)

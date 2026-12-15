@@ -150,6 +150,36 @@ def _words(s: str) -> list[str]:
     return re.findall(r"[^\W_](?:[\w'’-]*\w)?", s)
 
 
+# A subscript written with a bare underscore (S_4, D_n, GL_{2}) where the title is not mathematics or code.
+_SUBSCRIPT = re.compile(r"[A-Za-z]_[0-9A-Za-z{]")
+_CODE_OR_MATH = _MASKS[:2]
+
+
+def box_subscripts(text: str) -> list[Fault]:
+    """W007 (a warning): a box title with a subscript outside $...$ and backticks, as (The group S_4). The PDF prints
+    the underscore and the letter after it on the line; the title wants $S_4$."""
+    out = []
+    lines = text.split("\n")
+    for n, _ in prose_lines(text):
+        box = _BOX_TITLE.match(lines[n - 1])
+        if not box:
+            continue
+        title = box.group(2)
+        for rx in _CODE_OR_MATH:
+            title = rx.sub(lambda m: "X" * len(m.group(0)), title)
+        seen = set()
+        for m in _SUBSCRIPT.finditer(title):
+            head = re.search(r"[\w{}]*$", box.group(2)[:m.start() + 1])
+            word = head.group(0) + re.match(r"[\w{}]*", box.group(2)[m.start() + 1:]).group(0)
+            if head.start() in seen:
+                continue
+            seen.add(head.start())
+            out.append(Fault(n, len(box.group(1)) + head.start() + 1, "W007",
+                             f"the box title has the subscript {word} outside $...$; the PDF prints the underscore",
+                             f"write ${word}$, or `{word}` for a name of code"))
+    return out
+
+
 def check(text: str, words: Words) -> list[Fault]:
     out: list[Fault] = []
     total, passive, first = 0, 0, 0
@@ -188,6 +218,7 @@ def check(text: str, words: Words) -> list[Fault]:
                     passive += 1
                     first = first or n
                     break
+    out += box_subscripts(text)
     if total >= PASSIVE_MIN and passive / total > PASSIVE_SHARE:
         out.append(Fault(first, 1, "W004", f"{passive} of {total} sentences ({round(100 * passive / total)}%) are in "
                          f"the passive voice; the limit is {round(100 * PASSIVE_SHARE)}%"))
