@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-15
+
+### Changed
+
+- A page budget over its limit (B001, B002) stays a fault of `mhb check`, but it no longer stops `mhb publish` or `mhb release`. The run gives each one as a warning in its summary, lists them in the notes of the release under "Over the page budget", and ships. The other faults (references, labels, builds, a stale translation) still stop a release. On 2026-12-15 the pages that the build of v0.1.9 counted made three chapters of P1 and D1 faults of B001, and these would have stopped the next release.
+
 ## [0.2.17] - 2026-12-15
 
 ### Changed
@@ -354,7 +360,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.18...HEAD
+
+[0.2.18]: https://github.com/tamnd/math3-agent/compare/v0.2.17...v0.2.18
 
 [0.2.17]: https://github.com/tamnd/math3-agent/compare/v0.2.16...v0.2.17
 

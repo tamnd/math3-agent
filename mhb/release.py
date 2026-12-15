@@ -94,7 +94,8 @@ def lang_notes(version: str, langs: list[dict], repo: str) -> list[str]:
     return lines
 
 
-def notes(version: str, commit: str, agent: str, rows: list[dict], repo: str, langs: list[dict] | None = None) -> str:
+def notes(version: str, commit: str, agent: str, rows: list[dict], repo: str, langs: list[dict] | None = None,
+          soft: list | None = None) -> str:
     lines = [f"Math 3.0, {version}. The PDF and the EPUB of each volume that has written chapters.", ""]
     lines += ["| Volume | State | Pages | Figures | Exercises | Files |", "| --- | --- | --- | --- | --- | --- |"]
     for r in rows:
@@ -105,6 +106,7 @@ def notes(version: str, commit: str, agent: str, rows: list[dict], repo: str, la
     lines += ["", "A draft volume has only the chapters that are written; the rest come in later releases. The link "
               f"https://github.com/{repo}/releases/latest/download/<file> always gives the newest file."]
     lines += lang_notes(version, langs or [], repo)
+    lines += soft_notes(soft or [])
     lines += ["", f"Built from {commit[:12]} with mhb {agent}."]
     return "\n".join(lines) + "\n"
 
@@ -116,16 +118,33 @@ def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return r
 
 
-def faults(book) -> tuple[list, int]:
-    """Run `mhb check` on the whole handbook. Print each fault, and return the faults and the count of warnings."""
+# The faults of `mhb check` that stop a pull request but not a release: the page budgets (B001 of a chapter, B002 of
+# a volume). A chapter over its budget is a matter of length, and the books are still right, so a release ships
+# them and its notes list them. Every other fault (references, labels, figures, builds, translations) stops it.
+SOFT = ("B001", "B002")
+
+
+def faults(book) -> tuple[list, int, list]:
+    """Run `mhb check` on the whole handbook. Print each fault, and return the faults that stop a release, the count
+    of warnings, and the faults of SOFT (the page budgets), which do not stop it."""
     from .check import check, counts
     diags = check(book, None)
-    bad = [d for d in diags if d.level == "fault"]
-    for d in bad:
+    bad = [d for d in diags if d.level == "fault" and d.code not in SOFT]
+    soft = [d for d in diags if d.level == "fault" and d.code in SOFT]
+    for d in bad + soft:
         print(d, file=sys.stderr)
     nf, nw = counts(diags)
-    print(f"mhb check: {nf} faults, {nw} warnings", file=sys.stderr)
-    return bad, nw
+    print(f"mhb check: {nf} faults, {nw} warnings" + (f"; {len(soft)} of the faults are page budgets, which do not "
+          "stop a release" if soft else ""), file=sys.stderr)
+    return bad, nw, soft
+
+
+def soft_notes(soft: list) -> list[str]:
+    """The lines of the notes for the faults of SOFT: each chapter or volume over its page budget."""
+    if not soft:
+        return []
+    out = ["", "Over the page budget (`mhb check` B001 and B002; a release still ships these volumes):", ""]
+    return out + [f"- {d.path}: {d.msg}" for d in soft]
 
 
 def build_files(book, vols, version: str, out: str, date: str = "") -> tuple[list[dict], list]:
@@ -164,10 +183,11 @@ def build_files(book, vols, version: str, out: str, date: str = "") -> tuple[lis
     return rows, files
 
 
-def write_notes(tag: str, commit: str, rows: list[dict], repo: str, out: str, langs: list[dict] | None = None) -> str:
+def write_notes(tag: str, commit: str, rows: list[dict], repo: str, out: str, langs: list[dict] | None = None,
+                soft: list | None = None) -> str:
     from . import __version__
     nf = os.path.join(out, "NOTES.md")
-    open(nf, "w", encoding="utf-8").write(notes(tag, commit, __version__, rows, repo, langs))
+    open(nf, "w", encoding="utf-8").write(notes(tag, commit, __version__, rows, repo, langs, soft))
     return nf
 
 
@@ -209,7 +229,8 @@ def cmd_release(args) -> int:
     commit = git(root, "rev-parse", "HEAD")
 
     print(f"mhb release {tag}: check", file=sys.stderr)
-    if faults(book)[0]:
+    bad, _, soft = faults(book)
+    if bad:
         raise SystemExit("mhb release: mhb check gives faults; fix them first")
 
     vols = [v for v in pick(book, args.volume) if v.chapters]
@@ -220,7 +241,7 @@ def cmd_release(args) -> int:
     print(f"mhb release {tag}: build {', '.join(v.code for v in vols)}", file=sys.stderr)
     rows, files = build_files(book, vols, version, out)
     langs = translations(root, vols, out, version, files)
-    nf = write_notes(tag, commit, rows, args.repo, out, langs)
+    nf = write_notes(tag, commit, rows, args.repo, out, langs, soft)
     print(open(nf, encoding="utf-8").read())
     if args.dry_run:
         print(f"mhb release {tag}: dry run, files in {out}", file=sys.stderr)

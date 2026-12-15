@@ -561,10 +561,13 @@ def books_step(args, run: Run) -> dict:
     run.note("mhb", __version__)
 
     book = Book(hb_dir)
-    bad, nwarn = release.faults(book)
+    bad, nwarn, soft = release.faults(book)
     if bad:
         raise Stop(FAULT, f"mhb check gives {len(bad)} faults on {hb[:12]} (the list is above and in the log)")
-    run.note("check", f"0 faults, {nwarn} warnings")
+    run.note("check", f"0 faults, {nwarn} warnings"
+             + (f", {len(soft)} page budgets over (they do not stop a release)" if soft else ""))
+    for d in soft:              # a release ships them; the notes and the summary list them
+        run.warnings.append(f"{d.code} {d.path}: {d.msg}")
 
     all_tags = gitsync.tags(hb_dir)
     try:
@@ -601,7 +604,7 @@ def books_step(args, run: Run) -> dict:
                      f"{g['state']}, not built"))
         if not args.release:
             run.note("books", f"in {out} (not released; the version is the next patch)")
-    notes = release.write_notes(tag, hb, rows, args.repo, out, lang_rows) if args.release else ""
+    notes = release.write_notes(tag, hb, rows, args.repo, out, lang_rows, soft) if args.release else ""
     return {"hb": hb, "site": site, "hb_dir": hb_dir, "site_dir": site_dir, "tag": tag, "version": version,
             "files": files, "notes": notes, "out": out, "langs": [x.tag for x in langs], "rows": rows,
             "lang_rows": lang_rows}

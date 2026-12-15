@@ -324,6 +324,24 @@ def test_budgets_from_the_store(handbook, tmp_path_factory):
     assert got == [("B001", "fault", "chapter 1 has 14 pages (counted in the last build), 40% over its budget of 10")]
 
 
+def test_a_budget_fault_does_not_stop_a_release(handbook, capsys):
+    """B001 is a fault of `mhb check` (a pull request), but a release ships the book and its notes list the chapter.
+    A fault of a reference still stops the release."""
+    from mhb import release
+    root = handbook()
+    budget.record(root, Book(root).volume("Y1"), _toc(14), 20)       # 14 pages against a budget of 10
+    assert main(["check", "--root", root]) == 1
+    bad, _, soft = release.faults(Book(root))
+    assert bad == [] and [d.code for d in soft] == ["B001"]
+    assert "1 of the faults are page budgets, which do not stop a release" in capsys.readouterr().err
+    text = release.notes("v0.1.0", "abc", "0.2.18", [], "o/r", [], soft)
+    assert ("Over the page budget" in text and "chapter 1 has 14 pages (counted in the last build), 40% over its "
+            "budget of 10" in text)
+    root = handbook({PAIRS: page("Pairs", "By @thm:none.")})
+    bad, _, soft = release.faults(Book(root))
+    assert [d.code for d in bad] == ["R002"] and [d.code for d in soft] == ["B001"]
+
+
 def test_budgets_scaled_from_the_last_build(handbook):
     """A change of a chapter after its build: the count of the build, scaled by the words of the chapter now. It can
     be a fault, as a count is."""
