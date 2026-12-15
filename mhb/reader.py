@@ -620,6 +620,13 @@ def pager(prev: Page | tuple | None, nxt: Page | tuple | None, s) -> str:
     return f'<nav class="pager" aria-label="{s("site.pager")}">{inner}</nav>' if inner else ""
 
 
+def inline_tex(text: str) -> str:
+    """Plain text with $...$ math (a blurb of the plan) as HTML: the math as <span class="tex"> for KaTeX."""
+    parts = re.split(r"(?<!\\)\$([^$\n]+)\$", text)
+    return "".join(f'<span class="tex">{html.escape(x)}</span>' if i % 2 else html.escape(x)
+                   for i, x in enumerate(parts))
+
+
 def meta(text: str, n: int = 160) -> str:
     t = re.sub(r"\s+", " ", plain(text)).strip()
     if len(t) > n:
@@ -830,13 +837,13 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         body = (f'<div class="vol-head">\n<div class="vol-cover">{cover}</div>\n<div class="vol-info">\n'
                 f'<p class="vol-kicker">{html.escape(s("site.shelf_level", shelf=shelf_label, level=level_name))}</p>\n'
                 f'<h1><span class="vol-code">{html.escape(v.code)}</span> {html.escape(v.title)}</h1>\n'
-                + (f'<p class="vol-blurb">{html.escape(blurb)}</p>\n' if blurb else "")
+                + (f'<p class="vol-blurb">{inline_tex(blurb)}</p>\n' if blurb else "")
                 + f'<p class="vol-status">{html.escape(status)}</p>\n{translation_note(v, s)}'
                 f'<p class="vol-actions">{actions}</p>\n{files_note}</div>\n</div>\n'
                 f'<h2>{s("site.contents")}</h2>\n{toc(w, None, s, with_head=False)}')
         write(w.url, {
             "title": html.escape(f"{v.code} {v.title}"),
-            "description": (meta(blurb) if blurb else html.escape(f"{v.code} {v.title}: {status}.")),
+            "description": (meta(inline_tex(blurb)) if blurb else html.escape(f"{v.code} {v.title}: {status}.")),
             "canonical": base + w.url, "volume_code": html.escape(v.code), "volume_title": html.escape(v.title),
             "breadcrumbs": crumbs([(s("site.home"), home), (s("site.read"), prefix), (vname, w.url)]),
             "toc": "", "toc_label": html.escape(s("site.contents")), "body": body,

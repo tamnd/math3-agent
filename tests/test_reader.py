@@ -296,3 +296,13 @@ def test_the_reader_has_no_style_attribute(site):
     assert "cloth-Z0" in page(site, "z0")
     data = json.loads((site / "volumes.json").read_text())
     assert ".cloth-Z0 {" in (site / data["css"][len("/read/"):]).read_text()
+
+
+def test_the_math_of_a_blurb_goes_to_katex():
+    """A blurb of the plan with $...$ (T1) gives the math as <span class="tex"> for KaTeX, not a dollar sign in the
+    text, which stopped the check of the site on 2026-12-15."""
+    from mhb import reader
+    out = reader.inline_tex(r"when $x^2 \equiv a \pmod p$ has a solution, & more")
+    assert out == r'when <span class="tex">x^2 \equiv a \pmod p</span> has a solution, &amp; more'
+    assert reader.inline_tex("costs 5 dollars") == "costs 5 dollars"
+    assert "$" not in reader.meta(reader.inline_tex(r"when $x^2 \equiv a$ holds"))

@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.20] - 2026-12-15
+
+### Fixed
+
+- The blurb of a volume page of the reader (the paragraph "Why read it." of the plan) gives its $...$ math to KaTeX, and the meta description gives it as text. Before, the dollar signs stayed in the text: the blurb of T1 stopped the check of the site on 2026-12-15 ("a dollar sign of TeX in the text").
+
 ## [0.2.19] - 2026-12-15
 
 ### Added
@@ -377,7 +383,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.19...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.20...HEAD
+
+[0.2.20]: https://github.com/tamnd/math3-agent/compare/v0.2.19...v0.2.20
 
 [0.2.19]: https://github.com/tamnd/math3-agent/compare/v0.2.18...v0.2.19
 
