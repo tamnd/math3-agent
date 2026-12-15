@@ -737,7 +737,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     css = codestyle.web_css_name()   # the style of the code listings, from mhb/codestyle.py
     with open(os.path.join(out, css), "w", encoding="utf-8") as f:
         f.write(codestyle.web_css())
-    shelf_css = covers.shelf_css()
+    shelf_css = covers.shelf_css(list(book.series.volumes))
     shelf_name = f"covers-{hashlib.sha256(shelf_css.encode()).hexdigest()[:8]}.css"
     with open(os.path.join(out, shelf_name), "w", encoding="utf-8") as f:
         f.write(shelf_css)

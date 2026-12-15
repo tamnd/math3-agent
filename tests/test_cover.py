@@ -54,9 +54,19 @@ def test_the_shelf_css_has_each_shelf():
         assert f".shelf-{shelf} {{ --cloth: #{cloth};" in css
 
 
+def test_the_shelf_css_gives_each_volume_the_tint_of_its_cover():
+    """The tint of a cover is a class of covers-<hash>.css, not a style attribute, which the check of the site
+    refuses: v0.1.9 stopped in the check of the site on 132 of them."""
+    css = covers.shelf_css(["S1", "P1", "S1", "bad code"])
+    assert f".cloth-S1 {{ --cloth: #{covers.cloth('S1')}; }}" in css
+    assert f".cloth-P1 {{ --cloth: #{covers.cloth('P1')}; }}" in css
+    assert css.count(".cloth-S1 ") == 1 and "bad" not in css
+    assert css.index(".shelf-S ") < css.index(".cloth-S1 ")    # the tint of the volume wins over the shelf
+
+
 def test_the_cover_on_the_web_escapes_the_type():
     out = covers.cover_html("A1", "Rings & <fields>", "Undergraduate", "/read/a1/cover.svg", author="A. Author")
-    assert f'class="cover shelf-A" style="--cloth:#{covers.cloth("A1")}" aria-hidden="true"' in out
+    assert 'class="cover shelf-A cloth-A1" aria-hidden="true"' in out and "style=" not in out
     assert 'loading="lazy"' not in out                  # a cover shows at once, also at the end of a long shelf
     assert "Rings &amp; &lt;fields&gt;" in out and 'alt=""' in out and "A. Author" in out
 

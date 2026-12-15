@@ -286,8 +286,9 @@ def test_the_vietnamese_home_page(tmp_path):
     assert '<a href="https://x/A1.pdf" lang="en">PDF</a>' in out
     # the volumes that come next, named in English
     assert '<li class="spine shelf-A"><span class="spine-code">A2</span><span class="spine-title" lang="en">' in out
-    assert '<li class="spine shelf-S" style="--cloth:#7B2D1F"><span class="spine-code">S3</span>' in out
-    assert '<li class="spine shelf-S"><span class="spine-code">S4</span>' in out        # not a colour: no style
+    assert '<li class="spine shelf-S cloth-S3"><span class="spine-code">S3</span>' in out
+    assert '<li class="spine shelf-S"><span class="spine-code">S4</span>' in out        # not a colour: no class
+    assert "style=" not in out
 
     page.write_text(shell, encoding="utf-8")
     subprocess.run([sys.executable, HOME_PY, str(page), str(tmp_path / "en.json"), str(tmp_path / "vi.json")],

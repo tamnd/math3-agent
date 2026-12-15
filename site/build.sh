@@ -68,6 +68,9 @@ if [[ ! -d "$node_dir/node_modules/katex" ]] || ! cmp -s "$tools/package-lock.js
 fi
 MHB_NODE_DIR="$node_dir" node "$tools/tex.mjs" "$out"
 
+# Each link to a style sheet or a script gets the hash of the file (?v=...), so that no browser keeps an old copy.
+"$py" "$tools/fingerprint.py" "$out"
+
 echo "built $out: $(find "$out" -type f | wc -l | tr -d ' ') files, $(du -sk "$out" | cut -f1) KB"
 
 if [[ -n "$check" ]]; then

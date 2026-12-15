@@ -276,3 +276,23 @@ def test_the_dry_run_runs_only_for_a_changed_volume(tmp_path, web, monkeypatch):
     with open(md, "a", encoding="utf-8") as f:
         f.write("\nOne more sentence.\n")
     assert [d.msg for d in _p001(root)] == ["the web reader cannot make the pages: Z0: a fault"] and calls == [1]
+
+
+def test_the_reader_has_no_style_attribute(site):
+    """The pages of the reader pass the rule of site/check_site.py: no style attribute outside KaTeX. The tint of
+    each cover is a class (cloth-Z0) of covers-<hash>.css."""
+    import importlib.util
+
+    from mhb import website
+    spec = importlib.util.spec_from_file_location("check_site", website.tool("check_site.py"))
+    check_site = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check_site)
+    pages = list(site.rglob("*.html"))
+    assert pages
+    for f in pages:
+        p = check_site.Page()
+        p.feed(f.read_text(encoding="utf-8"))
+        assert not [x for x in p.problems if x.startswith("style attribute")], f
+    assert "cloth-Z0" in page(site, "z0")
+    data = json.loads((site / "volumes.json").read_text())
+    assert ".cloth-Z0 {" in (site / data["css"][len("/read/"):]).read_text()

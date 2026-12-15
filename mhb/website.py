@@ -54,7 +54,7 @@ def run(cmd: list[str]) -> int:
     return subprocess.run(cmd, env=env).returncode
 
 
-def build(site: str, check: bool = False, build_id: str = "") -> int:
+def build(site: str, check: bool = False, build_id: str = "", root: str = "") -> int:
     """Assemble public/ with build.sh; with build_id, mark each page with it (stamp.py); with check, run check()."""
     rc = run(["bash", tool("build.sh"), site])
     if rc:
@@ -63,21 +63,22 @@ def build(site: str, check: bool = False, build_id: str = "") -> int:
         from . import stamp
         n = stamp.mark_pages(os.path.join(site, "public"), build_id)
         print(f"marked {n} pages with the build {build_id}", file=sys.stderr)
-    return checks(site) if check else 0
+    return checks(site, root) if check else 0
 
 
-def check(site: str) -> int:
-    return checks(site)
+def check(site: str, root: str = "") -> int:
+    return checks(site, root)
 
 
-def checks(site: str) -> int:
+def checks(site: str, root: str = "") -> int:
     """The checks of public/: the home page figures are current (gen.py), the links, anchors and text rules
     (check_site.py), and the Content-Security-Policy of _headers allows what each page loads (csp.py)."""
     from . import csp
     if not os.path.isdir(os.path.join(site, "public")):
         raise SystemExit(f"mhb: {site}/public does not exist; run mhb site build first")
     a = run([sys.executable, tool("gen.py"), "--check", site])
-    b = run([sys.executable, tool("check_site.py"), os.path.join(site, "public")])
+    b = run([sys.executable, tool("check_site.py"), *(["--handbook", root] if root else []),
+             os.path.join(site, "public")])
     faults = csp.check_tree(os.path.join(site, "public"))
     for f in faults:
         print(f"csp: {f}")
@@ -144,7 +145,7 @@ def sync(site: str, root: str, volume: str = "all", split: str = "auto", downloa
         return rc
     data = data or stamp.info(_head(root), _head(site))
     stamp.write_version(site, data)
-    return build(site, check=True, build_id=data["build"])
+    return build(site, check=True, build_id=data["build"], root=root)
 
 
 def _head(folder: str) -> str:
@@ -262,11 +263,11 @@ def cmd_site(args) -> int:
         return sync(site, root, volume=args.volume, split=args.split, downloads=args.downloads,
                     build_site=not args.no_build, lang=args.lang)
     if args.action == "build":
-        return build(site, args.check)
+        return build(site, args.check, root=args.root)
     if args.action == "check":
-        return check(site)
+        return check(site, args.root)
     if args.action == "gen":
         return gen(site, args.check)
-    if not args.no_build and (rc := build(site, check=True)):
+    if not args.no_build and (rc := build(site, check=True, root=args.root)):
         return rc
     return deploy(site, no_build=True, dry_run=args.dry_run)

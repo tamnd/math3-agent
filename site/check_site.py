@@ -3,16 +3,19 @@
 
 It fails on:
   - a local link, image, style sheet or font that does not resolve;
+  - a link to a style sheet or a script without the hash of its file
+    (?v=..., set by fingerprint.py at the build);
   - an em dash or an en dash in the text of a page;
-  - a word of the banned list of the writing rules, on the pages of the site
+  - a word of the banned list of `mhb check` (W002; with --handbook DIR or
+    $MHB_ROOT, style/banned.yaml of the handbook), on the pages of the site
     (the pages of the reader, read/ and <lang>/read/, come from the handbook,
     and `mhb check` checks their words with the list of the handbook);
   - a page without lang, title or a main landmark;
   - an inline SVG with role="img" but without a title;
   - an inline script or style, which the Content-Security-Policy blocks
-    (the policy allows style attributes; the check allows them inside the
-    .katex spans of KaTeX, and a style that only sets custom properties to a
-    colour, as style="--cloth:#873222" of the covers and the spines);
+    (KaTeX sets style attributes inside its .katex spans; the policy allows
+    style attributes, and the check allows them there only; the covers and
+    the spines take their colours from classes of covers-<hash>.css);
   - math source that KaTeX did not render, or a dollar sign of TeX left in the text;
   - a link to a fragment (#id) that the target page does not have;
   - an <img> without alt text.
@@ -20,21 +23,33 @@ It fails on:
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-BANNED = [
-    "delve", "leverage", "seamless", "comprehensive", "crucial", "pivotal", "showcase",
-    "tapestry", "elevate", "empower", "streamline", "cutting-edge", "unlock", "harness",
-    "journey", "realm", "vibrant", "foster", "embark", "boast", "testament", "landscape",
-    "it's worth noting", "in today's world", "alone", "without a teacher", "no teacher",
-]
-# A style attribute that only sets custom properties to a colour: the cloth of a cover or a spine.
-_VAR = r"--[a-z][a-z0-9-]*\s*:\s*#[0-9A-Fa-f]{3,8}"
-COLOUR_VARS = re.compile(rf"\s*{_VAR}\s*(;\s*{_VAR}\s*)*;?\s*")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fingerprint  # noqa: E402
+
+
+def banned_words(handbook: str = "") -> list[tuple[re.Pattern, str]]:
+    """The banned list of `mhb check` (W002): style/banned.yaml of the handbook when it has one, else the list of
+    mhb. One list, so that a writer sees a banned word in a pull request and not first in a release. The entries
+    banned only in one sense (W006) are left to the second reading."""
+    here = Path(__file__).resolve()
+    for up in (here.parents[1], here.parents[3] if len(here.parents) > 3 else here.parents[1]):
+        if (up / "mhb" / "prose.py").exists() and str(up) not in sys.path:
+            sys.path.insert(0, str(up))
+    try:
+        from mhb import prose
+    except ImportError as e:
+        print(f"check_site: no banned words checked: mhb does not load ({e}); run mhb site check", file=sys.stderr)
+        return []
+    return [(rx, w) for rx, w, _, _, context in prose.load_words(handbook).banned if not context]
+
+
 DASHES = {"\u2014": "em dash", "\u2013": "en dash"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
@@ -85,7 +100,7 @@ class Page(HTMLParser):
             self.problems.append("inline <script>")
         if tag == "style":
             self.problems.append("inline <style>")
-        if "style" in a and self.katex is None and not COLOUR_VARS.fullmatch(a["style"] or ""):
+        if "style" in a and self.katex is None:
             self.problems.append(f"style attribute on <{tag}>")
         for key in ("href", "src"):
             if a.get(key):
@@ -128,15 +143,26 @@ def reader_page(rel: Path) -> bool:
 
 
 def main() -> int:
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else "public").resolve()
+    args = sys.argv[1:]
+    handbook = os.environ.get("MHB_ROOT", "")
+    if "--handbook" in args:
+        i = args.index("--handbook")
+        handbook = args[i + 1]
+        del args[i:i + 2]
+    banned = banned_words(handbook)
+    root = Path(args[0] if args else "public").resolve()
     faults: list[str] = []
     pages = sorted(root.rglob("*.html"))
     ids: dict[Path, set[str]] = {}
     links: list[tuple[str, Path, str]] = []
+    memo: dict[Path, str] = {}
     for page in pages:
         rel = page.relative_to(root)
         p = Page()
-        p.feed(page.read_text())
+        html = page.read_text()
+        p.feed(html)
+        for ref in fingerprint.stale(root, page, html, memo):
+            faults.append(f"{rel}: the link {ref} does not carry the hash of its file (fingerprint.py)")
         for prob in p.problems:
             faults.append(f"{rel}: {prob}")
         if not p.lang:
@@ -154,9 +180,8 @@ def main() -> int:
         for ch, name in DASHES.items():
             if ch in text:
                 faults.append(f"{rel}: {name} in the text")
-        low = text.lower()
-        for word in [] if reader_page(rel) else BANNED:
-            if re.search(rf"\b{re.escape(word)}", low):
+        for rx, word in [] if reader_page(rel) else banned:
+            if rx.search(text):
                 faults.append(f"{rel}: banned word '{word}'")
         for ref in p.refs:
             target = local_target(root, page, ref)

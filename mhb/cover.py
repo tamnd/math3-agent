@@ -639,9 +639,18 @@ def art_svg(code: str, title: str = "", source: str = "") -> str:
             f'<g stroke-linecap="round" stroke-linejoin="round">\n{body}\n</g>\n</svg>\n')
 
 
-def shelf_css() -> str:
-    """The colours of each shelf for the site: .shelf-A { --cloth; --cloth-ink; --cloth-gold }."""
+def cloth_class(code: str) -> str:
+    """The class of the cloth of one volume on the site (cloth-S1): shelf_css gives it the colour of the cover."""
+    return f"cloth-{code}"
+
+
+def shelf_css(codes=()) -> str:
+    """The colours for the site: .shelf-A { --cloth; --cloth-line } for each shelf, then .cloth-A1 { --cloth } for
+    each volume of `codes`, the tint of its cover. A class and not a style attribute: the check of the site allows
+    no style attribute outside KaTeX."""
     rows = [f".shelf-{k} {{ --cloth: #{v}; --cloth-line: #{mix(v, CREAM, 0.62)}; }}" for k, v in CLOTH.items()]
+    rows += [f".{cloth_class(c)} {{ --cloth: #{cloth(c)}; }}" for c in dict.fromkeys(codes)
+             if re.fullmatch(r"[A-Z][A-Z0-9]*", c)]
     return ("/* The cloth of each shelf, from mhb/cover.py of tamnd/math3-agent. Do not edit: mhb site pages writes "
             "it. */\n:root { --cloth-ink: #" + CREAM + "; --cloth-gold: #" + GOLD + "; }\n" + "\n".join(rows) + "\n")
 
@@ -652,7 +661,7 @@ def cover_html(code: str, title: str, level: str, art: str, series: str = "Math 
     volume, so the reader of a screen skips it."""
     la = f' lang="{lang}"' if lang else ""
     by = f'<span class="cover-author">{html.escape(author)}</span>' if author else ""
-    return (f'<span class="cover shelf-{shelf_of(code)}" style="--cloth:#{cloth(code)}" aria-hidden="true"{la}>'
+    return (f'<span class="cover shelf-{shelf_of(code)} {cloth_class(code)}" aria-hidden="true"{la}>'
             f'<img src="{art}" alt="" width="{W}" height="{H}" decoding="async">'
             f'<span class="cover-top"><span>{html.escape(series)}</span><span>{html.escape(level)}</span></span>'
             f'<span class="cover-code">{html.escape(code)}</span>'

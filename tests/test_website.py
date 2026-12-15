@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -80,10 +81,11 @@ def test_the_check_of_the_site_reads_the_ids_of_its_own_pages_only(tmp_path):
     assert out.returncode == 1 and "the link #nothing names no id of its page" in out.stdout
 
 
-def test_the_check_of_the_site_allows_the_cloth_of_a_cover_and_leaves_the_words_of_the_reader_to_mhb_check(tmp_path):
-    """A style that only sets a colour variable (the cloth of a cover or a spine) passes, other styles do not. The
-    banned words are faults on the pages of the site, but not on the pages of the reader: v0.1.9 stopped after the
-    build of all the books on 132 cloth styles and on "alone" in two titles of pitfalls."""
+def test_the_check_of_the_site_refuses_style_attributes_and_leaves_the_words_of_the_reader_to_mhb_check(tmp_path):
+    """A style attribute outside KaTeX is a fault, also one that only sets a colour (the covers and the spines take
+    their colours from classes). The banned words are faults on the pages of the site, but not on the pages of the
+    reader: their text is the text of the handbook, which `mhb check` checks. v0.1.9 stopped after the build of all
+    the books on 132 style attributes and on "alone" in two titles of pitfalls."""
     page = ('<!doctype html><html lang="en"><head><title>T</title></head><body><main>{}</main></body></html>')
     run = [sys.executable, website.tool("check_site.py"), str(tmp_path)]
 
@@ -94,16 +96,77 @@ def test_the_check_of_the_site_allows_the_cloth_of_a_cover_and_leaves_the_words_
         (tmp_path / rel).write_text(page.format(body), encoding="utf-8")
         return subprocess.run(run, capture_output=True, text=True)
 
-    cover = '<span class="cover" style="--cloth:#873222">S1</span><li style="--cloth: #0A403D; --line:#fff;">A1</li>'
-    assert check("index.html", cover).returncode == 0
-    out = check("index.html", '<span style="color:red">S1</span>')
+    assert check("index.html", '<span class="cover shelf-S cloth-S1">S1</span>').returncode == 0
+    out = check("index.html", '<span class="cover" style="--cloth:#873222">S1</span>')
     assert out.returncode == 1 and "style attribute on <span>" in out.stdout
-    out = check("index.html", '<span style="--cloth:#873222;background:url(x)">S1</span>')
-    assert out.returncode == 1
+    out = check("read/s1/index.html", '<li class="spine" style="--cloth:#0A403D">A1</li>')
+    assert out.returncode == 1 and "style attribute on <li>" in out.stdout
     pitfall = "<p>Pitfall (Each one alone is not both together)</p>"
     out = check("index.html", pitfall)
     assert out.returncode == 1 and "banned word 'alone'" in out.stdout
     assert check("read/s2/coins/index.html", pitfall).returncode == 0
     assert check("vi/read/s2/coins/index.html", pitfall).returncode == 0
-    out = check("vi/index.html", pitfall)
-    assert out.returncode == 1
+    assert check("vi/index.html", pitfall).returncode == 1
+
+
+def test_the_check_of_the_site_reads_the_banned_list_of_mhb_check(tmp_path):
+    """One banned list: the check of the site takes the words of W002, from style/banned.yaml of the handbook when
+    it has one (--handbook or $MHB_ROOT), else from the list of mhb. A word that only one of the two checks knew was
+    first seen at the release."""
+    from mhb import prose
+    hb = tmp_path / "hb"
+    (hb / "style").mkdir(parents=True)
+    (hb / "style" / "banned.yaml").write_text(
+        "entries:\n  - {phrase: frobnicate, group: test}\n  - {phrase: deep, group: hype, context: as praise}\n",
+        encoding="utf-8")
+    pub = tmp_path / "public"
+    pub.mkdir()
+    page = '<!doctype html><html lang="en"><head><title>T</title></head><body><main>{}</main></body></html>'
+    (pub / "index.html").write_text(page.format("<p>We frobnicate the deep sums alone.</p>"), encoding="utf-8")
+    run = [sys.executable, website.tool("check_site.py")]
+    out = subprocess.run([*run, "--handbook", str(hb), str(pub)], capture_output=True, text=True)
+    assert out.returncode == 1 and "banned word 'frobnicate'" in out.stdout
+    assert "'deep'" not in out.stdout and "'alone'" not in out.stdout     # W006 is left to the second reading
+    out = subprocess.run([*run, str(pub)], capture_output=True, text=True, env={**os.environ, "MHB_ROOT": ""})
+    assert out.returncode == 1 and "banned word 'alone'" in out.stdout and "frobnicate" not in out.stdout
+    md = "# T\n\nWe frobnicate the sums.\n\n::: pitfall pit:x (Each one alone is not both)\nText.\n:::\n"
+    words = prose.load_words(str(hb))
+    assert [f.code for f in prose.check(md, words)].count("W002") == 1
+    assert "W002" in [f.code for f in prose.check(md, prose.load_words(""))]
+
+
+def test_each_link_to_a_style_sheet_or_a_script_carries_the_hash_of_its_file(tmp_path):
+    """The build gives each link to a .css or .js file the hash of the file (fingerprint.py), in place of the ?v=7
+    that was set by hand, so that a browser fetches a changed file at once. The check of the site refuses a link
+    without the hash, as one that a later change of the file left behind."""
+    pub = tmp_path / "public"
+    (pub / "css").mkdir(parents=True)
+    (pub / "js").mkdir()
+    (pub / "read").mkdir()
+    (pub / "css" / "math3.css").write_text("body { color: #111; }\n", encoding="utf-8")
+    (pub / "js" / "theme.js").write_text("// theme\n", encoding="utf-8")
+    (pub / "read" / "covers-5eff3f95.css").write_text(".cloth-A1 { --cloth: #123456; }\n", encoding="utf-8")
+    head = ('<link rel="stylesheet" href="/css/math3.css?v=7">'
+            '<link rel="stylesheet" href="../read/covers-5eff3f95.css">'
+            '<script src="/js/theme.js" defer></script><link rel="stylesheet" href="https://example.org/x.css">')
+    page = f'<!doctype html><html lang="en"><head><title>T</title>{head}</head><body><main>Text</main></body></html>'
+    (pub / "about").mkdir()
+    (pub / "about" / "index.html").write_text(page, encoding="utf-8")
+    check = [sys.executable, website.tool("check_site.py"), str(pub)]
+    out = subprocess.run(check, capture_output=True, text=True)
+    assert out.returncode == 1 and "the link /css/math3.css?v=7 does not carry the hash" in out.stdout
+    assert "/js/theme.js does not carry" in out.stdout and "covers" not in out.stdout
+    fp = [sys.executable, website.tool("fingerprint.py"), str(pub)]
+    assert subprocess.run(fp, capture_output=True, text=True).returncode == 0
+    html = (pub / "about" / "index.html").read_text(encoding="utf-8")
+
+    h = hashlib.sha256((pub / "css" / "math3.css").read_bytes()).hexdigest()[:10]
+    assert f'href="/css/math3.css?v={h}"' in html and "?v=7\"" not in html
+    assert 'href="../read/covers-5eff3f95.css"' in html and 'href="https://example.org/x.css"' in html
+    assert 'src="/js/theme.js?v=' in html
+    assert subprocess.run(check, capture_output=True, text=True).returncode == 0
+    (pub / "css" / "math3.css").write_text("body { color: #222; }\n", encoding="utf-8")
+    out = subprocess.run(check, capture_output=True, text=True)
+    assert out.returncode == 1 and f"/css/math3.css?v={h} does not carry the hash" in out.stdout
+    subprocess.run(fp, check=True, capture_output=True)
+    assert f"math3.css?v={h}" not in (pub / "about" / "index.html").read_text(encoding="utf-8")

@@ -17,6 +17,10 @@ banned:
   - {word: vital, reason: hype, use: needed}
   - {word: pivotal, reason: hype}
   - {word: seamless, reason: hype}
+  - {word: comprehensive, reason: hype}
+  - {word: cutting-edge, reason: hype}
+  - {word: vibrant, reason: hype}
+  - {word: boast, reason: hype}
   - {word: clearly, reason: false ease}
   - {word: obviously, reason: false ease}
   - {word: trivially, reason: false ease}
@@ -47,8 +51,12 @@ banned:
   - {word: holistic, reason: machine style}
   - {word: synergy, reason: machine style}
   - {word: testament, reason: machine style}
+  - {word: elevate, reason: machine style}
+  - {word: empower, reason: machine style}
+  - {word: streamline, reason: machine style}
   - {word: in today's world, reason: machine style}
   - {word: it is worth noting, reason: machine style}
+  - {word: it's worth noting, reason: machine style}
   - {word: it is important to note, reason: machine style}
   - {word: let us explore, reason: machine style}
   - {word: in this section we will explore, reason: machine style}
@@ -65,6 +73,9 @@ banned:
   - {word: currently, reason: vague time, use: a year}
   - {word: recently, reason: vague time, use: a year}
   - {word: nowadays, reason: vague time, use: a year}
+  - {word: alone, reason: audience, use: say who does the work, or leave it out}
+  - {word: without a teacher, reason: audience}
+  - {word: no teacher, reason: audience}
 # W005: informal words, a warning
 informal: [a lot, lots of, kind of, sort of, stuff, pretty much, a bunch of, tons of, gonna, wanna, okay]
 # W004: the past participles of irregular verbs, for the passive voice; the regular ones end in -ed

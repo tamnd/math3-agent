@@ -544,3 +544,25 @@ def test_remote_args_and_paths():
                                          "--release", "v0.1.9"]
     assert publish.home_relative("~/math3/publish/mhb/") == "math3/publish/mhb"
     assert publish.home_relative("/srv/m3") == "/srv/m3" and publish.home_relative("~") == "."
+
+
+def test_the_site_of_a_release_that_exists_again_without_the_books(monkeypatch):
+    """--release vX.Y.Z --no-books: the release is on the commit, so the run links its files, makes no release and
+    builds no book. v0.1.9 built and released all its books, then stopped in the check of the site."""
+    calls = []
+
+    def gh(*a, check=True):
+        calls.append(a)
+        return SimpleNamespace(returncode=0, stdout="S1-numbers-to-100.pdf\nS1-numbers-to-100.epub\n", stderr="")
+    monkeypatch.setattr(release, "gh", gh)
+    monkeypatch.setattr(release, "tag_commit", lambda tag, repo: "abc123")
+    monkeypatch.setattr(release, "publish", lambda *a: pytest.fail("no release is made"))
+    run = SimpleNamespace(data={}, note=lambda *a: None)
+    args = SimpleNamespace(release="v0.1.9", no_books=True, dry_run=False, repo="r")
+    ctx = {"tag": "v0.1.9", "hb": "abc123", "files": []}
+    publish.release_step(args, run, ctx, [], "")
+    assert run.data["release"] == "v0.1.9" and ctx["files"] == ["S1-numbers-to-100.pdf", "S1-numbers-to-100.epub"]
+    with pytest.raises(publish.Stop) as e:
+        publish.release_step(args, run, {"tag": "v0.1.9", "hb": "def456", "files": []}, [], "")
+    assert e.value.code == publish.USAGE and "not on" not in str(e.value) and "abc123"[:12] in str(e.value)
+    assert publish.gitsync_parse("v0.1.9") and not publish.gitsync_parse("patch")

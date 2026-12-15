@@ -500,11 +500,18 @@ def preflight(args) -> None:
     missing = [t for t in need if not shutil.which(t)]
     if missing:
         raise Stop(SETUP, f"these tools are not on PATH: {', '.join(missing)}")
-    if args.no_books and args.release:
-        raise Stop(USAGE, "--release needs the books; leave out --no-books")
+    if args.no_books and args.release and not gitsync_parse(args.release):
+        raise Stop(USAGE, "--release with --no-books takes the tag of a release that exists (vX.Y.Z), not "
+                          f"{args.release}: the run deploys the site of that release again")
     if stage:
         return                  # the build on a server needs no secret: the computer that ships has them
     ship_preflight(args)
+
+
+def gitsync_parse(spec: str):
+    from . import gitsync
+    spec = spec.strip()
+    return gitsync.parse(spec) or gitsync.parse("v" + spec)
 
 
 def ship_preflight(args) -> None:
@@ -604,7 +611,8 @@ def books_step(args, run: Run) -> dict:
                      f"{g['state']}, not built"))
         if not args.release:
             run.note("books", f"in {out} (not released; the version is the next patch)")
-    notes = release.write_notes(tag, hb, rows, args.repo, out, lang_rows, soft) if args.release else ""
+    make = args.release and not args.no_books
+    notes = release.write_notes(tag, hb, rows, args.repo, out, lang_rows, soft) if make else ""
     return {"hb": hb, "site": site, "hb_dir": hb_dir, "site_dir": site_dir, "tag": tag, "version": version,
             "files": files, "notes": notes, "out": out, "langs": [x.tag for x in langs], "rows": rows,
             "lang_rows": lang_rows}
@@ -642,7 +650,16 @@ def release_step(args, run: Run, ctx: dict, files: list[str], notes: str) -> Non
     if not args.release:
         return
     tag = ctx["tag"]
-    if args.dry_run:
+    if args.no_books:           # the site of a release that exists: link its files, make nothing
+        have = release.tag_commit(tag, args.repo)
+        if have != ctx["hb"]:
+            raise Stop(USAGE, f"--no-books needs the release {tag} on {ctx['hb'][:12]}, but the tag is "
+                              + (f"on {have[:12]}" if have else "not there") + "; give --ref the commit of the tag")
+        names = release.gh("release", "view", tag, "-R", args.repo, "--json", "assets", "--jq", ".assets[].name",
+                           check=False).stdout.split()
+        ctx["files"] = names
+        run.note("release", f"{tag} exists on {ctx['hb'][:12]} with {len(names)} files; only the site again")
+    elif args.dry_run:
         run.note("release", f"{tag} not made (dry run); the notes are in {notes}")
     else:
         try:
@@ -749,7 +766,7 @@ def remote_steps(args, run: Run) -> None:
     if missing:
         raise Stop(SETUP, f"these tools are not on PATH: {', '.join(missing)}")
     if args.no_books and args.release:
-        raise Stop(USAGE, "--release needs the books; leave out --no-books")
+        raise Stop(USAGE, "--release with --no-books runs on this computer; leave out --remote")
     ship_preflight(args)
     src = agent_root()
     if not os.path.isfile(os.path.join(src, "pyproject.toml")):

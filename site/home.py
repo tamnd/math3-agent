@@ -107,15 +107,16 @@ def spines(data: dict, others: list[dict]) -> str:
     src = data if data.get("next") is not None and lang == "en" else next(
         (d for d in others if d.get("lang") == "en"), data)
     la = "" if src.get("lang", "en") == lang else f' lang="{src.get("lang", "en")}"'
-    rows = [f'<li class="spine shelf-{esc(x["shelf"])}"{cloth(x)}><span class="spine-code">{esc(x["code"])}</span>'
+    rows = [f'<li class="spine shelf-{esc(x["shelf"])}{cloth(x)}"><span class="spine-code">{esc(x["code"])}</span>'
             f'<span class="spine-title"{la}>{esc(x["title"])}</span></li>' for x in src.get("next") or []]
     return '<ul class="spines">\n' + "\n".join(rows) + "\n</ul>" if rows else ""
 
 
 def cloth(x: dict) -> str:
-    """The colour of the cloth of one volume, as on its cover, when volumes.json gives it."""
-    c = str(x.get("cloth", ""))
-    return f' style="--cloth:#{c}"' if re.fullmatch(r"[0-9A-Fa-f]{6}", c) else ""
+    """The class of the cloth of one volume (cloth-S1), when volumes.json gives it a cloth: covers-<hash>.css of the
+    reader gives the class the colour of the cover. No style attribute: the check of the site allows none."""
+    code, c = str(x.get("code", "")), str(x.get("cloth", ""))
+    return f" cloth-{code}" if re.fullmatch(r"[0-9A-Fa-f]{6}", c) and re.fullmatch(r"[A-Z][A-Z0-9]*", code) else ""
 
 
 def put(text: str, name: str, inner: str) -> str:

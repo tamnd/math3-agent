@@ -47,6 +47,8 @@ _MASKS = [
     re.compile(r"https?://\S+"),
 ]
 _SKIP = re.compile(r"^\s*(:::|\||<!--|\$\$)")
+# The head of a box, as ::: pitfall pit:label (Title) {attributes}: its title is prose; the site shows it.
+_BOX_TITLE = re.compile(r"^(\s*:::+\s*[A-Za-z][\w-]*(?:\s+[a-z]+:[\w.:-]+)?\s*\()(.*)\)(\s*\{.*\})?\s*$")
 
 
 @dataclass
@@ -118,6 +120,10 @@ def prose_lines(text: str):
             continue
         if s.startswith("$$"):
             display = s.count("$$") < 2
+            continue
+        box = _BOX_TITLE.match(ln)
+        if box and box.group(2).strip():
+            yield i, " " * len(box.group(1)) + mask(box.group(2))
             continue
         if not s or _SKIP.match(ln):
             continue

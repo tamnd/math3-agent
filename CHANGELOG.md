@@ -6,10 +6,20 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [0.2.19] - 2026-12-15
 
+### Added
+
+- The site build gives each link to a style sheet or a script the hash of the file (`site/fingerprint.py`): `/css/math3.css?v=613d522e01` in place of the `?v=7` that was set by hand in tamnd/math3. A changed file gets a new address, so no browser shows old styles from its cache. On 2026-12-15 a cached `math3.css` of the day before gave the home page 220 px of overflow on a phone, because the change of the spines did not change `?v=7`. The check of the site refuses a link without the hash of its file. A file whose name holds a hash (`covers-<hash>.css`) keeps its name.
+- `mhb publish --release vX.Y.Z --no-books` puts the site of a release that exists on GitHub again, without a build of the books: the files of the release on GitHub are the downloads of the site. `--ref` must be the commit of the tag.
+
+### Changed
+
+- One banned list. The check of the site takes its banned words from the list of `mhb check` (W002): `style/banned.yaml` of the handbook (`mhb site build --check --root DIR`, or `$MHB_ROOT`), else the list of mhb. The list of mhb has the words that only the check of the site knew (comprehensive, elevate, empower, streamline, cutting-edge, vibrant, boast, "it's worth noting", alone, without a teacher, no teacher). A writer sees each banned word in the pull request, and not first in a release.
+- The check of the site looks for the banned words only on the pages of the site, not on the pages of the reader (`read/` and `<lang>/read/`). The text of the reader is the text of the handbook, which `mhb check` checks on each pull request.
+
 ### Fixed
 
-- The check of the site (`site/check_site.py`) allows a style attribute that only sets custom properties to a colour, as `style="--cloth:#873222"` of the covers and the spines (0.2.11). The Content-Security-Policy allows style attributes, so the browsers used them, but the check stopped each publish with the covers in its site step: v0.1.9 stopped there with 132 faults after it built all the books.
-- The check of the site looks for the banned words only on the pages of the site, not on the pages of the reader (`read/` and `<lang>/read/`). The text of the reader is the text of the handbook, and `mhb check` checks its words with the list of the handbook, on each pull request. Two titles of pitfalls with "alone" (S2 and S14) passed `mhb check` and stopped v0.1.9 in the site step.
+- The covers and the spines have no style attribute. Each volume has a class `cloth-<code>` in `covers-<hash>.css` of the reader with its colour, in place of `style="--cloth:#873222"` (0.2.11). The check of the site refused the style attributes, so each publish from 0.2.11 stopped in its site step: v0.1.9 stopped there with 132 faults after it built all the books. The check stays strict, and a test of the reader checks that its pages have no style attribute.
+- W002 and the other checks of words read the titles of the boxes (`::: pitfall pit:x (Title)`). Before, `mhb check` did not read them, so "alone" in two titles of pitfalls (S2 and S14) passed each pull request and stopped v0.1.9 in the check of the site.
 
 ## [0.2.18] - 2026-12-15
 
