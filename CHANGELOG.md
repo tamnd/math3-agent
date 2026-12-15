@@ -4,6 +4,19 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-15
+
+### Added
+
+- Each school volume has a cover picture of its own subject: a number line with jumps for S2, a fraction wall for S5, a grid of a hundred squares for S6, a double number line for S9, a balance for S11, a parabola for S15 and the complex plane for S23. A school volume with no picture of its own keeps the square of dots. P1 has a Galton board.
+- The number of a volume makes its cloth a little darker than the colour of its shelf, so two volumes of a shelf side by side differ. The cream type keeps a contrast of 4.5 or more. The web cover and the spine on the home page carry the colour in `style="--cloth:#..."`.
+- `catalogue.writing_order` reads the order of writing of `docs/plan/roadmap/phases.md`: the university track and the school track. "Coming next" on the home page now shows 12 volumes: those of the series with no chapter yet, then the two tracks in turn. With no `phases.md`, it takes the roadmap in shelf order.
+- `volume.yaml` can have an optional `description`: one paragraph on what the volume gives the reader. The page of the volume shows it in place of the text of the plan. A translated `volume.yaml` in `i18n/<lang>/` can have its own `description`, and the page of the volume in that language shows it. I001 accepts this key in a translated `volume.yaml`, also when English has none. A page in another language never shows the English description.
+
+### Changed
+
+- The cover image on the web is not lazy now, so a cover at the end of a long shelf is never blank.
+
 ## [0.2.10] - 2026-12-15
 
 ### Fixed
@@ -293,7 +306,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/tamnd/math3-agent/compare/v0.2.10...v0.2.11
 
 [0.2.10]: https://github.com/tamnd/math3-agent/compare/v0.2.9...v0.2.10
 
