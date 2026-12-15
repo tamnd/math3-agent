@@ -41,7 +41,9 @@ and each token-like string replaced by [redacted].
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import glob
 import json
 import os
 import re
@@ -531,6 +533,8 @@ def steps(args, run: Run) -> None:
     else:
         release_step(args, run, ctx, ctx["files"], ctx["notes"])
     site_step(args, run, ctx)
+    run.data["cache"] = cache_line(ctx["rows"], ctx["lang_rows"])
+    run.note("cache", run.data["cache"])
     if stage:
         write_stage(run, ctx)
         return
@@ -599,7 +603,23 @@ def books_step(args, run: Run) -> dict:
             run.note("books", f"in {out} (not released; the version is the next patch)")
     notes = release.write_notes(tag, hb, rows, args.repo, out, lang_rows) if args.release else ""
     return {"hb": hb, "site": site, "hb_dir": hb_dir, "site_dir": site_dir, "tag": tag, "version": version,
-            "files": files, "notes": notes, "out": out, "langs": [x.tag for x in langs]}
+            "files": files, "notes": notes, "out": out, "langs": [x.tag for x in langs], "rows": rows,
+            "lang_rows": lang_rows}
+
+
+def cache_line(rows: list[dict], lang_rows: list[dict]) -> str:
+    """What the run built and what it took from the caches, as "books: 3 rebuilt, 18 reused; figures: 12 drawn,
+    1460 reused; pages: 40 converted, 900 reused". A book counts once for each language."""
+    from . import figs, reader
+    books = [r for r in rows if r.get("pdf") or r.get("epub")]
+    books += [r for g in lang_rows for r in g["rows"] if r.get("pdf") or r.get("epub")]
+    reused = sum(bool(r.get("cached")) for r in books)
+    c = figs.COUNTS
+    text = (f"books: {len(books) - reused} rebuilt, {reused} reused; figures: {c['drawn']} drawn, "
+            f"{c['reused']} reused")
+    if c["failed"]:
+        text += f", {c['failed']} failed"
+    return text + f"; pages: {reader.PANDOC_RUNS['run']} converted, {reader.PANDOC_RUNS['reused']} reused"
 
 
 def prune_releases(folder: str, keep: str) -> None:
@@ -673,8 +693,8 @@ STAGE = "stage.json"
 def write_stage(run: Run, ctx: dict) -> None:
     """What the computer that ships needs from a build on a server (--stage build): <state>/stage.json."""
     data = {k: ctx[k] for k in ("hb", "site", "tag", "version", "files", "notes", "out", "build")}
-    data.update(run=run.id, release=run.data.get("release", ""), public=os.path.join(ctx["site_dir"], "public"),
-                pages=reader_paths(ctx["site_dir"]))
+    data.update(run=run.id, release=run.data.get("release", ""), cache=run.data.get("cache", ""),
+                public=os.path.join(ctx["site_dir"], "public"), pages=reader_paths(ctx["site_dir"]))
     with open(os.path.join(run.state, STAGE), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     run.note("stage", f"ready in {run.state}: the site in {data['public']}"
@@ -758,6 +778,8 @@ def remote_steps(args, run: Run) -> None:
         raise Stop(SETUP, f"no {STAGE} on {host} after the build") from None
     run.data.update(handbook=st["hb"], site=st["site"], build=st["build"], remote=host)
     run.note("remote", f"{host} built {st['build']} of handbook {st['hb'][:12]}")
+    if st.get("cache"):
+        run.note("cache", st["cache"])
 
     site_dir, assets = os.path.join(run.state, "site"), os.path.join(run.state, "assets")
     try:
@@ -832,7 +854,51 @@ def cmd_publish(args) -> int:
     with open(os.path.join(state, "history.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")
     prune_logs(logs)
+    if code == OK and run.data.get("release") and not args.dry_run:
+        prune_caches(state, rid)
     return code
+
+
+def prune_caches(state: str, rid: str) -> int:
+    """After a release: remove the entries of the caches that neither this release nor the one before it used (a
+    run touches each entry it reuses), so the next patch release still finds all that it can reuse. The caches are
+    the books of handbook/.cache/build/, the HTML of reader.pandoc_store() and the dry runs of check.web_store().
+    Give back the bytes freed."""
+    from . import check, reader
+    runs = []
+    try:
+        for line in open(os.path.join(state, "history.jsonl"), encoding="utf-8"):
+            with contextlib.suppress(ValueError):
+                r = json.loads(line)
+                if r.get("exit") == OK and r.get("release") and not r.get("dry_run"):
+                    runs.append(r["run"])
+    except OSError:
+        return 0
+    runs = sorted(set(runs) | {rid})
+    if len(runs) < 2:
+        return 0
+    try:
+        cutoff = datetime.datetime.strptime(runs[-2], "%Y%m%d-%H%M%S").timestamp()
+    except ValueError:
+        return 0
+    freed = 0
+    builds = os.path.join(state, "handbook", ".cache", "build")
+    for d in glob.glob(os.path.join(builds, "*")):
+        if os.path.isdir(d) and os.path.getmtime(d) < cutoff:
+            freed += sum(os.path.getsize(f) for f in glob.glob(os.path.join(d, "**"), recursive=True)
+                         if os.path.isfile(f))
+            shutil.rmtree(d, ignore_errors=True)
+    for store in (reader.pandoc_store(), check.web_store()):
+        for f in glob.glob(os.path.join(store, "**", "*"), recursive=True):
+            with contextlib.suppress(OSError):
+                if os.path.isfile(f) and os.path.getmtime(f) < cutoff:
+                    n = os.path.getsize(f)
+                    os.remove(f)
+                    freed += n
+    if freed:
+        print(f"mhb publish: the caches: {freed / 1e6:.1f} MB of entries that the last two releases did not use "
+              "removed", file=sys.stderr)
+    return freed
 
 
 def add_parser(sub, common) -> None:

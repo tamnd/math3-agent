@@ -291,8 +291,9 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
     the next deploy. The check of English also runs the reader of each language of the site (active or released)
     on its translated volumes, because the deploy writes those pages too; `mhb check --lang` runs only its own.
     A dry run that passed leaves its key in web_store(), so the next check runs the reader only on the volumes whose
-    Markdown, pictures or strings changed, or on all after a change of mhb. With no pandoc on PATH there is no reader
-    and no dry run; MHB_NO_WEB=1 (or `mhb check --no-web`) skips it too."""
+    Markdown, pictures or strings changed, or on all after a change of mhb that shapes the pages (see
+    web_builder_hash). With no pandoc on PATH there is no reader and no dry run; MHB_NO_WEB=1 (or `mhb check
+    --no-web`) skips it too."""
     import shutil
     import tempfile
 
@@ -327,6 +328,8 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
                     shutil.rmtree(out, ignore_errors=True)
                 if not any(not f.startswith("warning:") for f in faults):
                     _touch(done)
+            else:
+                _touch(done)        # in use: the prune of mhb publish keeps it
             if b is book:
                 del b.diags[mark:]      # the converter ran again: its diagnostics are in the list already
             for f in faults:
@@ -361,9 +364,9 @@ def _web_key(b: Book, v, prefix: str) -> str:
     import glob
     import hashlib
 
-    from .__main__ import builder_hash
+    from .__main__ import web_builder_hash
     h = hashlib.sha256()
-    for part in (builder_hash(), prefix, v.code, b.markdown(v)[0]):
+    for part in (web_builder_hash(), prefix, v.code, b.markdown(v)[0]):
         h.update(part.encode() + b"\0")
     files = glob.glob(os.path.join(b.root, "figs", v.code, "*")) + glob.glob(os.path.join(b.figdir(v), "*"))
     files += [os.path.join(b.root, "i18n", "languages.yaml")]
@@ -371,7 +374,7 @@ def _web_key(b: Book, v, prefix: str) -> str:
         files += [os.path.join(b.root, "i18n", b.lang.folder, "strings.yaml")]
     for f in sorted(files):
         if os.path.isfile(f):
-            h.update(f.encode() + b"\0" + open(f, "rb").read())
+            h.update(os.path.relpath(f, b.root).encode() + b"\0" + open(f, "rb").read())
     return h.hexdigest()[:32]
 
 

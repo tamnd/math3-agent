@@ -274,6 +274,8 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
         report = json.load(open(os.path.join(d, "report.json")))
         for row in g["rows"]:
             info = report.get(row["code"], {})
+            if info:
+                row["cached"] = bool(info.get("cached"))
             for ext in ("pdf", "epub"):
                 src = info.get(ext)
                 if src and os.path.exists(src):

@@ -10,9 +10,15 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 - `mhb publish --remote HOST` (or `MHB_PUBLISH_REMOTE=HOST`) runs the heavy part of a publish on HOST over ssh, with `nice -n 10`, in `--remote-dir` (default `~/math3/publish/mhb`): the check, the books, the notes of a release, the site build and its checks. The Mac keeps the lock, takes back only `public/` with rsync, and deploys and verifies with its own secrets. No secret goes to HOST. For a release, the files and NOTES.md come to the Mac just before the upload with `gh` and are deleted right after it. The exit codes stay the same: the exit of the build on HOST is the exit of the run, and a failed ssh gives 4. On 2026-12-15 a publish on the Mac stopped with ENOSPC in the site build, with about 200 MB free.
 - The preflight of a release checks `gh auth status`.
+- Releases are incremental. A book (the PDF and the EPUB of a volume in a language) has a key of all its inputs: its Markdown, its figures, its title page, copyright page and metadata, the strings of the handbook, the modules of mhb that write a book, the templates, fonts and filters, and the versions of pandoc and tectonic. The version and the date are not in the key, so a book that did not change is reused under the name of the new release, and a change of mhb outside the book modules builds no book again. Before, the key had the version, the date and all of mhb, so each release built all the books again (about 45 minutes on the Mac).
+- The HTML that pandoc gives for a volume of the web reader is in a store (`$MHB_PANDOC_DIR`, else `~/.cache/mhb/pandoc`) for the dry run of `mhb check` (P001) and for the site. The key of a dry run that passed has only the modules of mhb that shape the pages, and paths relative to the clone, so a new mhb or another clone keeps the dry runs. Before, a cold dry run took 14 minutes of `mhb check` on the Mac and about 30 minutes on server3.
+- The key of a figure has the files of `figs/<code>/data/` and the renderer (the versions of tectonic and matplotlib).
+- The summary of `mhb publish` has a line such as `cache     books: 3 rebuilt, 31 reused; figures: 12 drawn, 1460 reused; pages: 40 converted, 900 reused`. A build on a server sends the line to the Mac.
+- After a release, `mhb publish` removes the entries of the book, HTML and dry-run caches that neither this release nor the one before it used.
 
 ### Fixed
 
+- I006 no longer says "is no label" for an entry of a sidecar that is the exact text of a label, even a single letter: the column heads h, t, o of `i18n/vi/figs/S2/s2-carry-columns.yaml` and the S and C of S9. A matplotlib label of a single letter with an entry is now translated too.
 - The helpers of a folder of figure programs leave `sys.modules` after the load, so two volumes can each have a helper of the same name. On a cold figure cache, the P1 pictures of Markov chains failed with "cannot import name 'chain' from 'c12kit'": they got `figs/A1/c12kit.py`.
 
 ## [0.2.15] - 2026-12-15

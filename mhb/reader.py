@@ -174,12 +174,56 @@ def blocks_md(conv, expand) -> str:
     return "\n".join(out)
 
 
+PANDOC_RUNS = {"run": 0, "reused": 0}     # the count of this process, for the summary of a publish
+
+
+def pandoc_store() -> str:
+    """The HTML that pandoc gave for each Markdown, which all the clones on the computer share: $MHB_PANDOC_DIR,
+    else $XDG_CACHE_HOME/mhb/pandoc, else ~/.cache/mhb/pandoc. The check (P001) and the site use it."""
+    if os.environ.get("MHB_PANDOC_DIR"):
+        return os.environ["MHB_PANDOC_DIR"]
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "mhb", "pandoc")
+
+
+_PANDOC_VERSION: list[str] = []
+
+
+def pandoc_version() -> str:
+    if not _PANDOC_VERSION:
+        r = subprocess.run(["pandoc", "--version"], capture_output=True, text=True)
+        _PANDOC_VERSION.append(r.stdout.split("\n", 1)[0])
+    return _PANDOC_VERSION[0]
+
+
 def pandoc(md: str) -> str:
+    """The HTML of the Markdown of a volume. The key of the store is the Markdown, the filter, the theme of the code
+    and the version of pandoc, so an unchanged volume does not run pandoc again (it takes most of the time of the
+    reader)."""
+    lua = asset("filters", "site.lua")
+    h = hashlib.sha256(pandoc_version().encode() + b"\0")
+    for f in (codestyle.theme(), lua):
+        h.update(open(f, "rb").read() + b"\0")
+    h.update(md.encode())
+    path = os.path.join(pandoc_store(), h.hexdigest()[:2], h.hexdigest()[2:40] + ".html")
+    if os.path.isfile(path):
+        os.utime(path)          # in use: the pruning keeps it
+        PANDOC_RUNS["reused"] += 1
+        return open(path, encoding="utf-8").read()
     cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "html5", "--wrap=none",
-           "--syntax-highlighting=" + codestyle.theme(), "--lua-filter", asset("filters", "site.lua")]
+           "--syntax-highlighting=" + codestyle.theme(), "--lua-filter", lua]
     r = subprocess.run(cmd, input=md, capture_output=True, text=True)
     if r.returncode != 0:
         raise Fault(f"pandoc failed: {r.stderr.strip()[:2000]}")
+    PANDOC_RUNS["run"] += 1
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(r.stdout)
+        os.replace(tmp, path)
+    except OSError:
+        pass                    # a full disk: the next run runs pandoc again
     return r.stdout
 
 

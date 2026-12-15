@@ -170,10 +170,37 @@ def uses_figlib(p: Program) -> bool:
                for f in [p.path, *helpers(p)])
 
 
+_RENDERER: list[str] = []
+COUNTS = {"drawn": 0, "reused": 0, "failed": 0}     # the count of this process, for the summary of a publish
+
+
+def renderer() -> str:
+    """The versions of the programs that draw: tectonic (TikZ) and matplotlib."""
+    if not _RENDERER:
+        out = []
+        try:
+            out.append(subprocess.run(["tectonic", "--version"], capture_output=True, text=True).stdout.strip())
+        except OSError:
+            out.append("no tectonic")
+        try:
+            from importlib.metadata import version
+            out.append("matplotlib " + version("matplotlib"))
+        except Exception:       # noqa: BLE001 - no matplotlib: the programs that need it fail on their own
+            out.append("no matplotlib")
+        _RENDERER.append("; ".join(out))
+    return _RENDERER[0]
+
+
 def stamp(p: Program) -> str:
-    """What the cached drawing is from: the program and its helpers, its name, the preamble of the volume, and the
-    source of mhb.figlib when the program uses it. A change of any of them draws the figure again."""
+    """What the cached drawing is from: the program and its helpers, its name, the preamble of the volume, the source
+    of mhb.figlib when the program uses it, and the versions of tectonic and matplotlib. A change of any of them
+    draws the figure again. The files of figs/<code>/data/ are in the stamp too; for data elsewhere, `mhb figs
+    --force` draws again."""
     h = hashlib.sha256(source_hash(p).encode())
+    h.update(renderer().encode())
+    for f in sorted(glob.glob(os.path.join(p.folder, "data", "**", "*"), recursive=True)):
+        if os.path.isfile(f):
+            h.update(os.path.relpath(f, p.folder).encode() + b"\0" + open(f, "rb").read())
     h.update(p.name.encode())
     h.update(preamble(p.code).encode())
     if uses_figlib(p):
@@ -462,7 +489,7 @@ def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: d
 
     def tikz(t: str) -> str:
         if capture:
-            found.extend(x for x in i18n.labels(t) if x not in found)
+            found.extend(x for x in i18n.labels(t, words) if x not in found)
         return i18n.translate(t, words) if words else t
 
     def labels():
@@ -505,6 +532,7 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
     progs = [p for p in programs(root, code) if not only or only in p.name]
     for p in progs:
         if not force and current(root, p):
+            COUNTS["reused"] += 1
             continue
         out = cache_dir(root, p.code)
         os.makedirs(out, exist_ok=True)
@@ -528,6 +556,8 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
             else:
                 _done(root, p, used, alts)
                 drawn += 1
+    COUNTS["drawn"] += drawn
+    COUNTS["failed"] += len(failed)
     # the records of the pictures beside the programs follow the text: a new label updates them
     bad = set(failed)
     for p in progs:
@@ -580,6 +610,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
         h = lang_stamp(p, side)
         if not force and os.path.exists(base + ".hash") and open(base + ".hash").read() == h and any(
                 os.path.exists(base + e) for e in (".pdf", ".png")):
+            COUNTS["reused"] += 1
             continue
         os.makedirs(os.path.dirname(base), exist_ok=True)
         try:
@@ -603,6 +634,8 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             side = i18n.sidecar(root, folder, p.path)
             open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(lang_stamp(p, side))
             drawn += 1
+    COUNTS["drawn"] += drawn
+    COUNTS["failed"] += len(failed)
     bad = set(failed)
     used = uses(root, code) if sides else {}
     for p in sides:
@@ -626,10 +659,9 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
             side = i18n.sidecar(root, folder, p.path)
             found: list[str] = []
             try:
-                t = _produce(p, loaded, os.path.join(tmp, p.name), {}, {}, found)
-                if t is not None:
-                    found = i18n.labels(t)
+                # an entry of the sidecar that is the exact text of a label counts, even a single letter
                 words = i18n.load(side)
+                _produce(p, loaded, os.path.join(tmp, p.name), {}, words, found)    # the labels go to found
             except Exception:
                 continue
             by_file.setdefault(side, []).extend(found)

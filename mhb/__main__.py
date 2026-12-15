@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import glob
 import hashlib
 import json
@@ -204,26 +205,77 @@ def cmd_i18n(args) -> int:
     return 0
 
 
-def builder_hash() -> str:
-    """A hash of the files of mhb that shape the output."""
-    h = hashlib.sha256(__version__.encode())
-    files = sorted(glob.glob(os.path.join(HERE, "*.py")) + glob.glob(os.path.join(HERE, "i18n", "**", "*.yaml"),
-                                                                    recursive=True))
-    for pat in ("tex/*", "filters/*", "web/*"):
-        files += sorted(glob.glob(os.path.join(ASSETS, pat)))
+# The modules of mhb that do not shape the pages of the web reader: the releases, the deploys, the stamp and the
+# version. A new mhb that changes only these keeps the dry runs of the reader (check.web_store()).
+NOT_WEB = ("__init__.py", "publish.py", "release.py", "gitsync.py", "stamp.py", "csp.py", "lean.py", "budget.py")
+
+
+@functools.cache
+def web_builder_hash() -> str:
+    """A hash of what shapes the pages of a volume besides its Markdown and its pictures: the modules of mhb but
+    NOT_WEB, the assets of web/ and filters/, the strings of mhb/i18n/, and the version of pandoc. The names are
+    relative, so all the clones and the copies on a computer share the key."""
+    h = hashlib.sha256()
+    files = sorted(f for f in glob.glob(os.path.join(HERE, "*.py")) if os.path.basename(f) not in NOT_WEB)
+    files += sorted(glob.glob(os.path.join(HERE, "i18n", "**", "*.yaml"), recursive=True))
+    for pat in ("web/**/*", "filters/*"):
+        files += sorted(f for f in glob.glob(os.path.join(ASSETS, pat), recursive=True) if os.path.isfile(f))
     for f in files:
-        h.update(os.path.basename(f).encode())
+        h.update(os.path.relpath(f, ASSETS if f.startswith(ASSETS) else HERE).encode() + b"\0")
         h.update(open(f, "rb").read())
+    try:
+        h.update(subprocess.run(["pandoc", "--version"], capture_output=True, text=True).stdout.split("\n", 1)[0]
+                 .encode())
+    except OSError:
+        pass
     return h.hexdigest()
 
 
-def volume_key(book, v, md: str, fmts: set[str], version: str, date: str) -> str:
+# The modules of mhb that turn the Markdown of a volume into its PDF and EPUB. The Markdown itself (book.markdown)
+# carries what the other modules make of the source, so a change of the check or of publish builds no book again.
+BOOK_MODULES = ("latex.py", "epub.py", "cover.py", "fonts.py", "codestyle.py", "util.py", "paths.py", "strings.py")
+
+
+@functools.cache
+def book_builder_hash() -> str:
+    """A hash of what shapes a book besides its Markdown: the modules of BOOK_MODULES, the templates and the fonts of
+    tex/, the filters, the strings of mhb/i18n/, and the versions of pandoc and tectonic."""
     h = hashlib.sha256()
-    for part in (builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, v.lang, version, date, md):
+    files = [os.path.join(HERE, m) for m in BOOK_MODULES]
+    files += sorted(glob.glob(os.path.join(HERE, "i18n", "**", "*.yaml"), recursive=True))
+    for pat in ("tex/**/*", "filters/*"):
+        files += sorted(f for f in glob.glob(os.path.join(ASSETS, pat), recursive=True) if os.path.isfile(f))
+    for f in files:
+        h.update(os.path.relpath(f, ASSETS if f.startswith(ASSETS) else HERE).encode() + b"\0")
+        h.update(open(f, "rb").read())
+    for tool in ("pandoc", "tectonic"):
+        try:
+            r = subprocess.run([tool, "--version"], capture_output=True, text=True)
+            h.update(r.stdout.split("\n", 1)[0].encode())
+        except OSError:
+            pass
+    return h.hexdigest()
+
+
+def volume_key(book, v, md: str, fmts: set[str]) -> str:
+    """What the PDF and the EPUB of a volume are made from: its Markdown (the text, the numbers, the references, the
+    concepts and the notation, in its language), its pictures, its title page and its metadata, and the builder.
+    The version and the date are not in the key: a volume that did not change keeps the book of the release that
+    built it, with the version and the date printed in it, so a release builds only the volumes that changed."""
+    from . import epub, latex
+    h = hashlib.sha256()
+    for part in (book_builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, v.lang, md,
+                 latex.main_tex(book, v, "@VERSION@", "@DATE@"), epub.metadata(book, v, "@VERSION@", "@DATE@"),
+                 epub.copyright_md(book, v, "@VERSION@", "@DATE@")):
         h.update(part.encode())
         h.update(b"\0")
-    for f in sorted(glob.glob(os.path.join(book.figdir(v), "*"))):   # the figures
-        h.update(open(f, "rb").read())
+    files = sorted(glob.glob(os.path.join(book.figdir(v), "*")))     # the figures
+    # the words of the title page, the cover and the running heads, as the handbook gives them
+    files += [os.path.join(book.root, "content", "series.yaml"), os.path.join(book.root, "i18n", "languages.yaml")]
+    files += sorted(glob.glob(os.path.join(book.root, "i18n", "*", "strings.yaml")))
+    for f in files:
+        if os.path.isfile(f):
+            h.update(os.path.relpath(f, book.root).encode() + b"\0" + open(f, "rb").read())
     return h.hexdigest()[:20]
 
 
@@ -254,7 +306,7 @@ def cmd_build(args) -> int:
         name = out_name(v, version)
         cdir = ""
         if not args.no_cache and "tex" not in fmts:
-            key = volume_key(book, v, md, fmts, version, date)
+            key = volume_key(book, v, md, fmts)
             cdir = os.path.join(book.root, ".cache", "build", f"{os.path.basename(d)}-{key}")
             if all(os.path.exists(os.path.join(cdir, f"main.{e}")) for e in ("pdf", "epub") if e in fmts):
                 for ext in ("pdf", "epub"):
@@ -262,6 +314,7 @@ def cmd_build(args) -> int:
                         shutil.copy(os.path.join(cdir, f"main.{ext}"), os.path.join(out, f"{name}.{ext}"))
                         info[ext] = os.path.join(out, f"{name}.{ext}")
                 info["cached"] = True
+                os.utime(cdir)      # in use: the prune of mhb publish keeps it
                 if "pdf" in fmts and (n := latex.pdf_pages(info["pdf"])):
                     info["pages"] = n      # the count of the cached PDF, as a new build gives it
                 report[v.code] = info

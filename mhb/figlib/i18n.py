@@ -171,12 +171,13 @@ def parts(body: str) -> tuple[str, str, str]:
     return pre, label, post
 
 
-def labels(tikz: str) -> list[str]:
-    """The labels of a TikZ picture that need a translation, each once, in the order of the picture."""
+def labels(tikz: str, words: dict[str, str] | None = None) -> list[str]:
+    """The labels of a TikZ picture that need a translation, each once, in the order of the picture. A label that is
+    a key of the map `words` counts too, even when is_text does not accept it (a single letter as h, t, o)."""
     out: dict[str, None] = {}
     for a, b in bodies(tikz):
         label = norm(parts(tikz[a:b])[1])
-        if label and is_text(label):
+        if label and (is_text(label) or label in (words or {})):
             out.setdefault(label, None)
     return list(out)
 
@@ -201,7 +202,7 @@ def _texts(fig):
 @contextlib.contextmanager
 def matplotlib_labels(words: dict[str, str], found: list[str]):
     """While it is open, a matplotlib figure that is saved has the labels of the map in their translation, and
-    `found` gets the labels that need one."""
+    `found` gets the labels that need one: those that is_text accepts and those that are keys of the map."""
     try:
         from matplotlib.figure import Figure
     except ImportError:          # a draw() program without matplotlib: its labels stay as they are
@@ -212,7 +213,7 @@ def matplotlib_labels(words: dict[str, str], found: list[str]):
     def savefig(self, *args, **kw):
         for t in _texts(self):
             label = norm(t.get_text())
-            if not is_text(label):
+            if not is_text(label) and label not in words:
                 continue
             if label not in found:
                 found.append(label)

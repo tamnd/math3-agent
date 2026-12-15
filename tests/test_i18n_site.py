@@ -101,6 +101,19 @@ def test_i006_an_entry_with_no_label(copy):
     assert len(d) == 1 and "nothing" in d[0].msg and d[0].path == SIDE and d[0].line == 2
 
 
+def test_i006_an_entry_of_a_single_letter_is_a_label(copy):
+    # a column head h (hundreds) is no text for is_text, but the sidecar that translates it matches it exactly
+    prog = os.path.join(copy, "figs", "Z0", "z0-pairs.py")
+    text = open(prog, encoding="utf-8").read().replace(
+        "{left over};\")", "{left over};\")\n    out.append(r\"\\node at (0,2) {h}; \\node at (1,2) {S};\")")
+    assert "{h}" in text
+    write(copy, "figs/Z0/z0-pairs.py", text)
+    write(copy, SIDE, '"left over": "còn thừa"\nh: tr\nS: T\n"q": "x"\n')
+    assert i18n.labels(r"\node at (0,0) {h}; \node at (1,0) {o};", {"h": "tr"}) == ["h"]
+    report = {p.name: (missing, extra) for p, _, missing, extra in figs.label_report(copy, "vi", "Z0")}
+    assert report["z0-pairs"] == ([], ["q"])      # h and S match their labels; q matches none
+
+
 def test_i006_a_picture_of_the_language_that_is_missing(copy):
     os.remove(os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg"))
     assert i006(copy) == ["figure z0-pairs: the picture figs/Z0/z0-pairs.vi.svg beside the program is missing"]
