@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-15
+
+### Changed
+
+- A word in the text of a formula now makes a figure label, so a translator can translate it. Before, `$\text{saddle}$`, `$\text{eye}$`, `$\mathbf{u}\ \text{first}$` and `$\mathrm{sweep}$` had no word outside their math, and stayed English in the Vietnamese pictures of A1. Any word in `\text{...}` (and `\textrm`, `\textit`, `\textbf`, `\mbox`) counts. In `\mathrm{...}`, only a word in small letters with a vowel counts. Operator names (rank, rref, tr, det, span, Re, ...), units (km, cm, kg, ...) and `\operatorname{...}` do not count, and neither do names such as `\mathrm{Even}` or `\mathrm{hn}`. In the handbook this adds 9 labels in S11 and 13 in A1 to translate, and some in F1, N1 and D1. `mhb check --lang vi` lists them with I006.
+
 ## [0.2.6] - 2026-12-15
 
 ### Fixed
@@ -253,7 +259,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.7...HEAD
+
+[0.2.7]: https://github.com/tamnd/math3-agent/compare/v0.2.6...v0.2.7
+
+[0.2.6]: https://github.com/tamnd/math3-agent/compare/v0.2.5...v0.2.6
 
 [0.2.5]: https://github.com/tamnd/math3-agent/compare/v0.2.4...v0.2.5
 

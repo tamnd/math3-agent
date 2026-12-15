@@ -55,6 +55,17 @@ def test_the_labels_of_a_tikz_figure():
     assert not i18n.is_text("(a)") and not i18n.is_text("$x$ and $y$"[:3]) and i18n.is_text("Ben")
 
 
+def test_a_word_in_the_text_of_a_formula_is_a_label():
+    tikz = (r"\node at (0,0) {$\text{saddle}$}; \node at (1,0) {$\log_{10}\,\mathrm{off}$}; "
+            r"\node at (2,0) {$\mathbf{v}\ \text{first}$}; \node at (3,0) {$\operatorname{rref} A$}; "
+            r"\node at (4,0) {$\mathrm{rank}\,A$}; \node at (5,0) {$\text{tr}\,A$}; \node at (6,0) {$30\text{ km}$}; "
+            r"\node at (7,0) {$\mathrm{hn} : \mathrm{Even}\; n$}; \node at (8,0) {$5\,\mathrm{V}$};")
+    assert i18n.labels(tikz) == [r"$\text{saddle}$", r"$\log_{10}\,\mathrm{off}$", r"$\mathbf{v}\ \text{first}$"]
+    assert i18n.math_words(r"$x\text{ years and } \textbf{span}$") == ["years", "and"]
+    out = i18n.translate(tikz, {r"$\text{saddle}$": r"$\text{yên ngựa}$"})
+    assert r"{$\text{yên ngựa}$}" in out and r"{$\mathrm{rank}\,A$}" in out
+
+
 def test_a_translation_keeps_the_font_switches():
     out = i18n.translate(TIKZ, {"true": "đúng", "(a) one line": "(a) một dòng", "$2x$ more": "thêm $2x$"})
     assert r"{\itshape đúng}" in out and "{(a) một dòng}" in out and "{thêm $2x$}" in out

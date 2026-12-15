@@ -15,8 +15,11 @@ and `mhb check --lang vi` lists it (I006, a warning).
 
 A label is the text of a TikZ node, without the font switches in front of it (\\small, \\itshape, ...): for
 \\node[font=\\small] at (1,2) {\\itshape true}; the label is "true". A label that has no word outside its math ($x$,
-(a), 7) needs no translation. In a matplotlib figure, the labels are the texts of the figure (titles, axis labels,
-legends, annotations) as it is saved.
+(a), 7) needs no translation. A word inside the math in \\text{...} (or \\textrm, \\textit, \\textbf, \\mbox) or in
+\\mathrm{...} counts as a word, as in $\\text{saddle}$ or $\\log_{10}\\,\\mathrm{off}$, but not an operator name
+(rank, rref, tr, det, span, Re, ...) or a unit (km, cm, kg, ...), and in \\mathrm not a name with a capital
+(Even) or a name with no vowel (hn). \\operatorname{...} is always an operator name. In a matplotlib figure, the
+labels are the texts of the figure (titles, axis labels, legends, annotations) as it is saved.
 
 The sidecar is read with all values as text, so true, no and 7 stay words, and the keys of the front matter of a
 translated file (source, source_hash, translator, reviewed_by) may sit at the top of it.
@@ -61,10 +64,41 @@ def norm(s: str) -> str:
 
 
 def is_text(label: str) -> bool:
-    """A label with a word of two letters or more outside its math and its commands."""
+    """A label with a word of two letters or more outside its math and its commands, or with a word in the text of
+    its math (math_words)."""
     rest = MATH.sub(" ", label)
     rest = re.sub(r"\\[A-Za-z]+", " ", rest)
-    return bool(WORD.search(rest))
+    return bool(WORD.search(rest)) or any(math_words(m.group(0)) for m in MATH.finditer(label))
+
+
+# the names that \mathrm or \text set upright in a formula and that are not words to translate
+OPERATORS = frozenset("""
+    adj arccos arcsin arctan arg card cis col cond cos cosh cot coth csc curl deg det diag dim div exp gcd glb grad
+    hom id im inf ker lcm lim liminf limsup ln lnot log lub max min mod nul null nullity op ord proj rank rk rot rref
+    sec sgn sign sin sinh span sup supp tan tanh tr trace Var Cov Pr Re Im Hom Ker End Aut GL SL
+    km cm mm nm kg mg ms min ml mL kWh Hz kHz dB mph kmh
+    """.split())
+TEXT_CMD = re.compile(r"\\(text|textrm|textit|textbf|textsf|texttt|textup|mbox|mathrm)\s*(?=\{)")
+VOWEL = re.compile(r"[aeiouyAEIOUY]")
+
+
+def math_words(math: str) -> list[str]:
+    """The words of the text inside a formula: in \\text{...} and its kin, every word that is not an operator name
+    or a unit; in \\mathrm{...}, only a word in small letters with a vowel (sweep, off), since \\mathrm also sets
+    names upright (Even, hn, V)."""
+    out = []
+    for m in TEXT_CMD.finditer(math):
+        end = _close(math, m.end(), "{", "}")
+        if end < 0:
+            continue
+        inner = re.sub(r"\\[A-Za-z]+", " ", math[m.end() + 1:end - 1])
+        for w in WORD.findall(inner):
+            if w in OPERATORS:
+                continue
+            if m.group(1) == "mathrm" and not (w.islower() and VOWEL.search(w)):
+                continue
+            out.append(w)
+    return out
 
 
 # ------------------------------------------------------------------ TikZ
