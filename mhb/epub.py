@@ -4,6 +4,7 @@ of its own. The filter puts the number of a heading in front of its text."""
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import subprocess
@@ -13,8 +14,7 @@ import zipfile
 from . import codestyle
 from .book import Book
 from .content import Volume
-from .cover import cover_png, level_name
-from .latex import copyright_text
+from .latex import copyright_text, nice
 from .paths import ASSETS, asset
 from .util import shelf_hue
 
@@ -130,21 +130,38 @@ def heading_ids(md: str) -> str:
     return "\n".join(out)
 
 
-def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str) -> dict:
+def source(book: Book, vol: Volume, body: str, version: str, date: str) -> str:
+    """The Markdown that pandoc makes the EPUB from: the metadata, the page of the copyright and the volume (`body`,
+    the Markdown of the volume through mathml_safe() and heading_ids())."""
+    return metadata(book, vol, version, date) + "\n" + copyright_md(book, vol, version, date) + "\n\n" + body
+
+
+def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str,
+            cover: bytes | None = None) -> dict:
+    """Write the source of the EPUB into outdir: epub.md, epub.css and cover.png (drawn here unless `cover`, the
+    bytes of the cover with @VERSION@ from latex.cover(), says that the build drew it already). Give back the
+    sources for the key of the book (bookstore.output_key), without the version and the date."""
+    from .latex import cover as draw_cover
     os.makedirs(outdir, exist_ok=True)
+    body = heading_ids(mathml_safe(md))
+    open(os.path.join(outdir, "epub.md"), "w", encoding="utf-8").write(source(book, vol, body, version, date))
+    if cover is None or not os.path.exists(os.path.join(outdir, "cover.png")):
+        cover = draw_cover(book, vol, outdir, version)
+    css = volume_css(vol, outdir)
+    return {"epub/epub.md": source(book, vol, body, "@VERSION@", "@DATE@"), "epub/epub.css": open(css, "rb").read(),
+            "epub/theme": json.dumps(codestyle.theme_dict(), indent=1), "cover": cover,
+            "epub/landmarks": book.s("book.contents") + "\0" + book.s("book.cover")}
+
+
+def compile_epub(book: Book, vol: Volume, outdir: str) -> dict:
+    """Run pandoc on the source that prepare() wrote: main.epub, with the fixes of fix_epub()."""
     t = time.time()
-    src = os.path.join(outdir, "epub.md")
-    open(src, "w", encoding="utf-8").write(metadata(book, vol, version, date) + "\n"
-                                           + copyright_md(book, vol, version, date) + "\n\n"
-                                           + heading_ids(mathml_safe(md)))
-    cover = os.path.join(outdir, "cover.png")
-    cover_png(vol, book.series.title, book.series.author, book.s("book.volume", code=vol.code),
-              book.s("book.edition", version=version), cover, level=level_name(book.s, vol))
+    src, cover = os.path.join(outdir, "epub.md"), os.path.join(outdir, "cover.png")
     out = os.path.join(outdir, "main.epub")
-    cmd = ["pandoc", src, "-f", "markdown-auto_identifiers-raw_tex", "-t", "epub3", "-o", out,
+    cmd = [*nice(), "pandoc", src, "-f", "markdown-auto_identifiers-raw_tex", "-t", "epub3", "-o", out,
            "--lua-filter", asset("filters", "mhb.lua"),
            "--math-method=mathml", "--toc", "--toc-depth=3", "--split-level=1",
-           "--css", volume_css(vol, outdir),
+           "--css", os.path.join(outdir, "epub.css"),
            "--epub-cover-image", cover, "--resource-path", outdir + ":" + ASSETS,
            "--syntax-highlighting=" + codestyle.theme()]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -158,6 +175,15 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
         fix_epub(out, {"toc": book.s("book.contents"), "cover": book.s("book.cover")})
         info["epub"] = out
         info["epub_mb"] = round(os.path.getsize(out) / 1e6, 1)
+    return info
+
+
+def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str) -> dict:
+    """prepare() and compile_epub(): the EPUB of a volume in outdir."""
+    t = time.time()
+    prepare(book, vol, md, outdir, version, date)
+    info = compile_epub(book, vol, outdir)
+    info["epub_s"] = round(time.time() - t, 1)
     return info
 
 

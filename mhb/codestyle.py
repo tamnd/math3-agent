@@ -100,8 +100,10 @@ def theme(folder: str | None = None) -> str:
     path = os.path.join(folder, "mhb-code.theme")
     text = json.dumps(theme_dict(), indent=1) + "\n"
     if not os.path.exists(path) or open(path, encoding="utf-8").read() != text:
-        with open(path, "w", encoding="utf-8") as f:
+        fd, tmp = tempfile.mkstemp(prefix=".mhb-code.", dir=folder)     # whole: builds in parallel read it
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+        os.replace(tmp, path)
     return path
 
 

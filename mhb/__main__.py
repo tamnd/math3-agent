@@ -25,11 +25,10 @@ import glob
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -268,48 +267,28 @@ def book_builder_hash() -> str:
 
 
 def books_store() -> str:
-    """The store of built books that every clone on the computer shares: $MHB_BOOK_DIR, else
-    $XDG_CACHE_HOME/mhb/books (~/.cache/mhb/books). An entry is <key>/ with main.pdf and main.epub (see volume_key);
-    aux/<volume>/ keeps the aux, toc and bookmark files of the last good build of a volume (latex.run_tex)."""
-    return os.environ.get("MHB_BOOK_DIR") or os.path.join(
-        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "books")
-
-
-_PDF_VOLATILE = re.compile(rb"/(?:CreationDate|ModDate) *\([^)]*\)|/ID *\[[^\]]*\]")
-_VARIANT = re.compile(r"\.([a-z]{2,3}(?:-[a-z]+)?)\.(?:pdf|svg|png)$")
-
-
-def figure_bytes(path: str) -> bytes:
-    """The bytes of a drawn figure without the date and the id that tectonic writes in a PDF: a figure drawn again
-    from the same program gives the same bytes, so the books that use it are not built again."""
-    data = open(path, "rb").read()
-    return _PDF_VOLATILE.sub(b"", data) if path.endswith(".pdf") else data
+    """The store of built books that every clone on the computer shares (see bookstore.py)."""
+    from . import bookstore
+    return bookstore.root()
 
 
 def volume_key(book, v, md: str, fmts: set[str]) -> str:
-    """What the PDF and the EPUB of a volume are made from: its Markdown (the text, the numbers, the references, the
-    concepts and the notation, in its language), its pictures, its title page and its metadata, and the builder.
-    The version and the date are not in the key: a volume that did not change keeps the book of the release that
-    built it, with the version and the date printed in it, so a release builds only the volumes that changed. The
-    pictures count by their bytes (without a date), not by their records, and only those of the language of the
-    book: a new picture of the Vietnamese book does not build the English one again. The folder of the clone is not
-    in the key, so all the clones on a computer share the books."""
-    from . import epub, latex
+    """The input key of a volume: its Markdown (the text, the numbers, the references, the concepts and the notation,
+    in its language), its pictures, its title page and its metadata, and the modules of mhb that make a book of
+    them. It is quick (no pandoc), and bookstore.lookup() gives the output key that it had before. The version and
+    the date are not in it: a volume that did not change keeps the book of the release that built it, with the
+    version and the date printed in it. The pictures count by their bytes (without a date and without the record of
+    mhb figs), and only those of the language of the book. The folder of the clone is not in the key, so all the
+    clones on a computer share the books."""
+    from . import bookstore, epub, latex
     h = hashlib.sha256()
     for part in (book_builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, v.lang, md,
                  latex.main_tex(book, v, "@VERSION@", "@DATE@"), epub.metadata(book, v, "@VERSION@", "@DATE@"),
                  epub.copyright_md(book, v, "@VERSION@", "@DATE@")):
         h.update(part.replace(os.path.abspath(book.root), "@ROOT@").encode())     # the same in each clone
         h.update(b"\0")
-    mine = None if book.lang is None else book.lang.folder
-    figures = []
-    for f in sorted(glob.glob(os.path.join(book.figdir(v), "*"))):
-        m = _VARIANT.search(f)
-        if not f.endswith(".hash") and (m is None or m.group(1) == mine):
-            figures.append(f)
-    for f in figures:
-        if os.path.isfile(f):
-            h.update(os.path.relpath(f, book.root).encode() + b"\0" + figure_bytes(f))
+    for f in bookstore.figures(book.figdir(v), None if book.lang is None else book.lang.folder):
+        h.update(os.path.relpath(f, book.root).encode() + b"\0" + bookstore.figure_bytes(f))
     # the words of the title page, the cover and the running heads, as the handbook gives them
     files = [os.path.join(book.root, "content", "series.yaml"), os.path.join(book.root, "i18n", "languages.yaml")]
     files += sorted(glob.glob(os.path.join(book.root, "i18n", "*", "strings.yaml")))
@@ -319,21 +298,46 @@ def volume_key(book, v, md: str, fmts: set[str]) -> str:
     return h.hexdigest()[:20]
 
 
-BOOK_JOBS = max(1, (os.cpu_count() or 2) - 1)     # books at once: each tectonic uses one core
+def book_jobs() -> int:
+    """The books built at once: $MHB_JOBS, else the cores less two (one tectonic or pandoc uses one core; two stay
+    for the rest of the computer). The builds run under nice."""
+    return int(os.environ.get("MHB_JOBS") or 0) or max(1, (os.cpu_count() or 1) - 2)
 
 
 def cmd_build(args) -> int:
-    from . import epub, figs, latex
+    """Build the books of the volumes. First, one volume at a time, the figures, the Markdown and the input key: a
+    volume whose key is in the store (bookstore.py) takes its books from there. Then the other volumes, `--jobs` at
+    a time: the LaTeX and EPUB sources, their output key, and tectonic and pandoc only when the store has no book
+    under that key. A volume that fails does not stop the others; each volume writes its own build.log, and the
+    summary at the end names the volumes that failed."""
+    import threading
+    import traceback
+
+    from . import bookstore, epub, figs, latex
     from .book import out_name
+    from .fonts import ensure_fonts
     book = load(args)
     version = args.version or version_of(book.root)
     date = args.date or datetime.date.today().isoformat()
     fmts = set(args.formats.split(","))
     out = os.path.abspath(args.out if os.path.isabs(args.out) else os.path.join(book.root, args.out))
     os.makedirs(out, exist_ok=True)
-    store = books_store()
-    report, bad, todo = {}, False, []
-    for v in pick(book, args.volume):          # the figures, the Markdown and the key, one volume at a time
+    use_store = not args.no_cache and "tex" not in fmts
+    exts = [e for e in ("pdf", "epub") if e in fmts]
+    lang = None if book.lang is None else book.lang.folder
+    report, todo, stored = {}, [], 0
+    lock = threading.Lock()
+
+    def deliver(info: dict, src_dir: str, name: str):
+        for ext in exts:
+            src = os.path.join(src_dir, f"main.{ext}")
+            if os.path.exists(src):
+                shutil.copyfile(src, os.path.join(out, f"{name}.{ext}"))
+                info[ext] = os.path.join(out, f"{name}.{ext}")
+        if "pdf" in info and (n := latex.pdf_pages(info["pdf"])):
+            info["pages"] = n
+
+    for v in pick(book, args.volume):          # the figures, the Markdown and the input key, one volume at a time
         if not v.chapters:
             print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
             continue
@@ -345,67 +349,88 @@ def cmd_build(args) -> int:
         md, info, _ = book.markdown(v)
         if book.lang is not None:
             info["translation"] = dict(v.translation)
-        d = os.path.join(out, v.code if book.lang is None else f"{v.code}-{book.lang.folder}")
+        d = os.path.join(out, v.code if book.lang is None else f"{v.code}-{lang}")
         os.makedirs(d, exist_ok=True)
         name = out_name(v, version)
-        cdir = ""
-        if not args.no_cache and "tex" not in fmts:
-            cdir = os.path.join(store, volume_key(book, v, md, fmts))
-            if all(os.path.exists(os.path.join(cdir, f"main.{e}")) for e in ("pdf", "epub") if e in fmts):
-                for ext in ("pdf", "epub"):
-                    if ext in fmts:
-                        shutil.copy(os.path.join(cdir, f"main.{ext}"), os.path.join(out, f"{name}.{ext}"))
-                        info[ext] = os.path.join(out, f"{name}.{ext}")
-                info["cached"] = True
-                with contextlib.suppress(OSError):
-                    os.utime(cdir)      # in use: the prune of mhb publish keeps it
-                if "pdf" in fmts and (n := latex.pdf_pages(info["pdf"])):
-                    info["pages"] = n      # the count of the cached PDF, as a new build gives it
-                report[v.code] = info
-                print(f"{v.code} {v.title}: unchanged, from the cache", file=sys.stderr)
-                continue
-        todo.append((v, md, info, d, name, cdir))
+        ikey = volume_key(book, v, md, fmts) if use_store else ""
+        okey = bookstore.lookup(ikey) if ikey else ""
+        if okey and bookstore.complete(okey, fmts):
+            deliver(info, bookstore.entry(okey), name)
+            bookstore.touch(bookstore.entry(okey))     # in use: the prune keeps it
+            info["cached"] = True
+            report[v.code] = info
+            stored += 1
+            print(f"{v.code} {v.title}: unchanged, from the store", file=sys.stderr)
+            continue
+        todo.append((v, md, info, d, name, ikey))
 
-    def one(v, md, info, d, name, cdir) -> bool:
-        seed = "" if args.no_cache else os.path.join(store, "aux", os.path.basename(d))
-        if fmts & {"tex", "pdf"}:
-            info.update(latex.build(book, v, md, d, version, date, pdf="pdf" in fmts, seed=seed))
-        if "epub" in fmts:
-            info.update(epub.build(book, v, md, d, version, date))
-        for ext in ("pdf", "epub"):
-            src = os.path.join(d, f"main.{ext}")
-            if ext in fmts and os.path.exists(src):
-                shutil.copy(src, os.path.join(out, f"{name}.{ext}"))
-                info[ext] = os.path.join(out, f"{name}.{ext}")
+    def one(v, md, info, d, name, ikey) -> bool:
+        """Build one volume; give back True when it failed. No exception leaves: the other volumes go on."""
+        log: list[str] = []
+        t0 = time.time()
+        try:
+            parts: dict = {}
+            if fmts & {"tex", "pdf"}:
+                i, p = latex.prepare(book, v, md, d, version, date, log=log)
+                info.update(i)
+                parts.update(p)
+            if "epub" in fmts:
+                parts.update(epub.prepare(book, v, md, d, version, date, cover=parts.get("cover")))
+            okey = bookstore.output_key(parts, bookstore.figures(book.figdir(v), lang), book.root, fmts) \
+                if ikey else ""
+            if okey and bookstore.complete(okey, fmts):     # the same sources as a book in the store: no tectonic
+                deliver(info, bookstore.entry(okey), name)
+                bookstore.touch(bookstore.entry(okey))
+                bookstore.link(ikey, okey)
+                info["cached"] = "sources"
+            else:
+                if "pdf" in fmts:
+                    info.update(latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d) if use_store else ""))
+                if "epub" in fmts:
+                    info.update(epub.compile_epub(book, v, d))
+                deliver(info, d, name)
+                ok = info.get("ok") is not False and info.get("epub_ok") is not False \
+                    and all(os.path.exists(os.path.join(d, f"main.{e}")) for e in exts)
+                if okey and ok:
+                    try:
+                        bookstore.put(okey, [os.path.join(d, f"main.{e}") for e in exts])
+                        bookstore.link(ikey, okey)
+                    except OSError as e:
+                        log.append(f"the book is not kept in the store {bookstore.root()}: {e}")
+        except Exception:        # noqa: BLE001  a bug or a missing tool in one volume: report it, go on
+            info["ok"] = False
+            info["error"] = traceback.format_exc()
+        info["build_s"] = round(time.time() - t0, 1)
         err = info.pop("error", None)
-        report[v.code] = info
-        print(f"{v.code} {v.title}: " + json.dumps(info), file=sys.stderr)
-        if err:
-            print(err, file=sys.stderr)
         failed_build = info.get("ok") is False or info.get("epub_ok") is False
-        if cdir and not failed_build:
-            try:           # through a temporary folder, so that a store entry is whole or absent
-                os.makedirs(store, exist_ok=True)
-                tmp = tempfile.mkdtemp(prefix=".new-", dir=store)
-                for ext in ("pdf", "epub"):
-                    if ext in fmts:
-                        shutil.copy(os.path.join(d, f"main.{ext}"), tmp)
-                if os.path.isdir(cdir):
-                    shutil.rmtree(cdir, ignore_errors=True)
-                os.rename(tmp, cdir)
-            except OSError as e:
-                print(f"{v.code}: the book is not kept in the store {store}: {e}", file=sys.stderr)
+        text = f"{v.code} {v.title}: " + json.dumps(info) + "\n" + "".join(x.rstrip() + "\n" for x in log)
+        if err:
+            text += err.rstrip() + "\n"
+        with contextlib.suppress(OSError):
+            open(os.path.join(d, "build.log"), "w", encoding="utf-8").write(text)
+        with lock:            # one block per volume, whole, in the order they finish
+            report[v.code] = info
+            sys.stderr.write(text)
+            sys.stderr.flush()
         return failed_build
 
-    jobs = max(1, min(args.jobs or BOOK_JOBS, len(todo) or 1))
+    jobs = max(1, min(args.jobs or book_jobs(), len(todo) or 1))
+    failures = []
     if todo:
         print(f"mhb build: {len(todo)} books to build, {jobs} at a time", file=sys.stderr)
-    with ThreadPoolExecutor(jobs) as pool:        # tectonic and pandoc run as processes, one core each
-        for failed_build in pool.map(lambda t: one(*t), todo):
-            bad = bad or failed_build
+        if fmts & {"tex", "pdf"}:
+            ensure_fonts()             # once, before the builds that read the fonts at the same time
+        with ThreadPoolExecutor(jobs) as pool:        # tectonic and pandoc run as processes, one core each
+            for t, failed_build in zip(todo, pool.map(lambda t: one(*t), todo), strict=True):
+                if failed_build:
+                    failures.append(t[0].code)
     report = {v.code: report[v.code] for v in pick(book, args.volume) if v.code in report}
     json.dump(report, open(os.path.join(out, "report.json"), "w"), indent=1)
-    return 1 if bad else 0
+    reused = sum(1 for i in report.values() if i.get("cached") == "sources")
+    print(f"mhb build: {len(todo) - reused - len(failures)} built, {stored + reused} from the store"
+          + (f" ({reused} by their sources)" if reused else "")
+          + (f", {len(failures)} failed: {', '.join(failures)}" if failures else ""), file=sys.stderr)
+    return 1 if failures else 0
 
 
 def main(argv=None) -> int:
@@ -430,8 +455,8 @@ def main(argv=None) -> int:
     b.add_argument("--date", default="", help="the date on the title page (default today)")
     b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
     b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume")
-    b.add_argument("--jobs", type=int, default=int(os.environ.get("MHB_JOBS") or 0),
-                   help="the books built at once (default $MHB_JOBS, else the cores less one)")
+    b.add_argument("--jobs", type=int, default=0,
+                   help="the books built at once (default $MHB_JOBS, else the cores less two)")
     b.add_argument("--lang", default="en", help="build the volume in this language (as vi): the English volume with "
                    "the translated text, and English where a file is not translated yet")
     f = sub.add_parser("figs", parents=[common],

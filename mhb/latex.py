@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import unicodedata
 
@@ -24,8 +25,9 @@ from .paths import asset
 from .util import shelf_hue, tex
 
 
-def pandoc_latex(md: str) -> str:
-    cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
+def pandoc_latex(md: str, log: list[str] | None = None) -> str:
+    """The LaTeX of the Markdown of a volume. The warnings of pandoc go to `log`, else to the standard output."""
+    cmd = [*nice(), "pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "latex", "--columns=50",
            "--lua-filter", asset("filters", "mhb.lua"),
            "--top-level-division=chapter", "--wrap=preserve",
            "--syntax-highlighting=" + codestyle.theme()]
@@ -33,8 +35,16 @@ def pandoc_latex(md: str) -> str:
     if r.returncode:
         raise RuntimeError("pandoc failed:\n" + r.stderr[-4000:])
     if r.stderr.strip():
-        print(r.stderr.strip()[:2000])
+        if log is None:
+            print(r.stderr.strip()[:2000])
+        else:
+            log.append(r.stderr.strip()[:2000])
     return r.stdout
+
+
+def nice() -> list[str]:
+    """The prefix that runs a tool of the build at a low priority: the books build in parallel beside other work."""
+    return ["nice", "-n", "10"] if shutil.which("nice") else []
 
 
 def copyright_text(book: Book, vol: Volume, version: str, date: str) -> list[str]:
@@ -235,21 +245,22 @@ def run_tex(outdir: str, max_passes: int = 5, seed: str = ""):
             shutil.copyfile(os.path.join(seed, f), p)
         elif os.path.exists(p):
             os.remove(p)
-    nice = ["nice", "-n", "10"] if shutil.which("nice") else []
     passes = 0
     while True:
         before = _aux_state(outdir)
-        r = subprocess.run([*nice, "tectonic", "-X", "compile", "--keep-logs", "--keep-intermediates", "-r", "0",
+        r = subprocess.run([*nice(), "tectonic", "-X", "compile", "--keep-logs", "--keep-intermediates", "-r", "0",
                             "main.tex"], cwd=outdir, capture_output=True, text=True)
         passes += 1
         if r.returncode or _aux_state(outdir) == before or passes >= max_passes:
             break
     if seed and r.returncode == 0:
-        try:
+        try:            # each file whole: another run may read the seed at the same time
             os.makedirs(seed, exist_ok=True)
             for f in _AUX:
                 if os.path.exists(os.path.join(outdir, f)):
-                    shutil.copyfile(os.path.join(outdir, f), os.path.join(seed, f))
+                    tmp = os.path.join(seed, f".{f}.{os.getpid()}.{threading.get_ident()}")
+                    shutil.copyfile(os.path.join(outdir, f), tmp)
+                    os.replace(tmp, os.path.join(seed, f))
         except OSError:
             pass        # the seed is a help: the next build makes all its passes
     toc = os.path.join(outdir, "main.toc")
@@ -260,12 +271,29 @@ def run_tex(outdir: str, max_passes: int = 5, seed: str = ""):
     return r, passes, toc
 
 
-def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str, pdf: bool = True,
-          seed: str = "") -> dict:
+def cover(book: Book, vol: Volume, outdir: str, version: str) -> bytes:
+    """Draw cover.png into outdir, and give back the bytes of the same cover with @VERSION@ in place of the version,
+    for the key of the book (bookstore.output_key): the edition is the only text of the cover that a release
+    changes."""
+    import tempfile
+    s = book.s
+    args = (vol, book.series.title, book.series.author, s("book.volume", code=vol.code))
+    cover_png(*args, s("book.edition", version=version), os.path.join(outdir, "cover.png"), level=level_name(s, vol))
+    with tempfile.TemporaryDirectory() as tmp:
+        p = cover_png(*args, s("book.edition", version="@VERSION@"), os.path.join(tmp, "c.png"),
+                      level=level_name(s, vol))
+        return open(p, "rb").read()
+
+
+def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str,
+            log: list[str] | None = None) -> tuple[dict, dict]:
+    """Write the LaTeX source of a volume into outdir: body.tex (pandoc and the fixes for XeTeX), main.tex, the
+    style files and the cover. Give back the info for the report, and the sources for the key of the book
+    (bookstore.output_key), with the version and the date left out of main.tex and of the cover."""
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
     open(os.path.join(outdir, "body.md"), "w").write(md)
-    body = pandoc_latex(md)
+    body = pandoc_latex(md, log)
     # a long Lean term in a code block: let fvextra break it at any character
     body = body.replace("\\begin{verbatim}", "\\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\\small]")
     body = body.replace("\\end{verbatim}", "\\end{Verbatim}")
@@ -285,31 +313,47 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
     # a combining circumflex (U+0302) after a letter in mathematics, as in N̂, has no glyph there: it is \hat
     body = re.sub(r"\\\((.*?)\\\)|\\\[(.*?)\\\]", _math_hats, body, flags=re.S)
     body = guard_scripts(body)
+    code = codestyle.latex()
     open(os.path.join(outdir, "body.tex"), "w").write(body)
     open(os.path.join(outdir, "main.tex"), "w").write(main_tex(book, vol, version, date))
     shutil.copy(asset("tex", "math3.sty"), outdir)
-    open(os.path.join(outdir, "mhbcode.tex"), "w").write(codestyle.latex())
+    open(os.path.join(outdir, "mhbcode.tex"), "w").write(code)
     for f in LANG_FILES.get(vol.lang, []):
         shutil.copy(asset("tex", f), outdir)
-    s = book.s
-    cover_png(vol, book.series.title, book.series.author, s("book.volume", code=vol.code),
-              s("book.edition", version=version), os.path.join(outdir, "cover.png"), level=level_name(s, vol))
+    parts = {"tex/body.tex": body, "tex/main.tex": main_tex(book, vol, "@VERSION@", "@DATE@"),
+             "tex/mhbcode.tex": code, "tex/files": ",".join(LANG_FILES.get(vol.lang, [])),
+             "cover": cover(book, vol, outdir, version)}
     info = {"pandoc_s": round(t1 - t0, 1), "missing_glyphs": dict(sorted(fb.missing.items(), key=lambda x: -x[1]))}
+    return info, parts
+
+
+def compile_pdf(book: Book, vol: Volume, outdir: str, seed: str = "") -> dict:
+    """Run tectonic on the source that prepare() wrote: main.pdf, its pages, and the page counts for the budget
+    check."""
+    info: dict = {}
+    t2 = time.time()
+    r, passes, toc = run_tex(outdir, seed=seed)
+    info["tectonic_s"] = round(time.time() - t2, 1)
+    info["passes"] = passes
+    info["ok"] = r.returncode == 0
+    if r.returncode:
+        info["error"] = (r.stdout + r.stderr)[-6000:]
+    pdfp = os.path.join(outdir, "main.pdf")
+    if os.path.exists(pdfp):
+        info["pdf"] = pdfp
+        if n := pdf_pages(pdfp):
+            info["pages"] = n
+        if r.returncode == 0 and info.get("pages") and vol.lang == "en":
+            budget.record(book.root, vol, toc, info["pages"])   # for the budget check (B001, B002)
+    return info
+
+
+def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str, pdf: bool = True,
+          seed: str = "") -> dict:
+    """prepare() and, with `pdf`, compile(): the LaTeX source and the PDF of a volume in outdir."""
+    info, _ = prepare(book, vol, md, outdir, version, date)
     if pdf:
-        t2 = time.time()
-        r, passes, toc = run_tex(outdir, seed=seed)
-        info["tectonic_s"] = round(time.time() - t2, 1)
-        info["passes"] = passes
-        info["ok"] = r.returncode == 0
-        if r.returncode:
-            info["error"] = (r.stdout + r.stderr)[-6000:]
-        pdfp = os.path.join(outdir, "main.pdf")
-        if os.path.exists(pdfp):
-            info["pdf"] = pdfp
-            if n := pdf_pages(pdfp):
-                info["pages"] = n
-            if r.returncode == 0 and info.get("pages") and vol.lang == "en":
-                budget.record(book.root, vol, toc, info["pages"])   # for the budget check (B001, B002)
+        info.update(compile_pdf(book, vol, outdir, seed))
     return info
 
 
