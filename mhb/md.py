@@ -222,6 +222,24 @@ def region(text: str, name: str) -> tuple[list[str], int] | None:
     return None
 
 
+_ATTR_BRACES = re.compile(r"\{\s*(?:[.#][^\s{}]|[A-Za-z][\w-]*=)[^{}\n]*\}")   # {.idx sub="..."}, {#sec:x}, {fig=...}
+_CURLY = re.compile("[“”‘’]")
+
+
+def curly(ln: str) -> int | None:
+    """The index of the first curly quote (“ ” ‘ ’) of a line that is in the braces of pandoc
+    attributes and not inside a value in straight quotes, or None. Pandoc does not read {.idx sub=“x y”}, so
+    the page prints the mark as text. Code and inline math are left alone; a curly apostrophe in a value in straight
+    quotes, as title="Euclid’s lemma", is right."""
+    blank = lambda m: " " * len(m.group(0))  # noqa: E731
+    ln = _MATH.sub(blank, _CODE.sub(blank, ln))
+    for m in _ATTR_BRACES.finditer(ln):
+        k = _CURLY.search(re.sub(r'"[^"]*"', blank, m.group(0)))
+        if k:
+            return m.start() + k.start()
+    return None
+
+
 def dollars(ln: str) -> int | None:
     """The index of the first dollar sign of a line that pandoc does not read as the start or the end of inline
     mathematics, or None. Pandoc's rule: an opening $ has no space after it, and math ends at the next $ that has no
@@ -678,6 +696,8 @@ class Converter:
         fence: str | None = None
         for i, ln in enumerate(lines):
             top = self._stack[-1] if self._stack else None
+            if fence is None and (top is None or top.kind not in OUT_OF_TEXT):   # their body is read again, below
+                self._curly(ln, i)
             if top is not None and top.kind in CAPTURED:
                 if fence is None and _CLOSE.match(ln) and not top.depth:
                     self._close(i)
@@ -854,6 +874,16 @@ class Converter:
             self.fault(i, "S006", "pandoc does not read this $ as inline math, and the page prints the dollar sign",
                        "write no space after the opening $ and none before the closing $, and no digit right after "
                        "it, as $c_1 =$ or $c_1 = 0$; write \\$ for a dollar sign", col=k + 1)
+
+    def _curly(self, ln: str, i: int):
+        """S007: a curly quote in the braces of pandoc attributes. Pandoc then does not read the attributes, and the
+        page prints the mark as text, as {.idx sub=“của vectơ”}."""
+        if self.collect:
+            return
+        k = curly(ln)
+        if k is not None:
+            self.fault(i, "S007", "pandoc does not read attributes with curly quotes, and the page prints them as text",
+                       'write straight quotes in the braces, as {.idx sub="..."}', col=k + 1)
 
     def _equation(self, m: re.Match, i: int):
         key = m.group(2)

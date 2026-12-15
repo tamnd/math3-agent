@@ -7,6 +7,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Added
 
 - `scripts/termcheck.py ROOT CHAPTER --volume A3 [--lang vi]` checks the bold terms of one translated chapter, as the I002 check of `mhb check` does: the term of the language or one of its forms (`forms: vi: [...]` in concepts/*.yaml). The translators ran an older copy of this script from a temporary folder. It read only `term: vi:`, so it reported 3 false faults in A3 vi Chapter 9 (tamnd/math3-handbook#1076) that `mhb check` accepts. The script still reads the volume from `$VOL` when `--volume` is not given.
+- S007 (fault): a curly quote (“ ” ‘ ’) in the braces of pandoc attributes, as `[độ dài]{.idx sub=“của vectơ”}`. Pandoc does not read such attributes, so the page prints the mark as text. In the vi text of S23 seven marks of this kind showed on six pages, and one became a link to `#` (tamnd/math3-handbook#1117). The check runs on every volume in every language. It skips code and inline math, and it accepts a curly apostrophe inside a value in straight quotes, as `title="Euclid’s lemma"`. On the handbook at main it finds nothing.
 
 ### Fixed
 

@@ -202,6 +202,11 @@ def test_i002_a_bold_term_that_is_not_the_term_of_the_registry(copy):
     assert ("I002", HOME) in warnings(copy)
 
 
+def test_s007_curly_quotes_in_the_attributes_of_a_translation(copy):
+    edit(copy, HOME, "**số lẻ**", "**số lẻ** [lẻ]{.idx sub=“của một số”}")
+    assert [(x.code, x.path, x.line) for x in check(Book(copy, "vi")) if x.code == "S007"] == [("S007", HOME, 9)]
+
+
 def test_i002_a_home_with_no_bold_term(copy):
     edit(copy, HOME, "**số lẻ**", "số lẻ")
     d = check(Book(copy, "vi"))

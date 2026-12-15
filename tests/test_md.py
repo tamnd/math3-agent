@@ -366,6 +366,30 @@ def test_dollars_that_pandoc_does_not_read(text, col):
     assert dollars(text) == (None if col is None else col - 1)
 
 
+# ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)
+@pytest.mark.parametrize("text, col", [
+    ("Ta gọi [độ dài]{.idx sub=“của vectơ”} của nó", 26),
+    ("the [length]{.idx sub=‘of a vector’} of it", 23),
+    ("## Lines {#sec:lines title=“Lines”}", 28),
+    ('the [length]{.idx sub="of a vector"} of it', None),
+    ('::: theorem thm:three {title="Euclid’s lemma"}', None),
+    ("“Quoted” text and a set $\\{“a”\\}$ and `{.x a=“b”}` are right", None),
+])
+def test_curly_quotes_in_attributes(text, col):
+    from mhb.md import curly
+    assert curly(text) == (None if col is None else col - 1)
+
+
+def test_curly_quotes_in_attributes_are_a_fault(handbook):
+    """S007 is a fault in the text, in a heading, and once in a block of solutions.md, whose body is read again."""
+    sol = "content/Y1-counting/01-small-numbers/solutions.md"
+    body = "## Pairs {#sec:pairs-of-things title=“Pairs”}\n\nA [pair]{.idx sub=“of things”} is two."
+    answer = "::: answer chk:count\nThree [pairs]{.idx sub=“of things”}.\n:::"
+    root = handbook({PAIRS: page("Pairs", body), sol: page("Solutions", answer)})
+    got = [(d.code, d.level, d.path, d.line) for d in check(Book(root)) if d.code == "S007"]
+    assert got == [("S007", "fault", PAIRS, 5), ("S007", "fault", PAIRS, 7), ("S007", "fault", sol, 6)]
+
+
 def test_inline_math_with_a_space_is_a_fault(handbook):
     body = "Line five.\n\nThe lines $c_1 = $ constant and $c_2 = $ constant.\n\n$$\nx = $ y\n$$\n\n```text\n$ x\n```"
     root = handbook({PAIRS: page("Pairs", body)})
