@@ -41,7 +41,9 @@ from dataclasses import dataclass
 import yaml
 
 from . import content, languages
+from .concepts import norm
 from .diag import Diags
+from .index import _BOLD, mask
 from .refs import CITE
 
 META = ("source", "source_hash", "translator", "reviewed_by")
@@ -405,16 +407,25 @@ def _english(root: str, rel: str) -> content.File:
     return content.File(os.path.join(root, rel), rel, fm, body, line0, text)
 
 
+def _bold_name(body: str, names: list[str]) -> bool:
+    """A bold text of the body is one of the names. The index takes a bold text of at most 6 words as a term, so the
+    converter does not see a longer term, as "phân tích ra thừa số nguyên tố"; this finds it."""
+    want = {norm(x) for x in names}
+    return any(norm(ln[x.start(1):x.end(1)]) in want
+               for ln in body.split("\n") if "**" in ln for x in _BOLD.finditer(mask(ln)) if not x.group(2))
+
+
 def terms(book, v, conv, diags: Diags) -> None:
     """I002 at the end of a volume: each concept homed in the volume with a term in the language has that term in
     bold at its home, when the home is translated."""
     lang = book.s.lang
     homes = {f.source: f for f in v.files if f.source}
+    english = {f.rel: f.source for f in v.files if f.source}   # in a translated book a home is the translated file
     for c in book.concepts.concepts.values():
         if not c.home or c.home.volume != v.code or c.id in conv.bolded or lang not in c.term:
             continue
-        f = homes.get(c.home.file)
-        if f is None:
+        f = homes.get(english.get(c.home.file, c.home.file))
+        if f is None or _bold_name(f.body, c.names(lang)):
             continue
         diags.warn(f.rel, f.line0, 1, "I002", f"the home of the concept {c.id} has no bold term **{c.term[lang]}**",
                    f"write **{c.term[lang]}** where the file defines it, or change `term: {lang}:` in {c.path}")

@@ -8,6 +8,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 - `scripts/termcheck.py ROOT CHAPTER --volume A3 [--lang vi]` checks the bold terms of one translated chapter, as the I002 check of `mhb check` does: the term of the language or one of its forms (`forms: vi: [...]` in concepts/*.yaml). The translators ran an older copy of this script from a temporary folder. It read only `term: vi:`, so it reported 3 false faults in A3 vi Chapter 9 (tamnd/math3-handbook#1076) that `mhb check` accepts. The script still reads the volume from `$VOL` when `--volume` is not given.
 
+### Fixed
+
+- The I002 check of a translated volume finds the home of a concept again. In a translated book the home of a concept is the translated file (`i18n/vi/...`), and the check looked it up by the English path, so it never warned that a home has no bold term in the language. The check now maps the translated path back to the English path. A bold text that is the term of the language or one of its forms counts at the home whatever its length: the index takes a bold text of at most 6 words as a term, so a long vi term, as "phân tích ra thừa số nguyên tố", gave no match before. On the vi text of the handbook of 2026-12-15 the check gives 2 new warnings, both in D1 Chapter 13 (coloring, edge-coloring).
+
 ## [0.2.20] - 2026-12-15
 
 ### Fixed

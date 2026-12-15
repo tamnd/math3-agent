@@ -202,6 +202,25 @@ def test_i002_a_bold_term_that_is_not_the_term_of_the_registry(copy):
     assert ("I002", HOME) in warnings(copy)
 
 
+def test_i002_a_home_with_no_bold_term(copy):
+    edit(copy, HOME, "**số lẻ**", "số lẻ")
+    d = check(Book(copy, "vi"))
+    assert [x.msg for x in d if x.code == "I002" and x.path == HOME] == [
+        "the home of the concept odd-number has no bold term **số lẻ**"]
+
+
+def test_i002_a_long_term_or_a_form_of_the_registry_at_its_home(copy):
+    """A bold term of more than 6 words is not a term of the index, and a form of the language is a name of the
+    concept: neither gives I002."""
+    long = "số tự nhiên không chia hết cho hai"
+    edit(copy, "concepts/Z.yaml", "vi: số lẻ}", f"vi: {long}}}")
+    edit(copy, HOME, "**số lẻ**", f"**{long}**")
+    assert ("I002", HOME) not in warnings(copy)
+    edit(copy, "concepts/Z.yaml", "forms: {en: [odd numbers]}", f"forms: {{en: [odd numbers], vi: [{long}, số lẻ]}}")
+    edit(copy, "concepts/Z.yaml", f"vi: {long}}}", "vi: số không chẵn}")
+    assert ("I002", HOME) not in warnings(copy)
+
+
 def test_whole_and_behind(copy):
     vi = languages.language("vi", copy)
     rel = "content/Z0-even-and-odd/00-front/preface.md"
