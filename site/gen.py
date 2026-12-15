@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Write the computed parts of the landing page into shell/index.html.
+"""Write the computed parts of the pages of the shell (shell/**/*.html).
 
 Each part sits between two markers, <!-- gen:NAME --> and <!-- /gen:NAME -->,
-and this script replaces the text between them. Run it after a change to the
-data below; it is safe to run again (the output is the same).
+in any page of the shell (Figures 1 and 2 are on /about/, Table 1 on /map/),
+and this script replaces the text between them. Each part must be in some
+page. Run it after a change to the data below; it is safe to run again (the
+output is the same).
 
-    mhb site gen [--site DIR]            write the parts into DIR/shell/index.html
-    mhb site gen --check [--site DIR]    fail when DIR/shell/index.html is not current
+    mhb site gen [--site DIR]            write the parts into the pages of DIR/shell/
+    mhb site gen --check [--site DIR]    fail when a page of DIR/shell/ is not current
     python3 gen.py [--check] [DIR]       the same without mhb (DIR defaults to $MATH3_SITE, else .)
 
 Parts:
@@ -29,7 +31,7 @@ from pathlib import Path
 # The checkout of the site: the first argument that is not an option, else $MATH3_SITE, else the current folder.
 _ARG = next((a for a in sys.argv[1:] if not a.startswith("-")), "")
 ROOT = Path(_ARG or os.environ.get("MATH3_SITE") or ".").resolve()
-INDEX = ROOT / "shell" / "index.html"
+SHELL = ROOT / "shell"
 
 # ---------------------------------------------------------------- linear map
 
@@ -316,28 +318,44 @@ def shelf_map_table() -> str:
 # ---------------------------------------------------------------- write
 
 
-def replace(text: str, name: str, body: str) -> str:
+def replace(text: str, name: str, body: str) -> tuple[str, bool]:
     pat = re.compile(rf"(<!-- gen:{name} -->)(.*?)(<!-- /gen:{name} -->)", re.S)
     if not pat.search(text):
-        raise SystemExit(f"marker gen:{name} not found in {INDEX}")
-    return pat.sub(lambda m: f"{m.group(1)}\n{body}\n{m.group(3)}", text)
+        return text, False
+    return pat.sub(lambda m: f"{m.group(1)}\n{body}\n{m.group(3)}", text), True
+
+
+def pages() -> list[Path]:
+    """The pages of the shell, without the templates of the builder."""
+    return sorted(p for p in SHELL.rglob("*.html") if "layout" not in p.relative_to(SHELL).parts)
 
 
 def main() -> int:
-    text = INDEX.read_text()
-    new = replace(text, "linear-map", linear_map_svg())
-    new = replace(new, "linear-map-readout", linear_map_readout())
-    new = replace(new, "riemann", riemann_svg())
-    new = replace(new, "riemann-readout", riemann_readout())
-    new = replace(new, "shelf-map", shelf_map_table())
-    if "--check" in sys.argv:
+    parts = {"linear-map": linear_map_svg(), "linear-map-readout": linear_map_readout(), "riemann": riemann_svg(),
+             "riemann-readout": riemann_readout(), "shelf-map": shelf_map_table()}
+    found: set[str] = set()
+    stale: list[Path] = []
+    for page in pages():
+        text = page.read_text()
+        new = text
+        for name, body in parts.items():
+            new, hit = replace(new, name, body)
+            if hit:
+                found.add(name)
         if new != text:
-            print("shell/index.html is not current: run mhb site gen")
+            stale.append(page)
+            if "--check" not in sys.argv:
+                page.write_text(new)
+                print(f"wrote {page.relative_to(ROOT)}")
+    lost = [n for n in parts if n not in found]
+    if lost:
+        print(f"no page of {SHELL} has the marker gen:{', gen:'.join(lost)}")
+        return 1
+    if "--check" in sys.argv:
+        if stale:
+            print(f"{', '.join(str(p.relative_to(ROOT)) for p in stale)} not current: run mhb site gen")
             return 1
-        print("shell/index.html is current")
-        return 0
-    INDEX.write_text(new)
-    print(f"wrote {INDEX.relative_to(ROOT)}")
+        print("the computed parts of shell/ are current")
     return 0
 
 

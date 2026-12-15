@@ -220,7 +220,7 @@ The site https://math3.tamnd.com is built and deployed from here. Its static sou
 
 ```sh
 git clone https://github.com/tamnd/math3 ../math3
-mhb site gen --site ../math3            # write the computed figures of the home page into shell/index.html
+mhb site gen --site ../math3            # write the computed figures and tables into the pages of shell/
 mhb site build --site ../math3 --check  # assemble ../math3/public/, render the math with KaTeX, check the pages
 mhb site check --site ../math3          # check public/ as it is
 mhb site deploy --site ../math3         # build, check, then npx -y wrangler@4 deploy

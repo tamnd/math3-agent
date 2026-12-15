@@ -125,5 +125,30 @@ site.breadcrumbs: Đường dẫn
 site.languages: Ngôn ngữ
 site.byline: "Tác giả {author}."
 site.licence: "Văn bản và hình vẽ: CC BY-NC-SA 4.0."
+site.start: Bắt đầu đọc
+site.status_complete: "Đủ {total} chương"
+site.status_draft: "Đã viết {done} trên {total} chương"
+site.status_translated: "Đã dịch {done} trên {total} chương"
+site.files: Tải về
+site.files_draft: "Tải bản nháp với các chương đã viết:"
+site.no_files: Bản PDF và EPUB sẽ có trong lần phát hành tới.
+site.read_in_english: Đọc bằng tiếng Anh
+site.shelf_level: "{shelf}, {level}"
+level.elementary: Tiểu học
+level.middle: Trung học cơ sở
+level.high: Trung học phổ thông
+level.undergraduate: Đại học
+level.graduate: Sau đại học
+level.research: Nghiên cứu
+shelf.S: Trường phổ thông
+shelf.F: Nền tảng
+shelf.A: Đại số
+shelf.N: Giải tích
+shelf.G: Hình học và tô pô
+shelf.T: Lý thuyết số
+shelf.D: Toán rời rạc
+shelf.P: Xác suất và thống kê
+shelf.C: Tính toán và ứng dụng
+shelf.X: Hướng nghiên cứu mới
 # The face with the Vietnamese letters (math3 shell/fonts/).
 site.font: libertinus-serif-vi-regular

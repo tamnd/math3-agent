@@ -238,27 +238,43 @@ def test_the_vietnamese_pages_fall_back_to_english(copy, tmp_path):
 
 # ---------------------------------------------------------------------------------------------- home.py
 def test_the_vietnamese_home_page(tmp_path):
+    """home.py puts a card for each volume on the shelf of its stage. The Vietnamese page also shows the volumes that
+    are only in English yet, and each card links the same volume in the other language."""
     page = tmp_path / "index.html"
-    page.write_text('<p class="state"><!-- read:state -->Đang dịch.<!-- /read:state --></p>\n'
-                    "<!-- read:more --><!-- /read:more -->\n", encoding="utf-8")
-    vol = {"code": "S1", "title": "Các số đến 100", "url": "/vi/read/s1/", "chapters": 2, "complete": True,
-           "needs": [], "pages_planned": 150, "files": {}, "translated": [3, 4],
-           "written": [{"num": 1, "title": "1 Có bao nhiêu?", "url": "/vi/read/s1/how-many/"},
-                       {"num": 2, "title": "2 Đếm", "url": "/vi/read/s1/count/"}]}
-    data = tmp_path / "volumes.json"
-    data.write_text(json.dumps({"lang": "vi", "volumes": [vol]}), encoding="utf-8")
-    subprocess.run([sys.executable, HOME_PY, str(page), str(data)], check=True, capture_output=True)
+    shell = ("<head><!-- shelf:css --></head>\n<!-- shelf:books --><p>Đọc các tập</p><!-- /shelf:books -->\n"
+             "<!-- shelf:next --><!-- /shelf:next -->\n")
+    page.write_text(shell, encoding="utf-8")
+
+    def vol(code, title, url, level, **kw):
+        return {"code": code, "title": title, "url": url, "first": url + "preface/", "level": level,
+                "level_name": level, "status": "Complete, 2 chapters",
+                "cover_html": f'<span class="cover">{code}</span>',
+                "files": {}, "written": [], **kw}
+    en = {"lang": "en", "css": "/read/covers-1.css",
+          "volumes": [vol("S1", "Numbers to 100", "/read/s1/", "elementary"),
+                      vol("A1", "Linear Algebra", "/read/a1/", "undergraduate", files={"pdf": "https://x/A1.pdf"})],
+          "next": [{"code": "A2", "title": "Advanced Linear Algebra", "shelf": "A", "level": "undergraduate"}]}
+    vi = {"lang": "vi", "css": "/vi/read/covers-1.css",
+          "volumes": [vol("S1", "Các số đến 100", "/vi/read/s1/", "elementary", status="Đủ 2 chương")], "next": []}
+    (tmp_path / "en.json").write_text(json.dumps(en), encoding="utf-8")
+    (tmp_path / "vi.json").write_text(json.dumps(vi), encoding="utf-8")
+    subprocess.run([sys.executable, HOME_PY, str(page), str(tmp_path / "vi.json"), str(tmp_path / "en.json")],
+                   check=True, capture_output=True)
     out = page.read_text(encoding="utf-8")
-    assert "Đọc trên web" in out and "150 trang" in out and "Đã viết đủ 2 chương. Đã dịch 3 trong 4 tệp." in out
-    assert "Đang dịch." in out                                     # not all files translated: not out yet
-    vol["translated"] = [4, 4]
-    data.write_text(json.dumps({"lang": "vi", "volumes": [vol]}), encoding="utf-8")
-    page.write_text('<p class="state"><!-- read:state -->Đang dịch.<!-- /read:state --></p>\n', encoding="utf-8")
-    subprocess.run([sys.executable, HOME_PY, str(page), str(data)], check=True, capture_output=True)
-    assert "đã có đủ bản tiếng Việt, đọc được ở đây." in page.read_text(encoding="utf-8")
-    vol["chapters"], vol["translated"] = 3, [3, 4]                 # a chapter that is not translated yet
-    vol["written"][1].update(title="2 Counting", english=True)
-    data.write_text(json.dumps({"lang": "vi", "volumes": [vol]}), encoding="utf-8")
-    page.write_text("<!-- read:more --><!-- /read:more -->\n", encoding="utf-8")
-    subprocess.run([sys.executable, HOME_PY, str(page), str(data)], check=True, capture_output=True)
-    assert '<a href="/vi/read/s1/count/" lang="en">2 Counting</a> (chưa dịch)' in page.read_text(encoding="utf-8")
+    assert '<link rel="stylesheet" href="/vi/read/covers-1.css">' in out and "Đọc các tập" not in out
+    assert out.index('id="shelf-school"') < out.index("Các số đến 100") < out.index('id="shelf-university"')
+    assert '<a href="/vi/read/s1/preface/">Đọc</a>' in out and "Đủ 2 chương" in out
+    assert '<a href="/read/s1/" hreflang="en" lang="en">English</a>' in out
+    # A1 is only in English: its title says so, it links the English reader, and it is not translated yet
+    assert '<a href="/read/a1/" lang="en">Linear Algebra</a>' in out and "Chưa dịch" in out
+    assert '<a href="/read/a1/preface/">Đọc bằng tiếng Anh</a>' in out
+    assert '<a href="https://x/A1.pdf" lang="en">PDF</a>' in out
+    # the volumes that come next, named in English
+    assert '<li class="spine shelf-A"><span class="spine-code">A2</span><span class="spine-title" lang="en">' in out
+
+    page.write_text(shell, encoding="utf-8")
+    subprocess.run([sys.executable, HOME_PY, str(page), str(tmp_path / "en.json"), str(tmp_path / "vi.json")],
+                   check=True, capture_output=True)
+    out = page.read_text(encoding="utf-8")
+    assert '<a href="/vi/read/s1/" hreflang="vi" lang="vi">Tiếng Việt</a>' in out
+    assert '<span class="spine-title">Advanced Linear Algebra</span>' in out and "Chưa dịch" not in out

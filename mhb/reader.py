@@ -20,7 +20,10 @@ The pages, under <out>/ (default <site>/site/read/):
     <code>/notation/, <code>/index/  the appendices Notation and Index
     <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site (a raster
                                      figure is <name>.png, with its own colours)
-    volumes.json                     for the home page: each volume, its URL and its written chapters
+    <code>/cover.svg                 the picture of the cover (mhb/cover.py); the page sets the type over it
+    covers-<hash>.css                the cloth colour of each shelf, for the covers and the shelf of the home page
+    volumes.json                     for the home page: each volume, its URL, cover and written chapters, and the
+                                     volumes of the series not started yet ("next")
 
 A chapter goes on one page when its sections are short (--split auto, under 600 words on average), else each section
 has its own page.
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import hashlib
 import html
 import json
 import os
@@ -38,7 +42,8 @@ import shutil
 import subprocess
 import urllib.request
 
-from . import codestyle
+from . import catalogue, codestyle
+from . import cover as covers
 from .content import Chapter, Volume
 from .md import label_id
 from .paths import asset
@@ -614,11 +619,25 @@ def translation_note(v: Volume, s) -> str:
     return f'<p class="i18n-note">{html.escape(out)}</p>\n'
 
 
-def vol_state(x: dict, s) -> str:
-    """The state of a volume in the list of volumes: complete, or a draft with the count of its written chapters."""
-    if x["complete"]:
-        return s("site.all_written", total=x["chapters"])
-    return s("site.draft", written=s("site.written", done=len(x["written"]), total=x["chapters"]))
+def word(s, key: str) -> str:
+    """The message `key`, or nothing when strings.yaml has none (a shelf or a level outside the plan)."""
+    try:
+        return s(key)
+    except KeyError:
+        return ""
+
+
+def book_card(x: dict, s, extra: str = "", h: int = 3) -> str:
+    """A volume on a shelf: its cover, code, title and state, and the links to read it and to download it. The cover
+    repeats the title link, so it is out of the order of the keyboard and of a screen reader."""
+    links = [f'<a href="{x["first"]}">{html.escape(s("site.read"))}</a>']
+    links += [f'<a href="{u}">{html.escape(s(f"site.{ext}"))}</a>' for ext, u in x.get("files", {}).items()]
+    return (f'<li class="book">\n<a class="book-cover" href="{x["url"]}" tabindex="-1" aria-hidden="true">'
+            f'{x["cover_html"]}</a>\n<div class="book-text">\n'
+            f'<p class="book-code">{html.escape(x["code"])}<span>{html.escape(x.get("level_name", ""))}</span></p>\n'
+            f'<h{h} class="book-title"><a href="{x["url"]}">{html.escape(x["title"])}</a></h{h}>\n'
+            f'<p class="book-status">{html.escape(x["status"])}</p>\n'
+            f'<p class="book-links">{" ".join(links)}{extra}</p>\n</div>\n</li>')
 
 
 def stable_name(v: Volume, ext: str, lang: str = "") -> str:
@@ -673,7 +692,12 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     css = codestyle.web_css_name()   # the style of the code listings, from mhb/codestyle.py
     with open(os.path.join(out, css), "w", encoding="utf-8") as f:
         f.write(codestyle.web_css())
-    css_link = f'<link rel="stylesheet" href="{prefix}{css}">\n'
+    shelf_css = covers.shelf_css()
+    shelf_name = f"covers-{hashlib.sha256(shelf_css.encode()).hexdigest()[:8]}.css"
+    with open(os.path.join(out, shelf_name), "w", encoding="utf-8") as f:
+        f.write(shelf_css)
+    css_link = (f'<link rel="stylesheet" href="{prefix}{css}">\n'
+                f'<link rel="stylesheet" href="{prefix}{shelf_name}">\n')
     webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code)) for v in chosen]
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
@@ -683,6 +707,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     have = set(files) if downloads == "yes" else set() if downloads == "no" else released(files)
     footer_src = (f'<a href="https://github.com/tamnd/math3-handbook/tree/{sha}">{sha[:7]}</a>' if sha else "")
     lang = book.s.lang if hasattr(book.s, "lang") else "en"
+    blurbs = catalogue.blurbs(book.root) if lang == "en" else {}   # the plan is in English only
     summary = []
 
     def write(url: str, fields: dict[str, str], code: str = ""):
@@ -697,7 +722,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                           "byline": html.escape(s("site.byline", author=book.series.author)),
                           "licence": html.escape(s("site.licence")), "font": html.escape(s("site.font")),
                           "alternates": head_links(pairs, base), "languages": switcher(alts, pairs, lang, s),
-                          **fields})
+                          "page_class": "", **fields})
         page = page.replace("</head>", css_link + "</head>", 1)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page)
@@ -725,33 +750,59 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                 "body": note + pg.html + "\n" + src,
                 "pager": pager(seq[i], seq[i + 2] if i + 2 < len(seq) else None, s),
             }, v.code)
-        # the page of the volume
+        # the page of the volume: the cover, what the volume teaches, its state, the downloads and the contents
         dl = []
         for ext in ("pdf", "epub"):
             name = stable_name(v, ext, tag)
             if name in have:
-                dl.append(f'<a href="{RELEASE_URL}{name}">{s(f"site.{ext}")}</a>')
+                dl.append(f'<a class="btn-quiet" href="{RELEASE_URL}{name}">{s(f"site.{ext}")}</a>')
         written = [ch for ch in v.chapters if ch.num in w.titles]
         complete = bool(written) and len(written) == total_chapters(v)
-        key = "site.download" if complete else "site.download_draft"
-        downloads_html = (f'<p class="downloads">{s(key, links=" · ".join(dl))}</p>' if dl
-                          else f'<p class="downloads">{s("site.no_release")}</p>')
-        intro = (s("site.all_written", total=len(written)) if len(written) == total_chapters(v)
-                 else s("site.written", done=len(written), total=total_chapters(v)))
-        body = (f'<h1>{vname}</h1>\n<p class="vol-facts">{intro}</p>\n{translation_note(v, s)}{downloads_html}\n'
+        status = (s("site.status_complete", total=len(written)) if complete
+                  else s("site.status_draft", done=len(written), total=total_chapters(v)))
+        tr = getattr(v, "translation", None) or {}
+        if tr.get("total"):
+            english_ch = [ch for ch in written if getattr(ch, "english", False)]
+            if english_ch:
+                status = s("site.status_translated", done=len(written) - len(english_ch), total=len(written))
+        level_name = word(s, f"level.{v.level}")
+        shelf_label = word(s, f"shelf.{v.shelf}")
+        art = f"{w.url}cover.svg"
+        os.makedirs(os.path.join(out, w.url[len(prefix):]), exist_ok=True)
+        with open(os.path.join(out, w.url[len(prefix):], "cover.svg"), "w", encoding="utf-8") as f:
+            f.write(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""))
+        cover = covers.cover_html(v.code, v.title, level_name, art, book.series.title, book.series.author, lang)
+        blurb = blurbs.get(v.code, "")
+        first = w.pages[0].url if w.pages else w.url
+        files_note = ""
+        if not dl:
+            files_note = f'<p class="vol-note">{html.escape(s("site.no_files"))}</p>\n'
+        elif not complete:
+            files_note = f'<p class="vol-note">{html.escape(s("site.files_draft"))} {" ".join(dl)}</p>\n'
+        actions = f'<a class="btn" href="{first}">{html.escape(s("site.start"))}</a>'
+        if dl and complete:
+            actions += " " + " ".join(dl)
+        body = (f'<div class="vol-head">\n<div class="vol-cover">{cover}</div>\n<div class="vol-info">\n'
+                f'<p class="vol-kicker">{html.escape(s("site.shelf_level", shelf=shelf_label, level=level_name))}</p>\n'
+                f'<h1><span class="vol-code">{html.escape(v.code)}</span> {html.escape(v.title)}</h1>\n'
+                + (f'<p class="vol-blurb">{html.escape(blurb)}</p>\n' if blurb else "")
+                + f'<p class="vol-status">{html.escape(status)}</p>\n{translation_note(v, s)}'
+                f'<p class="vol-actions">{actions}</p>\n{files_note}</div>\n</div>\n'
                 f'<h2>{s("site.contents")}</h2>\n{toc(w, None, s, with_head=False)}')
         write(w.url, {
             "title": html.escape(f"{v.code} {v.title}"),
-            "description": html.escape(f"{v.code} {v.title}: {plain(intro)}."),
+            "description": (meta(blurb) if blurb else html.escape(f"{v.code} {v.title}: {status}.")),
             "canonical": base + w.url, "volume_code": html.escape(v.code), "volume_title": html.escape(v.title),
             "breadcrumbs": crumbs([(s("site.home"), home), (s("site.read"), prefix), (vname, w.url)]),
-            "toc": toc(w, None, s), "toc_label": html.escape(s("site.contents")), "body": body,
-            "pager": pager(None, w.pages[0] if w.pages else None, s),
+            "toc": "", "toc_label": html.escape(s("site.contents")), "body": body,
+            "pager": pager(None, w.pages[0] if w.pages else None, s), "page_class": "vol-page",
         }, v.code)
         summary.append({
             "code": v.code, "title": v.title, "slug": v.slug, "url": w.url, "chapters": total_chapters(v),
-            "complete": complete,
-            "level": v.level, "pages_planned": v.budget, "needs": list(v.prerequisites),
+            "complete": complete, "status": status,
+            "level": v.level, "level_name": level_name, "shelf": v.shelf, "shelf_name": shelf_label,
+            "pages_planned": v.budget, "needs": list(v.prerequisites),
+            "cover": art, "cover_html": cover, "blurb": blurb, "first": first,
             "written": [{"num": ch.num, "title": plain(w.titles[ch.num]), "url": f"{w.url}{ch.slug}/",
                          **({"english": True} if getattr(ch, "english", False) else {})} for ch in written],
             "files": {ext: RELEASE_URL + stable_name(v, ext, tag) for ext in ("pdf", "epub")
@@ -760,20 +811,34 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             **({"translated": [v.translation["total"] - v.translation.get("missing", 0), v.translation["total"]]}
                if getattr(v, "translation", None) and v.translation.get("total") else {}),
         })
-    # the list of volumes
-    items = "\n".join(
-        f'<li><span class="code">{html.escape(x["code"])}</span><a href="{x["url"]}">{html.escape(x["title"])}</a>'
-        f'<span class="meta">{vol_state(x, s)}</span></li>'
-        for x in summary)
+    # the volumes of the series that have no written chapter yet, with their titles from the plan
+    plan_ = catalogue.roadmap(book.root)
+    started = {x["code"] for x in summary}
+    upcoming = []
+    for code in book.series.volumes:
+        x = book.volume(code)
+        if code in started or (x is not None and x.chapters):
+            continue
+        r = plan_.get(code, {})
+        title = (x.title if x is not None else "") or str(r.get("title", ""))
+        if not title:
+            continue
+        level = (x.level if x is not None else "") or str(r.get("level", ""))
+        upcoming.append({"code": code, "title": title, "shelf": covers.shelf_of(code),
+                         "shelf_name": word(s, f"shelf.{covers.shelf_of(code)}"),
+                         "level": level, "level_name": word(s, f"level.{level}")})
+    # the list of volumes: a shelf of covers
+    items = "\n".join(book_card(x, s, h=2) for x in summary)
     write(prefix, {
         "title": html.escape(s("site.read_title")), "description": html.escape(s("site.read_intro")),
         "canonical": base + prefix, "volume_code": "", "volume_title": "",
         "breadcrumbs": crumbs([(s("site.home"), home), (s("site.read"), prefix)]),
         "toc": "", "toc_label": html.escape(s("site.contents")),
-        "body": (f'<h1>{s("site.read_title")}</h1>\n<p>{s("site.read_intro")}</p>\n'
-                 f'<ul class="read-vols">\n{items}\n</ul>'),
-        "pager": "",
+        "body": (f'<h1>{s("site.read_title")}</h1>\n<p class="read-intro">{s("site.read_intro")}</p>\n'
+                 f'<ul class="books">\n{items}\n</ul>'),
+        "pager": "", "page_class": "shelf-page",
     })
     with open(os.path.join(out, "volumes.json"), "w", encoding="utf-8") as f:
-        json.dump({"commit": sha, "date": date, "lang": lang, "volumes": summary}, f, indent=1, ensure_ascii=False)
+        json.dump({"commit": sha, "date": date, "lang": lang, "css": prefix + shelf_name, "volumes": summary,
+                   "next": upcoming}, f, indent=1, ensure_ascii=False)
     return webs, faults

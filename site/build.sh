@@ -38,17 +38,25 @@ if [[ -d "$root/site" ]]; then
   rsync -a --ignore-existing --exclude '.gitkeep' --exclude '.DS_Store' "$root/site/" "$out/"
 fi
 
-# The written chapters of each volume on the home page.
-if [[ -f "$root/site/read/volumes.json" ]]; then
-  "$py" "$tools/home.py" "$out/index.html" "$root/site/read/volumes.json"
-fi
-# The same for the home page of each other language, for example /vi/ from site/vi/read/volumes.json.
+# The shelf of books on the home page of each language (home.py): the English one from site/read/volumes.json, and
+# for example /vi/ from site/vi/read/volumes.json. Each page also gets the data of the other languages, so that a
+# card links the same volume in each of them.
+datas=()
+if [[ -f "$root/site/read/volumes.json" ]]; then datas+=("$root/site/read/volumes.json"); fi
 for data in "$root"/site/*/read/volumes.json; do
-  [[ -f "$data" ]] || continue
-  lang="$(basename "$(dirname "$(dirname "$data")")")"
-  if [[ -f "$out/$lang/index.html" ]]; then
-    "$py" "$tools/home.py" "$out/$lang/index.html" "$data"
+  if [[ -f "$data" ]]; then datas+=("$data"); fi
+done
+for data in ${datas[@]+"${datas[@]}"}; do
+  rest=()
+  for d in ${datas[@]+"${datas[@]}"}; do
+    if [[ "$d" != "$data" ]]; then rest+=("$d"); fi
+  done
+  if [[ "$data" == "$root/site/read/volumes.json" ]]; then
+    page="$out/index.html"
+  else
+    page="$out/$(basename "$(dirname "$(dirname "$data")")")/index.html"
   fi
+  if [[ -f "$page" ]]; then "$py" "$tools/home.py" "$page" "$data" ${rest[@]+"${rest[@]}"}; fi
 done
 
 # The math, rendered at build time, so the reader runs no math script.

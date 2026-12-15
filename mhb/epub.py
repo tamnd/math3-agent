@@ -13,7 +13,7 @@ import zipfile
 from . import codestyle
 from .book import Book
 from .content import Volume
-from .cover import cover_png
+from .cover import cover_png, level_name
 from .latex import copyright_text
 from .paths import ASSETS, asset
 from .util import shelf_hue
@@ -139,7 +139,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
                                            + heading_ids(mathml_safe(md)))
     cover = os.path.join(outdir, "cover.png")
     cover_png(vol, book.series.title, book.series.author, book.s("book.volume", code=vol.code),
-              book.s("book.edition", version=version), cover)
+              book.s("book.edition", version=version), cover, level=level_name(book.s, vol))
     out = os.path.join(outdir, "main.epub")
     cmd = ["pandoc", src, "-f", "markdown-auto_identifiers-raw_tex", "-t", "epub3", "-o", out,
            "--lua-filter", asset("filters", "mhb.lua"),

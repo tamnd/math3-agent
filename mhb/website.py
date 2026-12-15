@@ -1,8 +1,8 @@
 """mhb site: build, check and deploy the website of Math 3.0 from a checkout of tamnd/math3.
 
     mhb site build  [--site DIR] [--check]   assemble DIR/public/ from shell/ and site/, render the math, check
-    mhb site check  [--site DIR]             check DIR/public/ as it is, and that shell/index.html is current
-    mhb site gen    [--site DIR] [--check]   write the computed figures of the home page into shell/index.html
+    mhb site check  [--site DIR]             check DIR/public/, and that the computed parts of shell/ are current
+    mhb site gen    [--site DIR] [--check]   write the computed figures and tables into the pages of shell/
     mhb site deploy [--site DIR] [--no-build] [--dry-run]
                                              build, check and deploy DIR/public/ with wrangler
     mhb site pages  [--site DIR] [--root HANDBOOK] [--out DIR] [--volume all] [--split auto] [--downloads auto]
@@ -25,8 +25,8 @@ file with no translation is there in English, with a note; a page from a draft s
 The translated pages have the URLs of English below the path of the language (the English reader decides which
 chapters are on one page), each page links the same page in the other languages (hreflang, with English as
 x-default) and in a list of the languages by their own names, and nothing sends a reader to a language by itself.
-The home page of a language is shell/<folder>/index.html of the site; build.sh fills its list of volumes from
-site/<folder>/read/volumes.json.
+The home page of a language is shell/<folder>/index.html of the site; build.sh (with home.py) fills its shelf of
+covers from site/<folder>/read/volumes.json, and the row of volumes to come from the English one.
 """
 
 from __future__ import annotations
@@ -224,7 +224,7 @@ def add_parser(sub, common) -> None:
     c.add_argument("--site", **site)
     g = acts.add_parser("gen", help="write the computed figures of the home page")
     g.add_argument("--site", **site)
-    g.add_argument("--check", action="store_true", help="fail when shell/index.html is not current")
+    g.add_argument("--check", action="store_true", help="fail when a computed part of shell/ is not current")
     d = acts.add_parser("deploy", help="build, check and deploy with wrangler")
     d.add_argument("--site", **site)
     d.add_argument("--no-build", action="store_true", help="deploy public/ as it is")

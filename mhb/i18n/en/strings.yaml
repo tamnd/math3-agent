@@ -127,5 +127,30 @@ site.breadcrumbs: Breadcrumbs
 site.languages: Languages
 site.byline: "By {author}."
 site.licence: "Text and figures: CC BY-NC-SA 4.0."
+site.start: Start reading
+site.status_complete: "Complete, {total} chapters"
+site.status_draft: "{done} of {total} chapters written"
+site.status_translated: "{done} of {total} chapters translated"
+site.files: Download
+site.files_draft: "Download a draft with the chapters written so far:"
+site.no_files: The PDF and the EPUB come with the next release.
+site.read_in_english: Read in English
+site.shelf_level: "{shelf}, {level}"
+level.elementary: Elementary school
+level.middle: Middle school
+level.high: High school
+level.undergraduate: Undergraduate
+level.graduate: Graduate
+level.research: Research
+shelf.S: School
+shelf.F: Foundations
+shelf.A: Algebra
+shelf.N: Analysis
+shelf.G: Geometry and topology
+shelf.T: Number theory
+shelf.D: Discrete mathematics
+shelf.P: Probability and statistics
+shelf.C: Computation and applications
+shelf.X: Frontiers
 # The regular face that the pages preload, a woff2 file in /fonts/ of the site (math3 shell/fonts/).
 site.font: libertinus-serif-regular

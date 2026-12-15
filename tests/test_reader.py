@@ -52,8 +52,12 @@ def test_the_pages_of_z0(site):
     z0 = next(v for v in data["volumes"] if v["code"] == "Z0")
     assert [c["num"] for c in z0["written"]] == [1, 2]
     assert z0["url"] == "/read/z0/" and z0["files"] == {}
-    # the contents in the page of the volume have no second title of the volume
-    assert page(site, "z0").count('class="toc-head"') == 1
+    # the page of the volume: its cover, its state and its contents, and no second contents at the side
+    p = page(site, "z0")
+    assert 'class="vol-head"' in p and 'class="toc-head"' not in p
+    assert '<img src="/read/z0/cover.svg"' in p and (site / "z0" / "cover.svg").exists()
+    assert z0["cover"] == "/read/z0/cover.svg" and z0["first"].startswith("/read/z0/")
+    assert data["css"].startswith("/read/covers-") and (site / data["css"][len("/read/"):]).exists()
 
 
 def test_a_chapter_page(site):
@@ -111,16 +115,27 @@ def test_links_go_to_their_pages(site):
             assert href[1] in ids.get(href[0], set()), href
 
 
-def test_a_draft_is_marked(site):
-    from mhb.reader import vol_state
+def test_the_state_of_a_volume(site):
+    z0 = json.loads((site / "volumes.json").read_text())["volumes"][0]
+    assert z0["complete"] and z0["status"] == "Complete, 2 chapters"
+    shelf = page(site, ".")
+    assert '<li class="book">' in shelf and "Complete, 2 chapters" in shelf
+    # the cover repeats the title link, so the keyboard and a screen reader skip it
+    assert 'class="book-cover" href="/read/z0/" tabindex="-1" aria-hidden="true"' in shelf
+
+
+def test_the_card_of_a_draft():
+    from mhb.reader import book_card
 
     def s(key, **kw):
-        return {"site.all_written": "All {total}", "site.written": "{done} of {total}",
-                "site.draft": "{written}, a draft"}[key].format(**kw)
-    assert vol_state({"complete": True, "chapters": 2, "written": [1, 2]}, s) == "All 2"
-    assert vol_state({"complete": False, "chapters": 11, "written": [1, 2, 3]}, s) == "3 of 11, a draft"
-    z0 = json.loads((site / "volumes.json").read_text())["volumes"][0]
-    assert z0["complete"] and "a draft" not in page(site, ".")
+        return {"site.read": "Read", "site.pdf": "PDF", "site.epub": "EPUB"}[key]
+    x = {"code": "A1", "title": "Linear <Algebra>", "url": "/read/a1/", "first": "/read/a1/preface/",
+         "cover_html": "<span></span>", "level_name": "Undergraduate", "status": "3 of 11 chapters written",
+         "files": {"pdf": "https://example.org/A1.pdf"}}
+    card = book_card(x, s, h=2)
+    assert "<h2 class=\"book-title\"><a href=\"/read/a1/\">Linear &lt;Algebra&gt;</a></h2>" in card
+    assert '<a href="/read/a1/preface/">Read</a> <a href="https://example.org/A1.pdf">PDF</a>' in card
+    assert "3 of 11 chapters written" in card and "EPUB" not in card
 
 
 def test_a_raster_figure(tmp_path):

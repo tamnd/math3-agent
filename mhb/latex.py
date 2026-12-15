@@ -18,7 +18,7 @@ import unicodedata
 from . import budget, codestyle
 from .book import Book
 from .content import Volume
-from .cover import cover_png
+from .cover import cover_png, level_name
 from .fonts import Fallback
 from .paths import asset
 from .util import shelf_hue, tex
@@ -277,7 +277,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
         shutil.copy(asset("tex", f), outdir)
     s = book.s
     cover_png(vol, book.series.title, book.series.author, s("book.volume", code=vol.code),
-              s("book.edition", version=version), os.path.join(outdir, "cover.png"))
+              s("book.edition", version=version), os.path.join(outdir, "cover.png"), level=level_name(s, vol))
     info = {"pandoc_s": round(t1 - t0, 1), "missing_glyphs": dict(sorted(fb.missing.items(), key=lambda x: -x[1]))}
     if pdf:
         t2 = time.time()
