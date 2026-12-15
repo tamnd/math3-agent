@@ -2,8 +2,10 @@
 
 Each cover has the cloth colour of its shelf, a mathematical motif of the shelf drawn in thin cream lines with one
 mark in gold, and the type: the series and the level at the top, the code in gold, the title and the author at the
-bottom. The number of the volume changes the motif (the size of a square of dots, the matrix of a lattice, the
-multiplier of a times table on a circle, ...), so each volume of a shelf has its own picture.
+bottom. The number of the volume changes the motif (the matrix of a lattice, the multiplier of a times table on a
+circle, ...), so each volume of a shelf has its own picture. A school volume has a picture of its subject (SCHOOL: a
+number line for S2, a fraction wall for S5, a balance for S11, ...), or a square of dots. The number also makes the
+cloth a little darker (cloth), so two volumes of a shelf side by side differ.
 
 The motif is a list of shapes (lines, circles, polygons) in a box of 700 by 1000 units, the page of the PDF at 7 by
 10 inches. Two writers draw the same list:
@@ -70,9 +72,18 @@ def number_of(code: str) -> int:
     return int(m.group()) if m else 1
 
 
+def cloth(code: str) -> str:
+    """The cloth of a volume: the colour of its shelf, made a little darker by an amount that the number of the
+    volume sets, so that two volumes of a shelf side by side are not the same colour. Darker only: the cream type
+    keeps its contrast."""
+    base = CLOTH.get(shelf_of(code), CLOTH["X"])
+    t = (number_of(code) * 0.6180339887) % 1      # the golden ratio spreads the numbers over [0, 1)
+    return mix(base, "000000", 0.3 * t)
+
+
 def palette(code: str) -> dict[str, str]:
     """The colours of a cover: the cloth, the cream of the type, two strengths of line, and the gold."""
-    bg = CLOTH.get(shelf_of(code), CLOTH["X"])
+    bg = cloth(code)
     return {"bg": bg, "ink": CREAM, "line": mix(bg, CREAM, 0.62), "faint": mix(bg, CREAM, 0.26),
             "fill": mix(bg, CREAM, 0.12), "gold": GOLD}
 
@@ -130,7 +141,14 @@ def _centre():
     return (BOX[0] + BOX[2]) / 2, (BOX[1] + BOX[3]) / 2
 
 
-def motif_school(n: int) -> list:
+def _arc(x0, x1, y, h, up=True, k=24):
+    """Half of an ellipse from (x0, y) to (x1, y), h high, above the line or below it."""
+    cx, rx = (x0 + x1) / 2, (x1 - x0) / 2
+    s = -1 if up else 1
+    return [(cx - rx * math.cos(math.pi * i / k), y + s * h * math.sin(math.pi * i / k)) for i in range(k + 1)]
+
+
+def school_dots(n: int) -> list:
     """Dots in a square, in L-shaped layers: 1 + 3 + 5 + ... = m^2. S1, Numbers to 100, has the hundred."""
     m = 10 if n == 1 else 4 + n % 7
     cx, cy = _centre()
@@ -145,6 +163,194 @@ def motif_school(n: int) -> list:
             role = "gold" if layer == m - 1 else "line" if layer % 2 == 0 else "faint"
             out.append(("circle", x, y, r, role, None, 0))
     return out
+
+
+def school_jumps(n: int) -> list:
+    """A number line from 0 to 20, jumps of 4 above it and jumps of 5 below it; they meet at 20, in gold."""
+    x0, x1 = BOX[0] + 10, BOX[2] - 10
+    y = (BOX[1] + BOX[3]) / 2 + 10
+    u = (x1 - x0) / 20
+    out = [("line", [(x0 - 10, y), (x1 + 10, y)], "line", 2.6)]
+    for i in range(21):
+        t = 16 if i % 5 == 0 else 9
+        out.append(("line", [(x0 + i * u, y - t), (x0 + i * u, y + t)], "line" if i % 5 == 0 else "faint", 2))
+    for a in range(0, 20, 4):
+        out.append(("line", _arc(x0 + a * u, x0 + (a + 4) * u, y - 14, 120), "gold" if a == 16 else "line", 2.6))
+    for a in range(0, 20, 5):
+        out.append(("line", _arc(x0 + a * u, x0 + (a + 5) * u, y + 14, 110, up=False), "faint", 2.4))
+    out.append(("circle", x0, y, 9, "ink", None, 0))
+    out.append(("circle", x1, y, 11, "gold", None, 0))
+    return out
+
+
+def school_fractions(n: int) -> list:
+    """A fraction wall: a whole, then halves, thirds, ... eighths, with one part of each row filled. The gold line
+    at one half goes through 1/2, 2/4, 3/6 and 4/8."""
+    x0, x1, top, bot = BOX[0] + 10, BOX[2] - 10, BOX[1], BOX[3]
+    rows = 8
+    gap = 8
+    h = (bot - top - gap * (rows - 1)) / rows
+    out = []
+    for r in range(rows):
+        k = r + 1
+        y = top + r * (h + gap)
+        w = (x1 - x0) / k
+        for i in range(k):
+            xa = x0 + i * w
+            out.append(("poly", [(xa + 3, y), (xa + w - 3, y), (xa + w - 3, y + h), (xa + 3, y + h)],
+                        "fill" if i == 0 else None, "line" if i == 0 else "faint", 2))
+    xm = (x0 + x1) / 2
+    out.append(("line", [(xm, top + h + gap - 14), (xm, bot + 14)], "gold", 3.4))
+    return out
+
+
+def school_percent(n: int) -> list:
+    """A hundred squares, a percent of them filled, and the last filled square in gold."""
+    cx, cy = _centre()
+    m, p = 10, 37
+    step = (BOX[3] - BOX[1]) / (m + 0.4)
+    s = step * 0.84
+    x0, y0 = cx - step * m / 2, cy - step * m / 2
+    out = []
+    for k in range(m * m):
+        i, j = k % m, k // m
+        x, y = x0 + i * step, y0 + j * step
+        sq = [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]
+        if k < p - 1:
+            out.append(("poly", sq, "line", None, 0))
+        elif k == p - 1:
+            out.append(("poly", sq, "gold", None, 0))
+        else:
+            out.append(("poly", sq, None, "faint", 1.8))
+    return out
+
+
+def school_ratio(n: int) -> list:
+    """A double number line: 3 on the top line goes with 5 on the bottom line, and so on; the gold pair is 12 to 20.
+    The bars between the lines grow in the same ratio."""
+    x0, x1 = BOX[0] + 10, BOX[2] - 10
+    ya, yb = BOX[1] + 70, BOX[3] - 70
+    out = [("line", [(x0 - 10, ya), (x1 + 10, ya)], "line", 3), ("line", [(x0 - 10, yb), (x1 + 10, yb)], "line", 3)]
+    ua, ub = (x1 - x0) / 15, (x1 - x0) / 25
+    for i in range(16):
+        t = 22 if i % 3 == 0 else 11
+        out.append(("line", [(x0 + i * ua, ya - t), (x0 + i * ua, ya)], "line" if i % 3 == 0 else "faint", 2.4))
+    for i in range(26):
+        t = 22 if i % 5 == 0 else 11
+        out.append(("line", [(x0 + i * ub, yb), (x0 + i * ub, yb + t)], "line" if i % 5 == 0 else "faint", 2.4))
+    for k in range(1, 6):
+        x = x0 + 3 * k * ua
+        gold = k == 4
+        hh = (yb - ya - 100) * k / 5
+        out.append(("poly", [(x - 16, yb - 30), (x + 16, yb - 30), (x + 16, yb - 30 - hh), (x - 16, yb - 30 - hh)],
+                    "gold" if gold else "fill", None if gold else "faint", 0 if gold else 2))
+    for k in range(6):
+        x = x0 + 3 * k * ua
+        gold = k == 4
+        out.append(("circle", x, ya, 12 if gold else 8, "gold" if gold else "ink", None, 0))
+        out.append(("circle", x, yb, 12 if gold else 8, "gold" if gold else "ink", None, 0))
+    return out
+
+
+def school_balance(n: int) -> list:
+    """A balance in equilibrium: on the left pan three boxes and one weight, on the right pan seven weights, so the
+    box is two. The beam is gold."""
+    cx = (BOX[0] + BOX[2]) / 2
+    beam_y, pan_y, base = BOX[1] + 120, BOX[1] + 330, BOX[3]
+    arm = 230
+    out = [("poly", [(cx, beam_y), (cx - 80, base), (cx + 80, base)], "fill", "line", 2.6),
+           ("line", [(cx - 160, base), (cx + 160, base)], "line", 2.6),
+           ("line", [(cx - arm, beam_y), (cx + arm, beam_y)], "gold", 5),
+           ("circle", cx, beam_y, 11, "gold", None, 0)]
+    for side in (-1, 1):
+        px = cx + side * arm
+        out.append(("line", [(px, beam_y), (px - 70, pan_y)], "faint", 2))
+        out.append(("line", [(px, beam_y), (px + 70, pan_y)], "faint", 2))
+        out.append(("line", _arc(px - 95, px + 95, pan_y, 26, up=False), "line", 2.6))
+        out.append(("line", [(px - 95, pan_y), (px + 95, pan_y)], "line", 2.6))
+    lx, rx = cx - arm, cx + arm
+    for i in range(3):                          # three boxes, the unknown
+        x = lx - 86 + i * 46
+        out.append(("poly", [(x, pan_y - 4), (x + 40, pan_y - 4), (x + 40, pan_y - 44), (x, pan_y - 44)],
+                    "fill", "ink", 2.6))
+    out.append(("circle", lx + 70, pan_y - 19, 15, "line", None, 0))
+    for i in range(7):                          # seven weights
+        x = rx - 72 + (i % 4) * 32 + (16 if i >= 4 else 0)
+        y = pan_y - 19 - (i // 4) * 30
+        out.append(("circle", x, y, 15, "line", None, 0))
+    return out
+
+
+def school_parabola(n: int) -> list:
+    """Axes, a faint grid, and the parabola y = (x - 1)(x - 5); the roots and the vertex in gold."""
+    x0, x1, top = BOX[0], BOX[2], BOX[1]
+    u = (x1 - x0) / 10                          # x from -2 to 8
+    ox, oy = x0 + 2 * u, top + 6 * u           # the origin; y from 6 down to about -4
+
+    def p(x, y):
+        return ox + x * u, oy - y * u
+    out = []
+    for k in range(-2, 9):
+        s = _clip(p(k, -4), p(k, 6), BOX)
+        if s and k:
+            out.append(("line", list(s), "faint", 1.4))
+    for k in range(-4, 7):
+        s = _clip(p(-2, k), p(8, k), BOX)
+        if s and k:
+            out.append(("line", list(s), "faint", 1.4))
+    out.append(("line", [p(-2, 0), p(8, 0)], "line", 2.6))
+    out.append(("line", [p(0, -4.2), p(0, 6)], "line", 2.6))
+    pts = []
+    for i in range(201):
+        x = -0.2 + 6.4 * i / 200
+        y = (x - 1) * (x - 5)
+        if -4.2 <= y <= 6:
+            pts.append(p(x, y))
+    out.append(("line", pts, "ink", 3.4))
+    out.append(("line", [p(3, -4), p(3, 6)], "gold", 1.8))
+    for x, y in ((1, 0), (5, 0), (3, -4)):
+        out.append(("circle", *p(x, y), 10, "gold", None, 0))
+    return out
+
+
+def school_complex(n: int) -> list:
+    """The complex plane: the axes, the unit circle, the powers of a number z on a spiral, and z itself as a gold
+    arrow."""
+    cx, cy = _centre()
+    rad = 130
+    out = [("line", [(BOX[0], cy), (BOX[2], cy)], "line", 2.4), ("line", [(cx, BOX[1]), (cx, BOX[3])], "line", 2.4),
+           ("circle", cx, cy, rad, None, "line", 2.4)]
+    r, a = 1.15, math.pi / 6
+    pts = []
+    for k in range(0, 15):
+        m = r ** k
+        if rad * m > 238:
+            break
+        pts.append((cx + rad * m * math.cos(a * k), cy - rad * m * math.sin(a * k)))
+    sp = [(cx + rad * r ** t * math.cos(a * t), cy - rad * r ** t * math.sin(a * t))
+          for t in (i / 10 for i in range(0, 10 * (len(pts) - 1) + 1))]
+    out.append(("line", sp, "faint", 1.8))
+    for q in pts[2:]:
+        out.append(("circle", *q, 7, "ink", None, 0))
+    zx, zy = pts[1]
+    ang = math.atan2(zy - cy, zx - cx)
+    head = [(zx, zy), (zx - 26 * math.cos(ang - 0.4), zy - 26 * math.sin(ang - 0.4)),
+            (zx - 26 * math.cos(ang + 0.4), zy - 26 * math.sin(ang + 0.4))]
+    out.append(("line", [(cx, cy), (zx - 10 * math.cos(ang), zy - 10 * math.sin(ang))], "gold", 4))
+    out.append(("poly", head, "gold", None, 0))
+    out.append(("circle", cx + rad, cy, 8, "ink", None, 0))
+    out.append(("circle", cx, cy, 7, "ink", None, 0))
+    return out
+
+
+# The picture of each school volume, by its number; a volume with no picture of its own gets the square of dots.
+SCHOOL = {1: school_dots, 2: school_jumps, 5: school_fractions, 6: school_percent, 9: school_ratio,
+          11: school_balance, 15: school_parabola, 23: school_complex}
+
+
+def motif_school(n: int) -> list:
+    """The school shelf: a picture for each volume (SCHOOL), or the square of dots."""
+    return SCHOOL.get(n, school_dots)(n)
 
 
 def motif_foundations(n: int) -> list:
@@ -279,7 +485,48 @@ def motif_discrete(n: int) -> list:
     return out
 
 
-def motif_probability(n: int) -> list:
+def probability_galton(n: int) -> list:
+    """A Galton board: rows of pegs, the path of one ball in gold, and the bins below it, filled as the binomial
+    numbers, under the gold bell curve."""
+    rows = 10
+    cx = (BOX[0] + BOX[2]) / 2
+    top, mid, bot = BOX[1] + 10, BOX[1] + 290, BOX[3]
+    dx = (BOX[2] - BOX[0] - 40) / (rows + 1)
+    dy = (mid - top) / rows
+
+    def peg(r, k):
+        return cx + (k - r / 2) * dx, top + r * dy
+    out = []
+    for r in range(rows):
+        for k in range(r + 1):
+            out.append(("circle", *peg(r, k), 5.5, "line", None, 0))
+    rng = Rng(n * 13 + 1)
+    k, path = 0, [(cx, top - 30)]
+    for r in range(rows):
+        x, y = peg(r, k)
+        path.append((x, y - 11))
+        k += 1 if rng() < 0.5 else 0
+    path.append((cx + (k - rows / 2) * dx, mid + 4))
+    biggest = math.comb(rows, rows // 2)
+    for j in range(rows + 1):
+        x = cx + (j - rows / 2) * dx
+        h = (bot - mid - 40) * math.comb(rows, j) / biggest
+        w = dx * 0.38
+        out.append(("line", [(x - dx / 2, mid + 14), (x - dx / 2, bot)], "faint", 1.6))
+        out.append(("poly", [(x - w, bot), (x + w, bot), (x + w, bot - h), (x - w, bot - h)],
+                    "gold" if j == k else "line", None, 0))
+    out.append(("line", [(cx + (rows + 1) / 2 * dx, mid + 14), (cx + (rows + 1) / 2 * dx, bot)], "faint", 1.6))
+    out.append(("line", [(BOX[0] + 10, bot), (BOX[2] - 10, bot)], "line", 2.4))
+    sd = math.sqrt(rows) / 2
+    bell = [(cx + t * dx, bot - (bot - mid - 40) * math.exp(-t * t / (2 * sd * sd)))
+            for t in (-rows / 2 - 0.5 + i * (rows + 1) / 120 for i in range(121))]
+    out.append(("line", bell, "ink", 2.6))
+    out.append(("line", path, "gold", 3))
+    out.append(("circle", *path[0], 10, "gold", None, 0))
+    return out
+
+
+def probability_walks(n: int) -> list:
     """Random walks from one point, and the bell curve of where they end, in gold."""
     rng = Rng(n * 11 + 5)
     x0, x1 = BOX[0] + 10, BOX[2] - 120
@@ -301,6 +548,11 @@ def motif_probability(n: int) -> list:
     out.append(("line", bell, "gold", 3.4))
     out.append(("circle", x0, cy, 8, "gold", None, 0))
     return out
+
+
+def motif_probability(n: int) -> list:
+    """The probability shelf: the Galton board for P1, random walks and their bell curve for the others."""
+    return probability_galton(n) if n == 1 else probability_walks(n)
 
 
 def motif_computation(n: int) -> list:
@@ -389,7 +641,7 @@ def art_svg(code: str, title: str = "", source: str = "") -> str:
 
 def shelf_css() -> str:
     """The colours of each shelf for the site: .shelf-A { --cloth; --cloth-ink; --cloth-gold }."""
-    rows = [f".shelf-{k} {{ --cloth: #{v}; --cloth-line: #{palette(k + '1')['line']}; }}" for k, v in CLOTH.items()]
+    rows = [f".shelf-{k} {{ --cloth: #{v}; --cloth-line: #{mix(v, CREAM, 0.62)}; }}" for k, v in CLOTH.items()]
     return ("/* The cloth of each shelf, from mhb/cover.py of tamnd/math3-agent. Do not edit: mhb site pages writes "
             "it. */\n:root { --cloth-ink: #" + CREAM + "; --cloth-gold: #" + GOLD + "; }\n" + "\n".join(rows) + "\n")
 
@@ -400,8 +652,8 @@ def cover_html(code: str, title: str, level: str, art: str, series: str = "Math 
     volume, so the reader of a screen skips it."""
     la = f' lang="{lang}"' if lang else ""
     by = f'<span class="cover-author">{html.escape(author)}</span>' if author else ""
-    return (f'<span class="cover shelf-{shelf_of(code)}" aria-hidden="true"{la}>'
-            f'<img src="{art}" alt="" width="{W}" height="{H}" loading="lazy" decoding="async">'
+    return (f'<span class="cover shelf-{shelf_of(code)}" style="--cloth:#{cloth(code)}" aria-hidden="true"{la}>'
+            f'<img src="{art}" alt="" width="{W}" height="{H}" decoding="async">'
             f'<span class="cover-top"><span>{html.escape(series)}</span><span>{html.escape(level)}</span></span>'
             f'<span class="cover-code">{html.escape(code)}</span>'
             f'<span class="cover-title">{html.escape(title)}</span>{by}</span>')

@@ -253,7 +253,9 @@ def test_the_vietnamese_home_page(tmp_path):
     en = {"lang": "en", "css": "/read/covers-1.css",
           "volumes": [vol("S1", "Numbers to 100", "/read/s1/", "elementary"),
                       vol("A1", "Linear Algebra", "/read/a1/", "undergraduate", files={"pdf": "https://x/A1.pdf"})],
-          "next": [{"code": "A2", "title": "Advanced Linear Algebra", "shelf": "A", "level": "undergraduate"}]}
+          "next": [{"code": "A2", "title": "Advanced Linear Algebra", "shelf": "A", "level": "undergraduate"},
+                   {"code": "S3", "title": "Multiplying", "shelf": "S", "level": "elementary", "cloth": "7B2D1F"},
+                   {"code": "S4", "title": "Big", "shelf": "S", "level": "elementary", "cloth": "x;}"}]}
     vi = {"lang": "vi", "css": "/vi/read/covers-1.css",
           "volumes": [vol("S1", "Các số đến 100", "/vi/read/s1/", "elementary", status="Đủ 2 chương")], "next": []}
     (tmp_path / "en.json").write_text(json.dumps(en), encoding="utf-8")
@@ -271,6 +273,8 @@ def test_the_vietnamese_home_page(tmp_path):
     assert '<a href="https://x/A1.pdf" lang="en">PDF</a>' in out
     # the volumes that come next, named in English
     assert '<li class="spine shelf-A"><span class="spine-code">A2</span><span class="spine-title" lang="en">' in out
+    assert '<li class="spine shelf-S" style="--cloth:#7B2D1F"><span class="spine-code">S3</span>' in out
+    assert '<li class="spine shelf-S"><span class="spine-code">S4</span>' in out        # not a colour: no style
 
     page.write_text(shell, encoding="utf-8")
     subprocess.run([sys.executable, HOME_PY, str(page), str(tmp_path / "en.json"), str(tmp_path / "vi.json")],

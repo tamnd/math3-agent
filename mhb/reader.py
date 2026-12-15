@@ -54,6 +54,7 @@ RELEASE_URL = "https://github.com/tamnd/math3-handbook/releases/latest/download/
 SOURCE_URL = "https://github.com/tamnd/math3-handbook/blob/main/"
 BLUE = (0x1F, 0x4E, 0x8A)
 SHORT = 600     # the mean words of a section under which --split auto puts the chapter on one page
+NEXT = 12       # the spines of the volumes that come next, on the home page
 
 LEAN_KEYWORDS = ("theorem", "lemma", "def", "example", "instance", "structure", "class", "inductive", "where",
                  "fun", "by", "have", "show", "let", "in", "if", "then", "else", "match", "with", "do", "at",
@@ -772,7 +773,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         with open(os.path.join(out, w.url[len(prefix):], "cover.svg"), "w", encoding="utf-8") as f:
             f.write(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""))
         cover = covers.cover_html(v.code, v.title, level_name, art, book.series.title, book.series.author, lang)
-        blurb = blurbs.get(v.code, "")
+        blurb = getattr(v, "description", "") or blurbs.get(v.code, "")
         first = w.pages[0].url if w.pages else w.url
         files_note = ""
         if not dl:
@@ -811,22 +812,22 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             **({"translated": [v.translation["total"] - v.translation.get("missing", 0), v.translation["total"]]}
                if getattr(v, "translation", None) and v.translation.get("total") else {}),
         })
-    # the volumes of the series that have no written chapter yet, with their titles from the plan
+    # the volumes that come next: those of the series with no written chapter yet, then the order of writing of the
+    # plan, with their titles from volume.yaml or the plan
     plan_ = catalogue.roadmap(book.root)
-    started = {x["code"] for x in summary}
+    started = {x["code"] for x in summary} | {x.code for x in book.volumes if x.chapters}
     upcoming = []
-    for code in book.series.volumes:
+    for code in catalogue.next_volumes(book.root, list(book.series.volumes), started, NEXT + 4):
         x = book.volume(code)
-        if code in started or (x is not None and x.chapters):
-            continue
         r = plan_.get(code, {})
         title = (x.title if x is not None else "") or str(r.get("title", ""))
         if not title:
             continue
         level = (x.level if x is not None else "") or str(r.get("level", ""))
-        upcoming.append({"code": code, "title": title, "shelf": covers.shelf_of(code),
+        upcoming.append({"code": code, "title": title, "shelf": covers.shelf_of(code), "cloth": covers.cloth(code),
                          "shelf_name": word(s, f"shelf.{covers.shelf_of(code)}"),
                          "level": level, "level_name": word(s, f"level.{level}")})
+    upcoming = upcoming[:NEXT]
     # the list of volumes: a shelf of covers
     items = "\n".join(book_card(x, s, h=2) for x in summary)
     write(prefix, {

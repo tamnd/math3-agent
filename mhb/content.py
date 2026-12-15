@@ -1,7 +1,8 @@
 """The content of the handbook: the folders and YAML files of the content format.
 
     content/series.yaml                the series: title, author, license, the codes of the volumes in order
-    content/<code>-<slug>/volume.yaml  code, title, slug, level, year, budget, prerequisites, lean_lib, chapters
+    content/<code>-<slug>/volume.yaml  code, title, slug, level, year, budget, prerequisites, lean_lib, chapters,
+                                       and an optional description
     content/<code>-<slug>/00-front/    the front matter of the volume, one Markdown file for each part
     content/<code>-<slug>/NN-<slug>/   a chapter: chapter.yaml, index.md, the sections NN-<slug>.md, notes.md,
                                        summary.md, exercises.md and solutions.md
@@ -138,6 +139,7 @@ class Volume:
     back: list[File] = field(default_factory=list)
     lang: str = "en"         # the language of the text (translation.py swaps in the translated files)
     translation: dict = field(default_factory=dict)   # in a translated book: the count of files in each state
+    description: str = ""    # optional: one paragraph on what the volume gives the reader, for its page on the site
 
     @property
     def dirname(self) -> str:
@@ -261,6 +263,10 @@ class Loader:
         vol = Volume(code, slug, str(self.need(y, rel, "title", str, "a string", "")), level,
                      year if isinstance(year, int) else 0, self.need(y, rel, "budget", int, "a number of pages", 0),
                      list(prereq), str(y.get("lean_lib") or ""), d, rel)
+        desc = y.get("description")
+        if desc is not None and not isinstance(desc, str):
+            self.diags.fault(rel, _line_of(self.root, rel, "description"), 1, "S003", "`description` must be a string")
+        vol.description = " ".join(desc.split()) if isinstance(desc, str) else ""
         chapters = self.need(y, rel, "chapters", list, "a list of chapter folders", [])
         listed = set()
         for n, name in enumerate(chapters, 1):

@@ -121,6 +121,27 @@ def test_i001_the_front_matter(copy):
     assert ("I001", HOME) in faults(copy)
 
 
+def test_a_translated_volume_may_have_a_description(copy):
+    rel = f"{VI}/volume.yaml"
+    edit(copy, rel, 'reviewed_by: ""\n', 'reviewed_by: ""\ndescription: >\n  Cuốn sách nói về số chẵn\n  và số lẻ.\n')
+    assert ("I001", rel) not in faults(copy)
+    assert Book(copy, "vi").volume("Z0").description == "Cuốn sách nói về số chẵn và số lẻ."
+    assert Book(copy).volume("Z0").description == ""
+
+
+def test_i001_a_description_in_a_chapter_yaml(copy):
+    rel = f"{VI}/01-parity/chapter.yaml"
+    with open(os.path.join(copy, rel), "a", encoding="utf-8") as f:
+        f.write("description: Chương này.\n")
+    assert ("I001", rel) in faults(copy)
+
+
+def test_an_english_description_is_not_on_a_translated_page(copy):
+    edit(copy, "content/Z0-even-and-odd/volume.yaml", "budget: 24\n", "budget: 24\ndescription: About parity.\n")
+    assert Book(copy).volume("Z0").description == "About parity."
+    assert Book(copy, "vi").volume("Z0").description == ""
+
+
 def test_i001_a_file_with_no_english_file(copy):
     rel = f"{VI}/01-parity/03-more.md"
     with open(os.path.join(copy, rel), "w", encoding="utf-8") as f:

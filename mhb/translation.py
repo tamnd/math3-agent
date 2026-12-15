@@ -42,6 +42,8 @@ from .refs import CITE
 
 META = ("source", "source_hash", "translator", "reviewed_by")
 _SPEC_TEXT = ("title",)          # the attributes of a block that are reader text
+_YAML_TEXT = ("title", "description")    # the keys of a volume.yaml that are reader text; a translation may have a
+#                                          description when English has none
 _TEXT = re.compile(r"\\(?:text|textrm|textit|textbf|textsf|texttt|mbox|intertext)\s*\{(?:[^{}]|\{[^{}]*\})*\}")
 
 
@@ -61,17 +63,18 @@ def overlay(book: content.Book, lang: languages.Language, diags: Diags) -> None:
         g.source = f.rel
         return g
 
-    def title(rel: str, english: str) -> str:
+    def title(rel: str, english: str, key: str = "title") -> str:
         p = os.path.join(root, languages.translated(lang, rel))
         if not os.path.exists(p):
             return english
-        t = loader.yaml(p).get("title")
-        return t.strip() if isinstance(t, str) and t.strip() else english
+        t = loader.yaml(p).get(key)
+        return " ".join(t.split()) if isinstance(t, str) and t.strip() else english
 
     for v in book.volumes:
         v.translation = languages.counts([languages.state(root, lang, rel) for rel in languages.sources(v)])
         v.lang = lang.tag
         v.title = title(v.yaml_rel, v.title)
+        v.description = title(v.yaml_rel, "", "description")    # no English text on a page of the language
         v.front = [swap(f) for f in v.front]
         v.back = [swap(f) for f in v.back]
         for ch in v.chapters:
@@ -264,7 +267,8 @@ def _front(en: content.File, tr: content.File, diags: Diags) -> None:
 
 
 def compare_yaml(root: str, en_rel: str, tr_rel: str, diags: Diags) -> None:
-    """I001 for a translated volume.yaml or chapter.yaml: every key and value of English but the title."""
+    """I001 for a translated volume.yaml or chapter.yaml: every key and value of English but the title, and the
+    description of a volume."""
     try:
         en = yaml.safe_load(open(os.path.join(root, en_rel), encoding="utf-8")) or {}
         tr = yaml.safe_load(open(os.path.join(root, tr_rel), encoding="utf-8")) or {}
@@ -277,10 +281,11 @@ def compare_yaml(root: str, en_rel: str, tr_rel: str, diags: Diags) -> None:
     for k in META:
         if k not in tr:
             diags.fault(tr_rel, 1, 1, "I001", f"the file has no `{k}`", "see docs/languages.md, section 3")
+    text = _YAML_TEXT if tr_rel.endswith("volume.yaml") else _SPEC_TEXT
     for k, v in en.items():
-        if k not in _SPEC_TEXT and tr.get(k) != v:
+        if k not in text and tr.get(k) != v:
             diags.fault(tr_rel, content._line_of(root, tr_rel, k), 1, "I001", f"`{k}` must be as in English: {v}")
-    for k in sorted(set(tr) - set(en) - set(META)):
+    for k in sorted(set(tr) - set(en) - set(META) - set(text)):
         diags.fault(tr_rel, content._line_of(root, tr_rel, k), 1, "I001", f"`{k}` is not a key of the English file")
 
 
