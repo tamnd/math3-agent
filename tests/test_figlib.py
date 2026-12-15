@@ -322,7 +322,7 @@ def test_pictures_beside_programs_must_be_current(tmp_path):
     assert figs.stale(root, p) == ""
     with open(p.path, "a") as f:
         f.write("# a change\n")
-    assert "older than its program" in figs.stale(root, p)
+    assert "another version of its program" in figs.stale(root, p)
     helper = os.path.join(p.folder, "_t1.py")      # a helper is part of the programs that import it
     svg = open(path).read()
     open(path, "w").write(figs.stamp_svg(svg, figs.record(root, p, {})))
@@ -333,7 +333,7 @@ def test_pictures_beside_programs_must_be_current(tmp_path):
     open(path, "w").write(figs.stamp_svg(svg, figs.record(root, p, {})))
     assert figs.stale(root, p) == ""
     open(helper, "w").write("X = 2\n")
-    assert "older" in figs.stale(root, p)
+    assert "another version" in figs.stale(root, p)
 
 
 def test_check_reports_a_stale_picture(handbook):
@@ -428,7 +428,7 @@ def test_a_record_with_the_hash_of_all_the_helpers_is_current(tmp_path):
     assert figs.rehash(root, "T5") == ["figs/T5/t5-line.svg"]          # mhb figs --rehash
     assert open(svg, encoding="utf-8").read() == text and figs.rehash(root, "T5") == []
     open(svg, "w", encoding="utf-8").write(text.replace(figs.source_hash(p), "0" * 64))
-    assert "older than its program" in figs.stale(root, p) and figs.rehash(root, "T5") == []
+    assert "another version of its program" in figs.stale(root, p) and figs.rehash(root, "T5") == []
 
 
 def test_two_volumes_with_a_helper_of_the_same_name(tmp_path):

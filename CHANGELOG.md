@@ -11,6 +11,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Fixed
 
 - A figure label that is a word of the front matter of a sidecar (the label "source" of F4 `f4-ide-cache`) is a label again. `source` is the front matter only when its value is a path, and `source_hash` only when its value is a hash. Before, the entry `source: mã nguồn` was dropped, so the Vietnamese picture kept "source" and I006 asked for an entry that was already there.
+- The message of F003 and I006 for a picture that does not match its program says what the check compares: the sha256 in the record of the picture and the hash of the program and its helpers. It said "older than its program", which read as a comparison of file times; no check compares file times. The false I006 and F003 warnings after a pull came from mhb 0.2.15, the pin of EDITION, which did not know the hashes of mhb 0.2.16 and later (legacy_hash).
 
 ## [0.2.21] - 2026-12-16
 

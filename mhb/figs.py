@@ -569,7 +569,8 @@ def stale(root: str, p: Program, suffix: str = "") -> str:
     if rec is None:
         return f"the picture {os.path.relpath(path, root)} has no record of its program"
     if rec.get("sha256") not in (source_hash(p), legacy_hash(p)):
-        return f"the picture {os.path.relpath(path, root)} is older than its program"
+        return (f"the picture {os.path.relpath(path, root)} was drawn from another version of its program: the "
+                "sha256 in its record is not the hash of the program and its helpers")
     return ""
 
 
