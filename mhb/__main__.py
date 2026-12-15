@@ -18,15 +18,19 @@ than this mhb, the first line on stderr says so, and the command still runs.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import functools
 import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
@@ -243,10 +247,12 @@ BOOK_MODULES = ("latex.py", "epub.py", "cover.py", "fonts.py", "codestyle.py", "
 @functools.cache
 def book_builder_hash() -> str:
     """A hash of what shapes a book besides its Markdown: the modules of BOOK_MODULES, the templates and the fonts of
-    tex/, the filters, the strings of mhb/i18n/, and the versions of pandoc and tectonic."""
+    tex/, the filters, the strings of mhb/i18n/, and the versions of pandoc and tectonic. The version of mhb is not in
+    it: a release of mhb that does not change these builds no book again."""
     h = hashlib.sha256()
     files = [os.path.join(HERE, m) for m in BOOK_MODULES]
-    files += sorted(glob.glob(os.path.join(HERE, "i18n", "**", "*.yaml"), recursive=True))
+    files += sorted(glob.glob(os.path.join(HERE, "i18n", "*", "strings.yaml")))    # not the style rules of the check
+    files += [os.path.join(HERE, "i18n", "languages.yaml")]
     for pat in ("tex/**/*", "filters/*"):
         files += sorted(f for f in glob.glob(os.path.join(ASSETS, pat), recursive=True) if os.path.isfile(f))
     for f in files:
@@ -261,26 +267,59 @@ def book_builder_hash() -> str:
     return h.hexdigest()
 
 
+def books_store() -> str:
+    """The store of built books that every clone on the computer shares: $MHB_BOOK_DIR, else
+    $XDG_CACHE_HOME/mhb/books (~/.cache/mhb/books). An entry is <key>/ with main.pdf and main.epub (see volume_key);
+    aux/<volume>/ keeps the aux, toc and bookmark files of the last good build of a volume (latex.run_tex)."""
+    return os.environ.get("MHB_BOOK_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "books")
+
+
+_PDF_VOLATILE = re.compile(rb"/(?:CreationDate|ModDate) *\([^)]*\)|/ID *\[[^\]]*\]")
+_VARIANT = re.compile(r"\.([a-z]{2,3}(?:-[a-z]+)?)\.(?:pdf|svg|png)$")
+
+
+def figure_bytes(path: str) -> bytes:
+    """The bytes of a drawn figure without the date and the id that tectonic writes in a PDF: a figure drawn again
+    from the same program gives the same bytes, so the books that use it are not built again."""
+    data = open(path, "rb").read()
+    return _PDF_VOLATILE.sub(b"", data) if path.endswith(".pdf") else data
+
+
 def volume_key(book, v, md: str, fmts: set[str]) -> str:
     """What the PDF and the EPUB of a volume are made from: its Markdown (the text, the numbers, the references, the
     concepts and the notation, in its language), its pictures, its title page and its metadata, and the builder.
     The version and the date are not in the key: a volume that did not change keeps the book of the release that
-    built it, with the version and the date printed in it, so a release builds only the volumes that changed."""
+    built it, with the version and the date printed in it, so a release builds only the volumes that changed. The
+    pictures count by their bytes (without a date), not by their records, and only those of the language of the
+    book: a new picture of the Vietnamese book does not build the English one again. The folder of the clone is not
+    in the key, so all the clones on a computer share the books."""
     from . import epub, latex
     h = hashlib.sha256()
     for part in (book_builder_hash(), ",".join(sorted(fmts)), v.code, v.slug, v.title, v.lang, md,
                  latex.main_tex(book, v, "@VERSION@", "@DATE@"), epub.metadata(book, v, "@VERSION@", "@DATE@"),
                  epub.copyright_md(book, v, "@VERSION@", "@DATE@")):
-        h.update(part.encode())
+        h.update(part.replace(os.path.abspath(book.root), "@ROOT@").encode())     # the same in each clone
         h.update(b"\0")
-    files = sorted(glob.glob(os.path.join(book.figdir(v), "*")))     # the figures
+    mine = None if book.lang is None else book.lang.folder
+    figures = []
+    for f in sorted(glob.glob(os.path.join(book.figdir(v), "*"))):
+        m = _VARIANT.search(f)
+        if not f.endswith(".hash") and (m is None or m.group(1) == mine):
+            figures.append(f)
+    for f in figures:
+        if os.path.isfile(f):
+            h.update(os.path.relpath(f, book.root).encode() + b"\0" + figure_bytes(f))
     # the words of the title page, the cover and the running heads, as the handbook gives them
-    files += [os.path.join(book.root, "content", "series.yaml"), os.path.join(book.root, "i18n", "languages.yaml")]
+    files = [os.path.join(book.root, "content", "series.yaml"), os.path.join(book.root, "i18n", "languages.yaml")]
     files += sorted(glob.glob(os.path.join(book.root, "i18n", "*", "strings.yaml")))
     for f in files:
         if os.path.isfile(f):
             h.update(os.path.relpath(f, book.root).encode() + b"\0" + open(f, "rb").read())
     return h.hexdigest()[:20]
+
+
+BOOK_JOBS = max(1, (os.cpu_count() or 2) - 1)     # books at once: each tectonic uses one core
 
 
 def cmd_build(args) -> int:
@@ -292,8 +331,9 @@ def cmd_build(args) -> int:
     fmts = set(args.formats.split(","))
     out = os.path.abspath(args.out if os.path.isabs(args.out) else os.path.join(book.root, args.out))
     os.makedirs(out, exist_ok=True)
-    report, bad = {}, False
-    for v in pick(book, args.volume):
+    store = books_store()
+    report, bad, todo = {}, False, []
+    for v in pick(book, args.volume):          # the figures, the Markdown and the key, one volume at a time
         if not v.chapters:
             print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
             continue
@@ -310,22 +350,26 @@ def cmd_build(args) -> int:
         name = out_name(v, version)
         cdir = ""
         if not args.no_cache and "tex" not in fmts:
-            key = volume_key(book, v, md, fmts)
-            cdir = os.path.join(book.root, ".cache", "build", f"{os.path.basename(d)}-{key}")
+            cdir = os.path.join(store, volume_key(book, v, md, fmts))
             if all(os.path.exists(os.path.join(cdir, f"main.{e}")) for e in ("pdf", "epub") if e in fmts):
                 for ext in ("pdf", "epub"):
                     if ext in fmts:
                         shutil.copy(os.path.join(cdir, f"main.{ext}"), os.path.join(out, f"{name}.{ext}"))
                         info[ext] = os.path.join(out, f"{name}.{ext}")
                 info["cached"] = True
-                os.utime(cdir)      # in use: the prune of mhb publish keeps it
+                with contextlib.suppress(OSError):
+                    os.utime(cdir)      # in use: the prune of mhb publish keeps it
                 if "pdf" in fmts and (n := latex.pdf_pages(info["pdf"])):
                     info["pages"] = n      # the count of the cached PDF, as a new build gives it
                 report[v.code] = info
                 print(f"{v.code} {v.title}: unchanged, from the cache", file=sys.stderr)
                 continue
+        todo.append((v, md, info, d, name, cdir))
+
+    def one(v, md, info, d, name, cdir) -> bool:
+        seed = "" if args.no_cache else os.path.join(store, "aux", os.path.basename(d))
         if fmts & {"tex", "pdf"}:
-            info.update(latex.build(book, v, md, d, version, date, pdf="pdf" in fmts))
+            info.update(latex.build(book, v, md, d, version, date, pdf="pdf" in fmts, seed=seed))
         if "epub" in fmts:
             info.update(epub.build(book, v, md, d, version, date))
         for ext in ("pdf", "epub"):
@@ -339,12 +383,27 @@ def cmd_build(args) -> int:
         if err:
             print(err, file=sys.stderr)
         failed_build = info.get("ok") is False or info.get("epub_ok") is False
-        bad = bad or failed_build
         if cdir and not failed_build:
-            os.makedirs(cdir, exist_ok=True)
-            for ext in ("pdf", "epub"):
-                if ext in fmts:
-                    shutil.copy(os.path.join(d, f"main.{ext}"), cdir)
+            try:           # through a temporary folder, so that a store entry is whole or absent
+                os.makedirs(store, exist_ok=True)
+                tmp = tempfile.mkdtemp(prefix=".new-", dir=store)
+                for ext in ("pdf", "epub"):
+                    if ext in fmts:
+                        shutil.copy(os.path.join(d, f"main.{ext}"), tmp)
+                if os.path.isdir(cdir):
+                    shutil.rmtree(cdir, ignore_errors=True)
+                os.rename(tmp, cdir)
+            except OSError as e:
+                print(f"{v.code}: the book is not kept in the store {store}: {e}", file=sys.stderr)
+        return failed_build
+
+    jobs = max(1, min(args.jobs or BOOK_JOBS, len(todo) or 1))
+    if todo:
+        print(f"mhb build: {len(todo)} books to build, {jobs} at a time", file=sys.stderr)
+    with ThreadPoolExecutor(jobs) as pool:        # tectonic and pandoc run as processes, one core each
+        for failed_build in pool.map(lambda t: one(*t), todo):
+            bad = bad or failed_build
+    report = {v.code: report[v.code] for v in pick(book, args.volume) if v.code in report}
     json.dump(report, open(os.path.join(out, "report.json"), "w"), indent=1)
     return 1 if bad else 0
 
@@ -371,6 +430,8 @@ def main(argv=None) -> int:
     b.add_argument("--date", default="", help="the date on the title page (default today)")
     b.add_argument("--version", dest="version", default="", help="the version in the file names (default git tag)")
     b.add_argument("--no-cache", action="store_true", help="build again even when the cache has the volume")
+    b.add_argument("--jobs", type=int, default=int(os.environ.get("MHB_JOBS") or 0),
+                   help="the books built at once (default $MHB_JOBS, else the cores less one)")
     b.add_argument("--lang", default="en", help="build the volume in this language (as vi): the English volume with "
                    "the translated text, and English where a file is not translated yet")
     f = sub.add_parser("figs", parents=[common],

@@ -130,13 +130,18 @@ def store_dir() -> str:
 
 
 FIG_EXTS = (".pdf", ".svg", ".png")
+JOBS = max(1, os.cpu_count() or 4)      # the drawings at once: tectonic and matplotlib use one core each
 
 
 def to_store(base: str, key: str) -> None:
     """Keep the drawing base.pdf/.svg/.png under its stamp in the store (once; a failure to write is no fault)."""
     d = os.path.join(store_dir(), key[:2], key)
     have = [e for e in FIG_EXTS if os.path.exists(base + e)]
-    if os.path.isdir(d) or not have:
+    if os.path.isdir(d):
+        with contextlib.suppress(OSError):
+            os.utime(d)      # in use: the prune keeps it
+        return
+    if not have:
         return
     try:
         os.makedirs(os.path.dirname(d), exist_ok=True)
@@ -165,11 +170,12 @@ def from_store(base: str, key: str) -> bool:
     return True
 
 
-def prune_store(days: int = 14) -> int:
-    """Remove the entries of the store that no run used in `days` days; give back the count removed."""
+def prune_store(days: int = 14, before: float = 0) -> int:
+    """Remove the entries of the store that no run used in `days` days (or since the time `before`); give back the
+    count removed."""
     import time
     root, n = store_dir(), 0
-    cut = time.time() - days * 86400
+    cut = before or time.time() - days * 86400
     for top in glob.glob(os.path.join(root, "??")):
         for d in glob.glob(os.path.join(top, "*")):
             if os.path.isdir(d) and os.path.getmtime(d) < cut:
@@ -317,7 +323,7 @@ def _load(path: str, code: str):
                 del sys.modules[k]
 
 
-def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = 4) -> list[str]:
+def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = JOBS) -> list[str]:
     """Compile the pictures [(name, tikz)] of one volume into outdir; give back the names that failed."""
     if not items:
         return []
@@ -639,7 +645,7 @@ def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: d
     raise ValueError("the program has no function tikz() or draw(base), and no @figure")
 
 
-def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool = False,
+def run(root: str, code: str = "all", only: str = "", jobs: int = JOBS, force: bool = False,
         lang: str = "") -> tuple[int, list[str]]:
     """Draw the figures that are not current in the cache, and write the pictures beside the programs. Give back the
     number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang)."""
@@ -710,7 +716,7 @@ def lang_stamp(p: Program, side: str) -> str:
     return hashlib.sha256((stamp(p) + "\0").encode() + open(side, "rb").read()).hexdigest()
 
 
-def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = 4,
+def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = JOBS,
              force: bool = False) -> tuple[int, list[str]]:
     """Draw <name>.<folder>.pdf and .svg (or .png) in the cache for each figure whose program has a sidecar in
     i18n/<folder>/figs/ (see mhb/figlib/i18n.py), and write the picture figs/<code>/<name>.<folder>.svg (or .png)
