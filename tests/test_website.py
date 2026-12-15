@@ -78,3 +78,32 @@ def test_the_check_of_the_site_reads_the_ids_of_its_own_pages_only(tmp_path):
     (tmp_path / "index.html").write_text(page.format('<a href="#nothing">no</a>'), encoding="utf-8")
     out = subprocess.run(run, capture_output=True, text=True)
     assert out.returncode == 1 and "the link #nothing names no id of its page" in out.stdout
+
+
+def test_the_check_of_the_site_allows_the_cloth_of_a_cover_and_leaves_the_words_of_the_reader_to_mhb_check(tmp_path):
+    """A style that only sets a colour variable (the cloth of a cover or a spine) passes, other styles do not. The
+    banned words are faults on the pages of the site, but not on the pages of the reader: v0.1.9 stopped after the
+    build of all the books on 132 cloth styles and on "alone" in two titles of pitfalls."""
+    page = ('<!doctype html><html lang="en"><head><title>T</title></head><body><main>{}</main></body></html>')
+    run = [sys.executable, website.tool("check_site.py"), str(tmp_path)]
+
+    def check(rel: str, body: str) -> subprocess.CompletedProcess:
+        for f in tmp_path.rglob("*.html"):
+            f.unlink()
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(page.format(body), encoding="utf-8")
+        return subprocess.run(run, capture_output=True, text=True)
+
+    cover = '<span class="cover" style="--cloth:#873222">S1</span><li style="--cloth: #0A403D; --line:#fff;">A1</li>'
+    assert check("index.html", cover).returncode == 0
+    out = check("index.html", '<span style="color:red">S1</span>')
+    assert out.returncode == 1 and "style attribute on <span>" in out.stdout
+    out = check("index.html", '<span style="--cloth:#873222;background:url(x)">S1</span>')
+    assert out.returncode == 1
+    pitfall = "<p>Pitfall (Each one alone is not both together)</p>"
+    out = check("index.html", pitfall)
+    assert out.returncode == 1 and "banned word 'alone'" in out.stdout
+    assert check("read/s2/coins/index.html", pitfall).returncode == 0
+    assert check("vi/read/s2/coins/index.html", pitfall).returncode == 0
+    out = check("vi/index.html", pitfall)
+    assert out.returncode == 1

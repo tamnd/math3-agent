@@ -4,6 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-15
+
+### Fixed
+
+- The check of the site (`site/check_site.py`) allows a style attribute that only sets custom properties to a colour, as `style="--cloth:#873222"` of the covers and the spines (0.2.11). The Content-Security-Policy allows style attributes, so the browsers used them, but the check stopped each publish with the covers in its site step: v0.1.9 stopped there with 132 faults after it built all the books.
+- The check of the site looks for the banned words only on the pages of the site, not on the pages of the reader (`read/` and `<lang>/read/`). The text of the reader is the text of the handbook, and `mhb check` checks its words with the list of the handbook, on each pull request. Two titles of pitfalls with "alone" (S2 and S14) passed `mhb check` and stopped v0.1.9 in the site step.
+
 ## [0.2.18] - 2026-12-15
 
 ### Changed
@@ -360,7 +367,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.19...HEAD
+
+[0.2.19]: https://github.com/tamnd/math3-agent/compare/v0.2.18...v0.2.19
 
 [0.2.18]: https://github.com/tamnd/math3-agent/compare/v0.2.17...v0.2.18
 

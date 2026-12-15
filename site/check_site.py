@@ -4,12 +4,15 @@
 It fails on:
   - a local link, image, style sheet or font that does not resolve;
   - an em dash or an en dash in the text of a page;
-  - a word of the banned list of the writing rules;
+  - a word of the banned list of the writing rules, on the pages of the site
+    (the pages of the reader, read/ and <lang>/read/, come from the handbook,
+    and `mhb check` checks their words with the list of the handbook);
   - a page without lang, title or a main landmark;
   - an inline SVG with role="img" but without a title;
   - an inline script or style, which the Content-Security-Policy blocks
-    (KaTeX sets style attributes inside its .katex spans; the policy allows
-    style attributes, and the check allows them there only);
+    (the policy allows style attributes; the check allows them inside the
+    .katex spans of KaTeX, and a style that only sets custom properties to a
+    colour, as style="--cloth:#873222" of the covers and the spines);
   - math source that KaTeX did not render, or a dollar sign of TeX left in the text;
   - a link to a fragment (#id) that the target page does not have;
   - an <img> without alt text.
@@ -29,6 +32,9 @@ BANNED = [
     "journey", "realm", "vibrant", "foster", "embark", "boast", "testament", "landscape",
     "it's worth noting", "in today's world", "alone", "without a teacher", "no teacher",
 ]
+# A style attribute that only sets custom properties to a colour: the cloth of a cover or a spine.
+_VAR = r"--[a-z][a-z0-9-]*\s*:\s*#[0-9A-Fa-f]{3,8}"
+COLOUR_VARS = re.compile(rf"\s*{_VAR}\s*(;\s*{_VAR}\s*)*;?\s*")
 DASHES = {"\u2014": "em dash", "\u2013": "en dash"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
@@ -79,7 +85,7 @@ class Page(HTMLParser):
             self.problems.append("inline <script>")
         if tag == "style":
             self.problems.append("inline <style>")
-        if "style" in a and self.katex is None:
+        if "style" in a and self.katex is None and not COLOUR_VARS.fullmatch(a["style"] or ""):
             self.problems.append(f"style attribute on <{tag}>")
         for key in ("href", "src"):
             if a.get(key):
@@ -115,6 +121,12 @@ def local_target(root: Path, page: Path, ref: str) -> Path | None:
     return target
 
 
+def reader_page(rel: Path) -> bool:
+    """A page of the web reader (read/... or <lang>/read/...): its text is the text of the handbook."""
+    parts = rel.parts
+    return bool(parts) and (parts[0] == "read" or len(parts) > 1 and parts[1] == "read")
+
+
 def main() -> int:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "public").resolve()
     faults: list[str] = []
@@ -143,7 +155,7 @@ def main() -> int:
             if ch in text:
                 faults.append(f"{rel}: {name} in the text")
         low = text.lower()
-        for word in BANNED:
+        for word in [] if reader_page(rel) else BANNED:
             if re.search(rf"\b{re.escape(word)}", low):
                 faults.append(f"{rel}: banned word '{word}'")
         for ref in p.refs:
