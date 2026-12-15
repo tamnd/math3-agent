@@ -4,6 +4,17 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-15
+
+### Added
+
+- `mhb figs --lang vi` also writes the picture of the language beside the English one, `figs/<code>/<name>.vi.svg` (or `.vi.png`), with the same record, so a reader of the repository finds it next to the program. Before, it was only in `.cache/figs/`. It goes away with its file of labels. I006 now also warns when this picture is missing or older than its program.
+
+### Changed
+
+- The citations and the works cited of a translated book use the words of the language: "và" for "and", "và cs." for "et al.", "Ấn bản thứ 2." for "2nd edition." and "Luận án tiến sĩ" for "PhD thesis". The words are the new messages `cite.two`, `cite.many`, `cite.ordinal`, `cite.edition` and `cite.thesis` of `strings.yaml`.
+- On the home page of a language, a written chapter with no translation yet keeps its English title, now with `lang="en"` and the mark "(chưa dịch)". Before, A1 Chapters 11 and 13 showed English titles on the Vietnamese home page with no word on why. `volumes.json` marks such a chapter with `"english": true`.
+
 ## [0.2.4] - 2026-12-15
 
 ### Added
@@ -236,7 +247,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.5...HEAD
+
+[0.2.5]: https://github.com/tamnd/math3-agent/compare/v0.2.4...v0.2.5
+
+[0.2.4]: https://github.com/tamnd/math3-agent/compare/v0.2.3...v0.2.4
 
 [0.2.3]: https://github.com/tamnd/math3-agent/compare/v0.2.2...v0.2.3
 

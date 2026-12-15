@@ -173,7 +173,7 @@ class Book:
             if r is None:
                 conv.diags.fault(rel, 1, 1, "R005", f"the source {k} is not in refs/")
                 continue
-            out.append(f"[]{{#{conv.cite_anchor(k)}}}{r.cite()}")
+            out.append(f"[]{{#{conv.cite_anchor(k)}}}{r.cite(self.s)}")
         return out
 
     def _works_list(self, works: list[str], ident: str) -> str:

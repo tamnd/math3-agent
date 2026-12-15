@@ -75,6 +75,7 @@ def overlay(book: content.Book, lang: languages.Language, diags: Diags) -> None:
         v.front = [swap(f) for f in v.front]
         v.back = [swap(f) for f in v.back]
         for ch in v.chapters:
+            ch.english = not os.path.exists(os.path.join(root, languages.translated(lang, ch.yaml_rel)))
             ch.title = title(ch.yaml_rel, ch.title)
             ch.sections = [swap(f) for f in ch.sections]
             for part in ("index", "notes", "summary", "exercises", "solutions"):

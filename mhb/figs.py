@@ -397,10 +397,11 @@ def pdf_info(path: str, rec: Record):
     open(path, "wb").write(data + obj + tail)
 
 
-def beside(root: str, p: Program, rec: Record) -> bool:
-    """Write the picture beside the program from the cache, with its record; give back True when the file changed."""
-    base = os.path.join(cache_dir(root, p.code), p.name)
-    out = os.path.join(p.folder, p.name)
+def beside(root: str, p: Program, rec: Record, suffix: str = "") -> bool:
+    """Write the picture beside the program from the cache, with its record; give back True when the file changed.
+    With a suffix such as ".vi", the picture of a language: <name>.vi.svg from the cache <name>.vi.svg."""
+    base = os.path.join(cache_dir(root, p.code), p.name + suffix)
+    out = os.path.join(p.folder, p.name + suffix)
     if os.path.exists(base + ".svg"):
         new = stamp_svg(small_svg(open(base + ".svg", encoding="utf-8").read()), rec).encode()
         target = out + ".svg"
@@ -422,9 +423,10 @@ def beside(root: str, p: Program, rec: Record) -> bool:
     return True
 
 
-def stale(root: str, p: Program) -> str:
-    """Why the picture beside the program is not current, or "" when it is."""
-    out = os.path.join(p.folder, p.name)
+def stale(root: str, p: Program, suffix: str = "") -> str:
+    """Why the picture beside the program is not current, or "" when it is. With a suffix such as ".vi", the picture
+    of a language."""
+    out = os.path.join(p.folder, p.name + suffix)
     path = next((out + e for e in (".svg", ".png") if os.path.exists(out + e)), "")
     rel = os.path.relpath(out, root).replace(os.sep, "/")
     if not path:
@@ -546,24 +548,29 @@ def lang_stamp(p: Program, side: str) -> str:
 def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = 4,
              force: bool = False) -> tuple[int, list[str]]:
     """Draw <name>.<folder>.pdf and .svg (or .png) in the cache for each figure whose program has a sidecar in
-    i18n/<folder>/figs/ (see mhb/figlib/i18n.py). A picture whose sidecar went away is removed. Give back the number
-    drawn and the names that failed."""
+    i18n/<folder>/figs/ (see mhb/figlib/i18n.py), and write the picture figs/<code>/<name>.<folder>.svg (or .png)
+    beside the English one, for readers of the repository. A picture whose sidecar went away is removed. Give back the
+    number drawn and the names that failed."""
     from .figlib import i18n
 
     folder = lang_folder(root, lang)
     tikz: dict[str, list[tuple[Program, str]]] = {}
     drawn, failed = 0, []
     loaded: dict[str, tuple] = {}
+    sides: list[Program] = []
     for p in programs(root, code):
         if only and only not in p.name:
             continue
         side = i18n.sidecar(root, folder, p.path)
         base = os.path.join(cache_dir(root, p.code), f"{p.name}.{folder}")
         if not os.path.exists(side):
-            for e in (".pdf", ".svg", ".png", ".hash"):
-                if os.path.exists(base + e):
-                    os.remove(base + e)
+            for b, exts in ((base, (".pdf", ".svg", ".png", ".hash")),
+                            (os.path.join(p.folder, f"{p.name}.{folder}"), (".svg", ".png"))):
+                for e in exts:
+                    if os.path.exists(b + e):
+                        os.remove(b + e)
             continue
+        sides.append(p)
         h = lang_stamp(p, side)
         if not force and os.path.exists(base + ".hash") and open(base + ".hash").read() == h and any(
                 os.path.exists(base + e) for e in (".pdf", ".png")):
@@ -590,6 +597,11 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             side = i18n.sidecar(root, folder, p.path)
             open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(lang_stamp(p, side))
             drawn += 1
+    bad = set(failed)
+    used = uses(root, code) if sides else {}
+    for p in sides:
+        if f"{p.code}/{p.name}" not in bad:
+            beside(root, p, record(root, p, used, _old_alt(p)), f".{folder}")
     return drawn, failed
 
 

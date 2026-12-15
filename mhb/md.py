@@ -431,7 +431,7 @@ class Converter:
             if k not in self.cited:
                 self.cited.append(k)
             self.cited_all.add(k)
-            out.append(f"[{r.short}](#{self.cite_anchor(k)})")
+            out.append(f"[{r.short_in(self.s)}](#{self.cite_anchor(k)})")
         loc = f", {m[3]}" if m[3] else ""
         return "[" + "; ".join(out) + loc + "]"
 

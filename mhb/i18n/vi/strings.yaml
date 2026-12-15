@@ -35,6 +35,12 @@ ref.number: "{word} {number}"
 ref.unnumbered: "{word} trong Mục {section}"
 ref.open: "{word} ({name})"
 
+cite.two: "{first} và {second}"
+cite.many: "{first} và cs."
+cite.ordinal: "{number}{suffix, select, other {}}"
+cite.edition: "Ấn bản thứ {ordinal}."
+cite.thesis: "Luận án tiến sĩ, {school}."
+
 stmt.head: "{word} {number}"
 exercise.lean: Lean
 exercise.compute: Tính trên máy

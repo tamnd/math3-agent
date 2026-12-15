@@ -38,13 +38,28 @@ import yaml
 CITE = re.compile(r"\[@([A-Za-z][A-Za-z0-9_+-]*)((?:\s*;\s*@[A-Za-z][A-Za-z0-9_+-]*)*)(?:,\s*([^\]]+))?\]")
 
 
-def _ordinal(n) -> str:
+def _ordinal(n, s=None) -> str:
+    """4th, or in another language the form of its strings (cite.ordinal)."""
     try:
         n = int(n)
     except (TypeError, ValueError):
         return str(n)
     suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suf}"
+    return _strings(s)("cite.ordinal", number=n, suffix=suf)
+
+
+def _strings(s=None):
+    """The strings of the book, or English."""
+    if s is not None:
+        return s
+    from .strings import Strings
+    global _ENGLISH
+    if _ENGLISH is None:
+        _ENGLISH = Strings("en")
+    return _ENGLISH
+
+
+_ENGLISH = None
 
 
 def _last(name: str) -> str:
@@ -82,6 +97,11 @@ class Ref:
     @property
     def short(self) -> str:
         """Axler 2024; Hardy and Wright 2008; Graham et al. 1994."""
+        return self.short_in()
+
+    def short_in(self, s=None) -> str:
+        """The short form in the words of the strings `s` of a book (English when None)."""
+        w = _strings(s)
         a = self.authors
         # an entry may give the last names when the rule of _last cannot find them
         last = [str(x) for x in (self.data.get("last_names") or [])]
@@ -91,26 +111,27 @@ class Ref:
         elif len(a) == 1:
             who = last[0]
         elif len(a) == 2:
-            who = f"{last[0]} and {last[1]}"
+            who = w("cite.two", first=last[0], second=last[1])
         else:
-            who = f"{last[0]} et al."
+            who = w("cite.many", first=last[0])
         y = self.get("year")
         return f"{who} {y}".strip()
 
-    def cite(self) -> str:
-        """The entry in a list of references, in Markdown."""
+    def cite(self, s=None) -> str:
+        """The entry in a list of references, in Markdown, in the words of the strings `s` (English when None)."""
+        w = _strings(s)
         d = self.get
         a = self.authors
-        who = ", ".join(a[:-1]) + (" and " if len(a) > 1 else "") + (a[-1] if a else "")
+        who = w("cite.two", first=", ".join(a[:-1]), second=a[-1]) if len(a) > 1 else (a[0] if a else "")
         title = d("title")
         t = d("type") or "article"
         parts = [who + "." if who else ""]
         if t in ("book", "thesis", "report", "standard", "software"):
             parts.append(f"*{title}*.")
             if d("edition"):
-                parts.append(f"{_ordinal(d('edition'))} edition.")
+                parts.append(w("cite.edition", ordinal=_ordinal(d("edition"), w)))
             if t == "thesis" and d("school"):
-                parts.append(f"PhD thesis, {d('school')}.")
+                parts.append(w("cite.thesis", school=d("school")))
             pub = d("publisher")
             parts.append(", ".join(x for x in (pub, d("year")) if x) + ".")
         else:

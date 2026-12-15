@@ -28,7 +28,7 @@ WORDS = {
     "en": {"written": lambda n, t: f"{n} chapter{'s' if n != 1 else ''} of {t} written",
            "all": "All {t} chapters written.", "read": "Read online", "draft": "Draft {f}",
            "needs": "Needs {x}",
-           "and": " and ", "pages": "{n} pages", "translated": "",
+           "and": " and ", "pages": "{n} pages", "translated": "", "english": "",
            "more": "Other volumes with written chapters, open to read now.",
            "out": "Out now", "complete": "{names} {verb} complete, to read here", "is": "is", "are": "are",
            "pdf": " or as a PDF."},
@@ -36,6 +36,7 @@ WORDS = {
            "all": "Đã viết đủ {t} chương.", "read": "Đọc trên web", "draft": "{f} bản nháp",
            "needs": "Cần {x}",
            "and": " và ", "pages": "{n} trang", "translated": "Đã dịch {d} trong {t} tệp.",
+           "english": " (chưa dịch)",
            "more": "",
            "out": "Đã ra mắt", "complete": "{names} đã có đủ bản tiếng Việt, đọc được ở đây", "is": "", "are": "",
            "pdf": " hoặc dưới dạng PDF."},
@@ -43,10 +44,17 @@ WORDS = {
 W = WORDS["en"]
 
 
+def chapter(c: dict) -> str:
+    """A written chapter; in a translation, a chapter that is not translated yet keeps its English title, marked."""
+    if c.get("english") and W["english"]:
+        return f'<a href="{c["url"]}" lang="en">{html.escape(c["title"])}</a>{W["english"]}'
+    return f'<a href="{c["url"]}">{html.escape(c["title"])}</a>'
+
+
 def block(v: dict) -> str:
     n, total = len(v["written"]), v["chapters"]
     words = W["written"](n, total)
-    chapters = ", ".join(f'<a href="{c["url"]}">{html.escape(c["title"])}</a>' for c in v["written"])
+    chapters = ", ".join(chapter(c) for c in v["written"])
     links = [f'<a href="{v["url"]}">{W["read"]}</a>']
     for kind in ("pdf", "epub"):
         if v.get("files", {}).get(kind):

@@ -19,6 +19,8 @@ from mhb.__main__ import main
 from mhb.book import Book
 from mhb.check import check
 from mhb.figlib import i18n
+from mhb.refs import Ref
+from mhb.strings import Strings
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
 HOME_PY = os.path.join(os.path.dirname(__file__), "..", "site", "home.py")
@@ -88,6 +90,11 @@ def test_i006_an_entry_with_no_label(copy):
     assert len(d) == 1 and "nothing" in d[0].msg and d[0].path == SIDE and d[0].line == 2
 
 
+def test_i006_a_picture_of_the_language_that_is_missing(copy):
+    os.remove(os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg"))
+    assert i006(copy) == ["figure z0-pairs: the picture figs/Z0/z0-pairs.vi.svg beside the program is missing"]
+
+
 def test_i005_in_a_sidecar(copy):
     write(copy, SIDE, '"left over": "côn thừa"\n')               # not in NFC
     assert any(d.code == "I005" and d.path == SIDE for d in check(Book(copy, "vi")))
@@ -102,14 +109,31 @@ def test_figs_draws_the_vietnamese_pictures(copy, capsys):
     assert os.path.exists(os.path.join(cache, "z0-pairs.vi.pdf")) and os.path.exists(vi)
     assert open(vi).read() != open(os.path.join(cache, "z0-pairs.svg")).read()
     assert not os.path.exists(os.path.join(cache, "z0-gnomons.vi.svg"))      # no sidecar: English only
+    shown = os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg")                # beside the English picture
+    english = open(os.path.join(copy, "figs", "Z0", "z0-pairs.svg"), encoding="utf-8").read()
+    text = open(shown, encoding="utf-8").read()
+    assert 'id="m3-figure"' in text and text != english
+    assert figs.stale(copy, next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs"), ".vi") == ""
+    assert not os.path.exists(os.path.join(copy, "figs", "Z0", "z0-gnomons.vi.svg"))
     assert figs.run(copy, "Z0", lang="vi") == (0, [])                          # current
     write(copy, SIDE, '"left over": "dư một"\n')
     assert figs.run(copy, "Z0", lang="vi") == (1, [])
     os.remove(os.path.join(copy, SIDE))
     assert figs.run(copy, "Z0", lang="vi") == (0, [])
-    assert not os.path.exists(vi)                                              # its sidecar went away
-    # nothing is written beside the programs
-    assert sorted(os.listdir(os.path.join(copy, "figs", "Z0"))) == sorted(os.listdir(os.path.join(ROOT, "figs", "Z0")))
+    assert not os.path.exists(vi) and not os.path.exists(shown)               # its sidecar went away
+
+
+# ---------------------------------------------------------------------------------------------- works cited
+def test_the_words_of_a_reference_follow_the_language():
+    three = Ref("g", {"type": "book", "authors": ["R. Graham", "D. Knuth", "O. Patashnik"], "title": "CM",
+                      "edition": 2, "publisher": "AW", "year": 1994}, "")
+    two = Ref("h", {"type": "thesis", "authors": ["A. B", "C. D"], "title": "T", "school": "MIT", "year": 1990}, "")
+    assert three.short == "Graham et al. 1994" and two.short == "B and D 1990"
+    assert "2nd edition." in three.cite() and "PhD thesis, MIT." in two.cite()
+    vi = Strings("vi")
+    assert three.short_in(vi) == "Graham và cs. 1994" and two.short_in(vi) == "B và D 1990"
+    assert "R. Graham, D. Knuth và O. Patashnik." in three.cite(vi) and "Ấn bản thứ 2." in three.cite(vi)
+    assert "Luận án tiến sĩ, MIT." in two.cite(vi)
 
 
 # ---------------------------------------------------------------------------------------------- symbol tables
@@ -221,3 +245,9 @@ def test_the_vietnamese_home_page(tmp_path):
     page.write_text('<p class="state"><!-- read:state -->Đang dịch.<!-- /read:state --></p>\n', encoding="utf-8")
     subprocess.run([sys.executable, HOME_PY, str(page), str(data)], check=True, capture_output=True)
     assert "đã có đủ bản tiếng Việt, đọc được ở đây." in page.read_text(encoding="utf-8")
+    vol["chapters"], vol["translated"] = 3, [3, 4]                 # a chapter that is not translated yet
+    vol["written"][1].update(title="2 Counting", english=True)
+    data.write_text(json.dumps({"lang": "vi", "volumes": [vol]}), encoding="utf-8")
+    page.write_text("<!-- read:more --><!-- /read:more -->\n", encoding="utf-8")
+    subprocess.run([sys.executable, HOME_PY, str(page), str(data)], check=True, capture_output=True)
+    assert '<a href="/vi/read/s1/count/" lang="en">2 Counting</a> (chưa dịch)' in page.read_text(encoding="utf-8")

@@ -34,6 +34,12 @@ ref.number: "{word} {number}"
 ref.unnumbered: "{word} in Section {section}"
 ref.open: "{word} ({name})"
 
+cite.two: "{first} and {second}"
+cite.many: "{first} et al."
+cite.ordinal: "{number}{suffix, select, st {st} nd {nd} rd {rd} other {th}}"
+cite.edition: "{ordinal} edition."
+cite.thesis: "PhD thesis, {school}."
+
 stmt.head: "{word} {number}"
 exercise.lean: Lean
 exercise.compute: Compute

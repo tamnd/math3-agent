@@ -106,7 +106,7 @@ A figure program keeps its English labels. The labels of a language are in a fil
 "(b) two lines": "(b) hai dòng"
 ```
 
-Write the label as `mhb check --lang vi` prints it in I006, with its math as it is. A label with no entry or with an empty entry stays English. `mhb figs --volume S11 --lang vi` draws each figure that has a file of labels again with the translations, into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`, and removes a picture whose file of labels is gone. The stamp of a picture covers its file of labels, so a change of a translation draws it again. The Vietnamese PDF, EPUB and web reader use the picture of the language when there is one, and else the English picture. The code is in `mhb/figlib/i18n.py`.
+Write the label as `mhb check --lang vi` prints it in I006, with its math as it is. A label with no entry or with an empty entry stays English. `mhb figs --volume S11 --lang vi` draws each figure that has a file of labels again with the translations, into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`, writes `figs/<code>/<name>.vi.svg` beside the English picture with the same record, and removes the pictures whose file of labels is gone. Commit the picture with the file of labels; I006 warns when it is missing or older than its program. The stamp of a picture covers its file of labels, so a change of a translation draws it again. The Vietnamese PDF, EPUB and web reader use the picture of the language when there is one, and else the English picture. The code is in `mhb/figlib/i18n.py`.
 
 ## From a figure to its program, and back
 

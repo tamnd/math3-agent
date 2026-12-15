@@ -276,8 +276,9 @@ def counts(diags: Diags) -> tuple[int, int]:
 
 
 def figure_labels(book: Book, v, diags: Diags) -> None:
-    """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, and
-    the entries of a sidecar that are no label of its figures (mhb/figlib/i18n.py)."""
+    """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, the
+    entries of a sidecar that are no label of its figures (mhb/figlib/i18n.py), and a picture of the language beside
+    the program (figs/<code>/<name>.<folder>.svg) that is missing or older than its program."""
     from . import figs
 
     lang = book.lang
@@ -287,6 +288,11 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
             n = len(missing)
             diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {n} label{'s' if n != 1 else ''} with no {lang.tag} "
                        f"entry: {shown}", f"map each English label to its translation in {rel}")
+        if os.path.exists(os.path.join(book.root, rel)):
+            why = figs.stale(book.root, p, f".{lang.folder}")
+            if why:
+                diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {why}",
+                           f"run mhb figs --volume {p.code} --lang {lang.tag}, and commit the picture")
         for w in extra:
             diags.warn(rel, _line_of_key(book.root, rel, w), 1, "I006",
                        f"“{w}” is no label of the figures of {os.path.relpath(p.path, book.root)}",

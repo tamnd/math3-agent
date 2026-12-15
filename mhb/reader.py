@@ -732,8 +732,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             "code": v.code, "title": v.title, "slug": v.slug, "url": w.url, "chapters": total_chapters(v),
             "complete": complete,
             "level": v.level, "pages_planned": v.budget, "needs": list(v.prerequisites),
-            "written": [{"num": ch.num, "title": plain(w.titles[ch.num]), "url": f"{w.url}{ch.slug}/"}
-                        for ch in written],
+            "written": [{"num": ch.num, "title": plain(w.titles[ch.num]), "url": f"{w.url}{ch.slug}/",
+                         **({"english": True} if getattr(ch, "english", False) else {})} for ch in written],
             "files": {ext: RELEASE_URL + stable_name(v, ext, tag) for ext in ("pdf", "epub")
                       if stable_name(v, ext, tag) in have},
             "figures": len(w.figures), "pages": len(w.pages) + 1,
