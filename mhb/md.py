@@ -314,6 +314,7 @@ class Converter:
         self.figures: list[str] = []    # the figure programs of the volume, in order
         self.exercises: list[Exercise] = []
         self.solutions: list[Block] = []
+        self._taken = False   # the converter reads the body of a solution, a hint or an answer
         self.answers: list[Block] = []
         self.lean_reasons: list[tuple[str, str, str, int]] = []   # label, reason, path, line
         self.formal: list[Formal] = []   # the formal statements, for the Lean checks
@@ -698,6 +699,8 @@ class Converter:
             top = self._stack[-1] if self._stack else None
             if fence is None and (top is None or top.kind not in OUT_OF_TEXT):   # their body is read again, below
                 self._curly(ln, i)
+            if fence is None and top is None and self.role == "solutions" and not self._taken:
+                self._loose(ln, i)
             if top is not None and top.kind in CAPTURED:
                 if fence is None and _CLOSE.match(ln) and not top.depth:
                     self._close(i)
@@ -884,6 +887,20 @@ class Converter:
         if k is not None:
             self.fault(i, "S007", "pandoc does not read attributes with curly quotes, and the page prints them as text",
                        'write straight quotes in the braces, as {.idx sub="..."}', col=k + 1)
+
+    def _loose(self, ln: str, i: int):
+        """S008: a line of solutions.md outside its solution, hint and answer blocks. The build keeps only these
+        blocks (the solutions go to the appendix, the answers to the end of the chapter), so a loose figure or
+        paragraph is in neither the PDF nor the site. Blank lines, headings and comments are not printed anyway."""
+        if self.collect or not ln.strip() or _HEAD.match(ln) or _COMMENT.match(ln) or _CLOSE.match(ln):
+            return
+        m = _OPEN.match(ln)
+        s = _SPEC.match(m.group(2)) if m else None
+        if s and s.group(1) in OUT_OF_TEXT:
+            return
+        self.fault(i, "S008", "solutions.md keeps only its solution, hint and answer blocks; the build drops this "
+                   "line, so it is in neither the PDF nor the site",
+                   "put it inside the solution, hint or answer block that it belongs to")
 
     def _equation(self, m: re.Match, i: int):
         key = m.group(2)
@@ -1179,10 +1196,10 @@ class Converter:
             stars = self.s("exercise.stars", level=ex.level) if ex and ex.level else ""
         prefix = {"answer": "ans", "solution": "sol", "hint": "hint"}[o.kind]
         anchor = f"{prefix}-{label_id(o.label)}"
-        keep = (self._out, self._stack, self._display, self.role, self._line0)
-        self._line0 = self._line0 + o.start + 1
+        keep = (self._out, self._stack, self._display, self.role, self._line0, self._taken)
+        self._line0, self._taken = self._line0 + o.start + 1, True
         body = self.text("\n".join(o.body))
-        self._out, self._stack, self._display, self.role, self._line0 = keep
+        self._out, self._stack, self._display, self.role, self._line0, self._taken = keep
         block = Block(o.kind, number, target, anchor, stars, self.chap, body)
         (self.answers if o.kind == "answer" else self.solutions).append(block)
 

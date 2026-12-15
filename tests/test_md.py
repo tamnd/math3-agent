@@ -254,6 +254,17 @@ def test_an_exercise_has_one_solution(handbook):
     assert got == [("E002", 9)]
 
 
+def test_a_line_of_solutions_md_outside_its_blocks(handbook):
+    """S008: the build keeps only the solution, hint and answer blocks of solutions.md. A loose paragraph or code
+    block is lost; a heading, a blank line and the lines inside a block are right."""
+    sol = "content/Y1-counting/01-small-numbers/solutions.md"
+    body = ("## Exercises\n\n::: solution exr:to-three\nOne, two, three.\n\n```text\n1 2 3\n```\n:::\n\n"
+            "A loose paragraph.\n\n```text\nloose\n```\n\n::: answer chk:count\nThree.\n:::")
+    root = handbook({sol: page("Solutions", body)})
+    got = [(d.code, d.level, d.line) for d in check(Book(root)) if d.code == "S008"]
+    assert got == [("S008", "fault", 15), ("S008", "fault", 17)]
+
+
 def test_a_solution_names_an_exercise(handbook):
     sol = "content/Y1-counting/01-small-numbers/solutions.md"
     root = handbook({sol: page("Solutions", "::: solution exr:none\nA.\n:::")})
