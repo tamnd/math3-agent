@@ -110,12 +110,6 @@ site.source: Mã nguồn
 site.page_source: Mã nguồn của trang này
 site.pdf: PDF
 site.epub: EPUB
-site.download: "Toàn bộ tập sách: {links}."
-site.download_draft: "Bản nháp của toàn bộ tập sách, với các chương đã viết: {links}."
-site.draft: "{written}, bản nháp"
-site.no_release: Bản PDF và EPUB của tập này sẽ có trong lần phát hành đầu tiên của bộ sách.
-site.written: "Đã viết {done, plural, other {# chương}} trên {total}"
-site.all_written: Đã viết đủ {total} chương
 site.built: "Được tạo từ math3-handbook {commit} ngày {date}."
 site.translated: "Đã dịch {done} trong {total} tệp của tập này. Phần còn lại vẫn bằng tiếng Anh."
 site.skip: Chuyển đến nội dung

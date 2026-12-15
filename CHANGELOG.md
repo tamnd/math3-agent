@@ -4,6 +4,25 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-15
+
+### Added
+
+- A cover for each volume, made from its data: the colour of its shelf, its code, its title, its level and a mathematical picture for the shelf (a grid of dots for School, circles for Foundations, a sheared grid for Algebra, a curve with its rectangles for Analysis, and so on). `mhb/cover.py` draws the picture as SVG for the site, with the type in HTML over it, and the whole cover as PNG for the PDF and the EPUB. The level on the cover is in the language of the book.
+- `mhb/catalogue.py` reads `roadmap.yaml` and the paragraph "Why read it." of each volume in `docs/plan/roadmap/`. The page of a volume shows this text, and the home page lists the next volumes with their titles.
+- The page of a volume in the web reader (`/read/<code>/`) opens like the book: the cover, the shelf and level, the title, what the volume teaches, its state ("Complete, 14 chapters" or "7 of 12 chapters written"), a button to start reading, the PDF and the EPUB, then the contents. The reader writes `<code>/cover.svg` and `covers-<hash>.css` with the colours of the shelves.
+- New messages in `strings.yaml`: `site.start`, `site.status_complete`, `site.status_draft`, `site.status_translated`, `site.files`, `site.files_draft`, `site.no_files`, `site.read_in_english`, `site.shelf_level`, `level.*` and `shelf.*`.
+
+### Changed
+
+- The home page is a bookshelf. `site/home.py` fills the marker `<!-- shelf:books -->` with a row of covers for each stage (school, university, beyond), each with its code, title, state, languages and the links Read, PDF and EPUB, and `<!-- shelf:next -->` with the spines of the volumes to come. `<!-- shelf:css -->` becomes the link to the colours of the shelves. The Vietnamese home page lists the volumes with no translation yet in English, with a link to the English book.
+- `/read/` is the same shelf of covers.
+- `site/gen.py` writes its marked parts into any page of `shell/`, not only `shell/index.html`, so the map and the about page can move to their own pages. It fails when a marker is on no page.
+
+### Removed
+
+- The messages `site.download`, `site.download_draft`, `site.draft`, `site.no_release`, `site.written` and `site.all_written`, which nothing uses now.
+
 ## [0.2.8] - 2026-12-15
 
 ### Added
@@ -266,8 +285,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.7...HEAD
-
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/tamnd/math3-agent/compare/v0.2.8...v0.2.9
+[0.2.8]: https://github.com/tamnd/math3-agent/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/tamnd/math3-agent/compare/v0.2.6...v0.2.7
 
 [0.2.6]: https://github.com/tamnd/math3-agent/compare/v0.2.5...v0.2.6
