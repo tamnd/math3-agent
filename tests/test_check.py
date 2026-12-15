@@ -164,6 +164,8 @@ def test_the_tables_against_the_registry(handbook):
                      Y2SUM: page("Summary", "You can add." + TABLE + y2)})
     got = [(d.code, d.path, d.line) for d in check(Book(root))]
     assert got == [("C007", Y2SUM, 10), ("C008", Y2SUM, 11)]
+    # a check of Y1 alone still checks the tables of Y2: a change of the registry can break another volume
+    assert found(root, ["Y1"]) == got
     # the macros become their LaTeX in the mathematics, for the PDF and the EPUB alike
     root = handbook({"notation/registry.yaml": REGISTRY, PAIRS: page("Pairs", "So $n \\in \\N$ and $\\abs{-2} = 2$.")})
     assert "So $n \\in {\\mathbb{N}}$ and ${\\lvert -2 \\rvert} = 2$." in md_of(root, "Y1")

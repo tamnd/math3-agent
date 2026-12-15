@@ -16,17 +16,18 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    volume that is not a prerequisite (C006), references to a Link section (C006), and the promises, forward references
    to concepts with no home (C009, listed).
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
-   in the `concepts` of its chapter (C002); the tables of symbols agree with the notation registry (C007, C008); each
-   chapter has the parts of its anatomy (S002); the pages keep to the budgets (B001, B002); and each figure program
-   has its picture figs/<code>/<name>.svg beside it, drawn from the program as it is now (F003); and the Lean checks
-   of lean.py: each formal statement has a tie or a reason (L001), each tie has a proof at the levels that need one
-   (L003, L004), and the Lean boxes agree with the ties (L006).
+   in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002); the pages keep to the
+   budgets (B001, B002); and each figure program has its picture figs/<code>/<name>.svg beside it, drawn from the
+   program as it is now (F003); and the Lean checks of lean.py: each formal statement has a tie or a reason (L001),
+   each tie has a proof at the levels that need one (L003, L004), and the Lean boxes agree with the ties (L006).
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
    the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
    runs again only for a volume that changed after its last dry run that passed.
-6. For the whole series: each entry of lean/book.json names a label of a matching kind (L002), book.json is clean
-   and comes from the pin of EDITION (L005), each released label still exists (R003), each record of refs/ is cited
-   (R005, a warning) and keeps to the schema of refs.py (R006), the list of languages is well formed (S003), and the
+6. For the whole series: the tables of symbols of every volume agree with the notation registry (C007, C008), also
+   with `--volume`, because a new form of the registry can take the symbols of another volume; each entry of
+   lean/book.json names a label of a matching kind (L002), book.json is clean and comes from the pin of EDITION
+   (L005), each released label still exists (R003), each record of refs/ is cited (R005, a warning) and keeps to
+   the schema of refs.py (R006), the list of languages is well formed (S003), and the
    strings of each language agree with English (I003, in languages.py).
 
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
@@ -253,15 +254,18 @@ def check(book: Book, codes: list[str] | None = None, web_pages: bool = True) ->
         _, _, conv = book.markdown(v)
         cited |= conv.cited_all
         _concepts(book, v, conv, book.diags)
+        _anatomy(v, book.diags)
+        budget.check(book.root, v, all_codes, book.diags)
+        _pictures(book, v.code, book.diags)
+        lean.check_volume(book, v, conv, book.diags)
+    # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
+    # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
+    for v in book.volumes:
         homes: dict[str, list[str]] = {}
         for c in book.concepts.concepts.values():
             if c.home and c.home.volume == v.code:
                 homes.setdefault(str(c.home.chapter), []).append(c.id)
         notation.check_tables(v, notation.collect(v), book.notation, homes, book.diags)
-        _anatomy(v, book.diags)
-        budget.check(book.root, v, all_codes, book.diags)
-        _pictures(book, v.code, book.diags)
-        lean.check_volume(book, v, conv, book.diags)
     lean.check_ties(book, codes, book.diags)
     lean.check_pin(book, book.diags)
     if web_pages:
