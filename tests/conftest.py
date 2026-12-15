@@ -271,3 +271,9 @@ def make(root, extra: dict[str, str | None] | None = None) -> str:
 @pytest.fixture
 def handbook(tmp_path):
     return lambda extra=None: make(tmp_path, extra)
+
+
+@pytest.fixture(autouse=True)
+def _pages_store(tmp_path_factory, monkeypatch):
+    """A store of page counts for each test, never the store of the user (mhb/budget.py)."""
+    monkeypatch.setenv("MHB_PAGES_DIR", str(tmp_path_factory.mktemp("pages")))

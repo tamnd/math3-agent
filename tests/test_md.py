@@ -158,7 +158,8 @@ def test_an_open_reference_in_a_draft_volume(handbook):
     assert counts(diags)[0] == 0
     book = Book(root)
     md = book.markdown(book.volume("Y1"))[0]
-    assert "By Theorem (limit algebra)(b) and Equation (sum rule)." in md
+    # an equation prints only its name, as it prints only its number once it exists: "(4.1)"
+    assert "By Theorem (limit algebra)(b) and (sum rule)." in md
     assert "??" not in md and "limit-algebra" not in md
 
 
@@ -177,6 +178,48 @@ def test_a_reference_in_a_complete_volume_prints_no_question_marks(handbook):
     book = Book(root)
     md = book.markdown(book.volume("Y1"))[0]
     assert "Theorem (four)" in md and "??" not in md
+
+
+def test_an_open_reference_prints_names_of_people_as_names(handbook):
+    """The words of a label are lower case; the text of an open reference prints a name of a person with its capital
+    (from NAMES and from the terms of the concepts registry), and keeps the hyphen between two names."""
+    body = ("By @thm:bolzano-weierstrass, @def:cauchy-sequence, @thm:heine-cantor, @alg:gram-schmidt, "
+            "@thm:lhopital-rule, @prop:pair-of-sets and @def:lu-decomposition.")
+    concepts = "\n- id: lu-decomposition\n  term: {en: LU decomposition}\n  home: promise\n"
+    root = handbook({PAIRS: page("Pairs", body), "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    with open(os.path.join(root, "concepts", "Y.yaml"), "a", encoding="utf-8") as f:
+        f.write(concepts)
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert ("By Theorem (Bolzano-Weierstrass), Definition (Cauchy sequence), Theorem (Heine-Cantor), "
+            "Algorithm (Gram-Schmidt), Theorem (L'Hôpital rule), Proposition (pair of sets) and "
+            "Definition (LU decomposition).") in md
+
+
+@pytest.mark.parametrize("text,word", [
+    ("as Exercise @exr:to-three says", "Exercise"),
+    ("as in Section @sec:sets", "Section"),
+    ("by theorem @thm:three", "theorem"),
+    ("by Theorems @thm:three and @thm:four", "Theorems"),
+    ("as Pitfall @pit:zero says", "Pitfall"),
+])
+def test_a_kind_word_before_a_reference_prints_twice(handbook, text, word):
+    """R011: the reference prints its kind word, so a kind word right before it prints twice."""
+    root = handbook({PAIRS: page("Pairs", f"It is so, {text}."), "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    got = [d for d in check(Book(root)) if d.code == "R011"]
+    assert [(d.level, d.path, d.line) for d in got] == [("warning", PAIRS, 5)]
+    assert got[0].msg.startswith(f"the word {word} before @") and "prints twice" in got[0].msg
+
+
+@pytest.mark.parametrize("text", [
+    "by @thm:three and @exr:to-three",            # no word before
+    "by Equation @eq:sum-rule",                 # an equation prints only its number
+    "the next Theorem, @thm:three",             # a comma between
+    "this exercise and @exr:to-three",              # a word between
+])
+def test_no_doubled_kind_word(handbook, text):
+    root = handbook({PAIRS: page("Pairs", f"It is so, {text}."), "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    assert [d for d in check(Book(root)) if d.code == "R011"] == []
 
 
 def test_a_citation_needs_its_work(handbook):

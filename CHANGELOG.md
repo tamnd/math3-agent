@@ -4,6 +4,23 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-15
+
+### Added
+
+- R011, a warning: a kind word right before a reference, as `Exercise @exr:x`, `Section @sec:x` or `Theorem @thm:x`, or in Vietnamese `Bài tập @exr:x`, `Mục @sec:x` or `Định lý @thm:x`. The reference prints its kind word itself, so the page read "Exercise Exercise 6.3". The word may be plural or in lower case. `Equation @eq:x` is correct, because an equation prints only its number.
+- The store of page counts that all the clones of the handbook on a computer share: `$MHB_PAGES_DIR`, else `$XDG_CACHE_HOME/mhb/pages`, else `~/.cache/mhb/pages`. A PDF build writes the pages of each chapter there and to `.cache/pages/<code>.json`, as before.
+
+### Changed
+
+- B001 and B002 take the pages of a chapter from a build of its source in any clone on the computer, else from the last count of the chapter scaled by its words, else from an estimate. Before, only a build in the same clone of the same source counted, so a new clone, a new worktree, and the clone of `mhb publish` after a merge had only estimates, and an estimate never gives a fault. A count and a scaled count give the fault at more than 25% over.
+- The estimate of the pages divides by 500 words a page before a build measures them, not 320. The builds of the handbook measure 455 to 551, so before a build every chapter of A1, N1 and F1 had a B001 warning (A1 Chapter 1 "59 pages" for 32 counted), and the real warnings were lost among them.
+- An open reference to an equation prints only the words of its label, as "(sum rule)", as it prints only its number "(4.1)" once the label exists. Before, it printed "Equation (sum rule)", so `Equation @eq:sum-rule` printed the word twice.
+
+### Fixed
+
+- An open reference (R010) printed a name of a person in lower case, as "Theorem (bolzano weierstrass)". It now prints "Theorem (Bolzano-Weierstrass)": the names of a list of mathematicians in `mhb/md.py` and the words with a capital in the English terms of `concepts/` ("Cauchy sequence", "LU decomposition") keep their capital, and two names in a row keep the hyphen.
+
 ## [0.2.3] - 2026-12-15
 
 ### Added

@@ -200,3 +200,12 @@ def test_the_vietnamese_build(tmp_path):
     with zipfile.ZipFile(os.path.join(out, book[0])) as z:
         opf = z.read("EPUB/content.opf").decode()
         assert "<dc:language>vi</dc:language>" in opf
+
+
+@pytest.mark.parametrize("word", ["Định lý", "định lý"])
+def test_r011_a_vietnamese_kind_word_before_a_reference(copy, word):
+    """The Vietnamese reference prints "Định lý 1.2" itself, so "Định lý @thm:..." prints the word twice."""
+    edit(copy, HOME, "theo @thm:even-or-odd[(b)]", f"theo {word} @thm:even-or-odd[(b)]")
+    d = [x for x in check(Book(copy, "vi")) if x.code == "R011"]
+    assert [(x.level, x.path) for x in d] == [("warning", HOME)]
+    assert d[0].msg.startswith(f"the word {word} before @thm:even-or-odd prints twice: \"{word} Định lý")

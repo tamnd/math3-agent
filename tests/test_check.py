@@ -10,6 +10,7 @@ import os
 import shutil
 
 import pytest
+from conftest import make
 
 from mhb import budget, prose
 from mhb.__main__ import main
@@ -250,7 +251,7 @@ def test_released_labels_and_figures_and_records(handbook):
 
 # ------------------------------------------------------------------ budgets
 def test_budgets_from_the_words(handbook):
-    words = " ".join(["word"] * 400)
+    words = " ".join(["word"] * 700)
     root = handbook({PAIRS: page("Pairs", words + "\n\n" + words),
                      Y1CH: "title: Small numbers\nbudget: 2\nconcepts: [set]\n"})
     got = [d for d in check(Book(root)) if d.code.startswith("B")]
@@ -278,9 +279,56 @@ def test_budgets_from_the_last_build(handbook):
     budget.record(root, vol, toc, 30)
     got = [(d.code, d.level) for d in check(Book(root)) if d.code.startswith("B")]
     assert got == [("B002", "fault")]
-    # a change of the chapter: its pages are an estimate again
+    # a change of the chapter: its pages are the count of the last build, scaled by its words
     root = handbook({PAIRS: page("Pairs", "A pair has two things, as @thm:three[(a)] and @sec:sets say.")})
     assert [d.code for d in check(Book(root)) if d.code.startswith("B")] == []
+    ch = Book(root).volume("Y1").chapters[0]
+    chs, _ = budget.counts(root, "Y1")
+    pages, how, built = budget.pages_of(ch, chs["1"], budget.PER_PAGE)
+    assert how == "scaled from the 11 pages of its last build by its words" and built and pages < 11
+
+
+def _toc(pages: int) -> str:
+    return ("\\contentsline {chapter}{\\numberline {1}Small numbers}{1}{section*.2}%\n"
+            f"\\contentsline {{chapter}}{{Solutions}}{{{pages + 1}}}{{section*.9}}%\n")
+
+
+def test_budgets_from_the_store(handbook, tmp_path_factory):
+    """A build in one clone gives the pages to a new clone of the same handbook, as `mhb publish` and a new worktree
+    have: B001 is a fault from the count, with no build in the new clone."""
+    root = handbook()
+    budget.record(root, Book(root).volume("Y1"), _toc(14), 20)       # 14 pages against a budget of 10
+    other = make(tmp_path_factory.mktemp("clone"))
+    assert not os.path.exists(os.path.join(other, ".cache", "pages"))
+    got = [(d.code, d.level, d.msg) for d in check(Book(other)) if d.code == "B001"]
+    assert got == [("B001", "fault", "chapter 1 has 14 pages (counted in the last build), 40% over its budget of 10")]
+
+
+def test_budgets_scaled_from_the_last_build(handbook):
+    """A change of a chapter after its build: the count of the build, scaled by the words of the chapter now. It can
+    be a fault, as a count is."""
+    root = handbook()
+    vol = Book(root).volume("Y1")
+    budget.record(root, vol, _toc(9), 20)
+    u = budget.units(vol.chapters[0])
+    assert [d.code for d in check(Book(root)) if d.code == "B001"] == []
+    words = " ".join(["word"] * (u // 2))           # the chapter grows by about a half: 9 pages become about 13
+    root = handbook({PAIRS: page("Pairs", "A pair has two things, as @thm:three[(a)] and @sec:sets say.\n\n" + words)})
+    got = [d for d in check(Book(root)) if d.code == "B001"]
+    assert [(d.level, d.path, d.line) for d in got] == [("fault", Y1CH, 2)]
+    assert "(scaled from the 9 pages of its last build by its words)" in got[0].msg
+    assert got[0].hint == "cut, or split the chapter"
+
+
+def test_budgets_estimate_with_the_measured_page(handbook, tmp_path_factory):
+    """With no count of the chapter, the estimate divides by the words of a page that a build measured."""
+    root = handbook()
+    vol = Book(root).volume("Y1")
+    u = budget.units(vol.chapters[0])
+    assert budget.per_page(root, "Y1", ["Y1"]) == budget.PER_PAGE
+    budget.record(root, vol, _toc(4), 10)
+    assert budget.per_page(root, "Y1", ["Y1", "Y2"]) == u / 4
+    assert budget.per_page(root, "Y2", ["Y1", "Y2"]) == u / 4     # of any volume, when Y2 has no build
 
 
 # ------------------------------------------------------------------ allowances

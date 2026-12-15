@@ -62,6 +62,19 @@ KINDS = {
 # the kind of each label prefix, for the text of a reference
 PREFIXES = {k.prefix: name for name, k in KINDS.items() if k.prefix and not k.refers}
 PREFIXES |= {"sec": "section", "eq": "equation"}
+# the names of people, for the text of an open reference: a label is lower case ("bolzano-weierstrass"), and its text
+# prints "Bolzano-Weierstrass". The converter adds the words with a capital in the terms of the concepts registry.
+NAMES = {w.lower(): w for w in """
+    Abel Archimedes Archimedean Banach Bayes Bernoulli Bessel Bolzano Boole Borel Cantor Cardano Cartesian Cauchy
+    Cayley Chebyshev Cholesky Cramer Darboux Dedekind Descartes Dirichlet Eratosthenes Euclid Euclidean Euler
+    Fermat Fibonacci Fourier Frobenius Fubini Galois Gauss Gaussian Gershgorin Givens Gram Hadamard Hamilton Heine
+    Hermite Hermitian Heron Hilbert Householder Jacobi Jacobian Jensen Kepler Kronecker Lagrange Laplace Laurent
+    Lebesgue Legendre Leibniz Lipschitz Liouville Maclaurin Markov Minkowski Moivre Napier Newton Pascal Peano
+    Perron Pythagoras Pythagorean Rayleigh Riemann Rolle Schmidt Schur Schwarz Stieltjes Stirling Stokes Sylvester
+    Taylor Thales Thomae Vandermonde Venn Vieta Wallis Weierstrass Wronski Zeno Zermelo Zorn
+""".split()} | {"bezout": "Bézout", "cesaro": "Cesàro", "lhopital": "L'Hôpital", "mobius": "Möbius",
+                "poincare": "Poincaré", "godel": "Gödel", "holder": "Hölder"}
+PARTICLES = frozenset(("de", "van", "von", "der", "la", "le", "da", "di", "du"))
 NOTES = ("parents", "teachers", "history")
 TIED = ("def", "thm", "prop", "lem", "cor", "alg", "exr")   # the prefixes that a ::: lean box can name
 OUT_OF_TEXT = ("answer", "solution", "hint")                 # blocks of solutions.md, printed elsewhere
@@ -310,6 +323,7 @@ class Converter:
         self.role = "section"
         self._n: Counter = Counter()
         self._path, self._line0 = "", 1
+        self._names: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ diagnostics
     def fault(self, i: int, code: str, msg: str, hint: str = "", col: int = 1):
@@ -493,11 +507,72 @@ class Converter:
 
     def open_text(self, key: str, part: str = "") -> str:
         """The text of an open reference, to a label that does not exist yet: "Theorem (limit algebra)", made of the
-        kind of its prefix and the words of the label. Never "??" or the label itself."""
+        kind of its prefix and the words of the label, with names of people as names ("Theorem
+        (Bolzano-Weierstrass)"). An equation prints only its name, as "(sum rule)", as it prints only its number
+        once it exists. Never "??" or the label itself."""
         prefix, _, words = key.partition(":")
         kind = {"chk": "check", "pit": "pitfall"}.get(prefix) or PREFIXES.get(prefix, "")
+        name = self.name_words(words)
+        if kind == "equation":
+            return self.s("ref.equation", number=name) + part
         word = self.s(f"kind.{kind}") if kind else ""
-        return self.s("ref.open", word=word, name=words.replace("-", " ")).strip() + part
+        return self.s("ref.open", word=word, name=name).strip() + part
+
+    def known_names(self) -> dict[str, str]:
+        """The names of people and the other words with a capital: NAMES, and the words with a capital in the
+        English terms of the concepts registry ("Cauchy sequence", "LU decomposition"), by their lower case."""
+        if self._names is None:
+            names = dict(NAMES)
+            reg = self.concepts
+            for c in (reg.concepts.values() if reg is not None else []):
+                for t in [c.term.get("en", "")] + list(c.forms.get("en") or []):
+                    for w in re.findall(r"[^\W\d_]+", t or ""):
+                        if w[:1].isupper() and w.lower() not in PARTICLES:
+                            names.setdefault(w.lower(), w)
+            self._names = names
+        return self._names
+
+    def name_words(self, words: str) -> str:
+        """The words of a label as text: "bolzano-weierstrass" is "Bolzano-Weierstrass", "cauchy-sequence" is
+        "Cauchy sequence", "lu-decomposition" is "LU decomposition". Two names of people in a row keep the hyphen."""
+        names = self.known_names()
+        out: list[str] = []
+        person = False
+        for w in words.split("-"):
+            p = names.get(w)
+            is_person = p is not None and not p.isupper()
+            if out:
+                out.append("-" if person and is_person else " ")
+            out.append(p or w)
+            person = is_person
+        return "".join(out)
+
+    def ref_word(self, key: str, lab: Label | None) -> str:
+        """The kind word that the text of a reference prints, as "Exercise" for "Exercise 6.3", or "" for a reference
+        that prints no word: an equation "(4.1)", or a section with no number that prints its title."""
+        if lab is None:
+            prefix = key.partition(":")[0]
+            kind = {"chk": "check", "pit": "pitfall"}.get(prefix) or PREFIXES.get(prefix, "")
+            return "" if kind in ("", "equation") else self.s(f"kind.{kind}")
+        if lab.kind == "equation":
+            return ""
+        if lab.kind == "section":
+            if not lab.number:
+                return ""
+            if "." not in lab.number:
+                return self.s("kind.appendix" if lab.number.isalpha() else "kind.chapter")
+        return self.s(f"kind.{lab.kind}")
+
+    def doubled_word(self, m: re.Match, i: int, key: str, lab: Label | None, text: str):
+        """R011: the kind word right before a reference, as "Exercise @exr:x", prints twice: "Exercise Exercise 6.3".
+        The reference prints its kind word itself."""
+        word = self.ref_word(key, lab)
+        if not word or self.collect:
+            return
+        hit = re.search(r"(?<!\w)(" + re.escape(word) + r"s?)\s+$", m.string[:m.start()], re.I)
+        if hit:
+            self.warn(i, "R011", f"the word {hit[1]} before @{key} prints twice: \"{hit[1]} {text}\"",
+                      f"write @{key} alone: it prints \"{text}\"")
 
     def open_ref(self, i: int, key: str):
         """A reference to no label. In a draft volume the label may come with a chapter that is not written yet
@@ -513,6 +588,8 @@ class Converter:
     def _xref(self, m: re.Match, i: int) -> str:
         key, part = m[1], (m[2] or "")[1:-1]
         text, lab = self.ref_text(key, part)
+        if lab is not None or key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
+            self.doubled_word(m, i, key, lab, text)
         if lab is not None and not self.collect:
             self.seen.add(key)
             if key in self.state.link_sections and (self._link is None or self._link[2] != key):
