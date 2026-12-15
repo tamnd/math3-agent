@@ -150,8 +150,8 @@ def main() -> int:
             target = local_target(root, page, ref)
             if target and not target.exists():
                 faults.append(f"{rel}: broken link {ref}")
-            elif "#" in ref and len(ref.split("#", 1)[1]) > 0:
-                links.append((str(rel), target or page.resolve(), ref))
+            elif "#" in ref and len(ref.split("#", 1)[1]) > 0 and (target or ref.startswith("#")):
+                links.append((str(rel), target or page.resolve(), ref))     # a page of the site: its ids are known
     for rel, target, ref in links:
         frag = unquote(ref.split("#", 1)[1])
         if target.suffix == ".html" and target.resolve() in ids and frag not in ids[target.resolve()]:

@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -63,3 +65,16 @@ def test_publish_runs_from_a_copy(tmp_path):
     assert r.returncode == 0 and "usage: mhb publish" in r.stdout
     assert f"copied to {tmp_path}/mhb-publish." in r.stderr
     assert not [n for n in os.listdir(tmp_path) if n.startswith("mhb-publish.")]
+
+
+def test_the_check_of_the_site_reads_the_ids_of_its_own_pages_only(tmp_path):
+    """A fragment of a link to another site is not an id of the page that has the link."""
+    page = ('<!doctype html><html lang="en"><head><title>T</title></head><body><main id="top">'
+            '<a href="https://example.org/#/g/game">a game</a> <a href="#top">top</a> {}</main></body></html>')
+    (tmp_path / "index.html").write_text(page.format(""), encoding="utf-8")
+    run = [sys.executable, website.tool("check_site.py"), str(tmp_path)]
+    out = subprocess.run(run, capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout
+    (tmp_path / "index.html").write_text(page.format('<a href="#nothing">no</a>'), encoding="utf-8")
+    out = subprocess.run(run, capture_output=True, text=True)
+    assert out.returncode == 1 and "the link #nothing names no id of its page" in out.stdout

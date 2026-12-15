@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-15
+
+### Fixed
+
+- The check of the built site (`site/check_site.py`) took the fragment of a link to another site for an id of the page that has the link. A link such as `https://adam.math.hhu.de/#/g/leanprover-community/nng4` in F1 then gave the fault "names no id of its page", and the deploy stopped. The check now looks up a fragment only in a page of the site.
+
 ## [0.2.11] - 2026-12-15
 
 ### Added
@@ -306,7 +312,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.12...HEAD
+[0.2.12]: https://github.com/tamnd/math3-agent/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/tamnd/math3-agent/compare/v0.2.10...v0.2.11
 
 [0.2.10]: https://github.com/tamnd/math3-agent/compare/v0.2.9...v0.2.10
