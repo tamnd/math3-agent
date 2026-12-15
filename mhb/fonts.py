@@ -23,8 +23,15 @@ CHAIN = [("F", "LibertinusSerif-Regular.otf"), ("A", "LibertinusMath-Regular.otf
 
 
 def _cache_dirs():
+    """The folders where tectonic keeps the files of its bundle. On Linux it follows $XDG_CACHE_HOME, and
+    $TECTONIC_CACHE_DIR comes before all: a font looked for only in ~/.cache is missed under another XDG_CACHE_HOME,
+    and the books then wrap other letters (\\mhbfb), so that their sources depend on what else filled ~/.cache."""
     pats = ["~/Library/Caches/TectonicProject.Tectonic/bundles/data/*/", "~/.cache/Tectonic/bundles/data/*/",
             "~/.cache/tectonic/bundles/data/*/"]
+    if os.environ.get("XDG_CACHE_HOME"):
+        pats[:0] = [os.path.join(os.environ["XDG_CACHE_HOME"], d, "bundles/data/*/") for d in ("Tectonic", "tectonic")]
+    if os.environ.get("TECTONIC_CACHE_DIR"):
+        pats.insert(0, os.path.join(os.environ["TECTONIC_CACHE_DIR"], "bundles/data/*/"))
     out = []
     for p in pats:
         out += glob.glob(os.path.expanduser(p))

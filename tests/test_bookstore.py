@@ -102,3 +102,20 @@ def test_the_aux_files_stay_through_the_prune():
     os.utime(seed, (0, 0))
     bookstore.prune(before=time.time(), keep_after=time.time(), cap_mb=0)
     assert os.path.exists(os.path.join(seed, "main.aux"))
+
+
+def test_the_fonts_are_found_in_the_tectonic_cache_of_xdg_cache_home(tmp_path, monkeypatch):
+    """tectonic on Linux keeps its bundle under $XDG_CACHE_HOME/tectonic. On server1 on 2026-12-16 mhb looked only in
+    ~/.cache, found no fallback font, and wrapped no ∎ in \\mhbfb; when another job filled ~/.cache, the same books
+    had other sources, and every book was built again."""
+    from mhb import fonts
+    data = tmp_path / "xdg" / "tectonic" / "bundles" / "data" / "abc"
+    data.mkdir(parents=True)
+    (data / "FreeSerif.otf").write_bytes(b"font")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("TECTONIC_CACHE_DIR", raising=False)
+    assert os.path.samefile(fonts._find("FreeSerif.otf"), data / "FreeSerif.otf")
+    monkeypatch.setenv("TECTONIC_CACHE_DIR", str(tmp_path / "tc"))
+    assert os.path.samefile(fonts._find("FreeSerif.otf"), data / "FreeSerif.otf")    # also in the folders after it
+    assert fonts._find("UnBatang.ttf") is None

@@ -32,6 +32,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Fixed
 
 - v0.1.10 built all 30 English books again, though most did not change. Three parts of the old key changed for every volume: the modules of mhb in the key (0.2.19 changed `cover.py` for the site and the banned words of the check, and no book prints either), `content/series.yaml` (the list of volumes of the edition grew), and the bytes of every figure (new dates, a new `/ID` and a new record of `mhb figs` from 0.2.17, while the drawings were the same). The keys now leave out the dates, the `/ID` and the record of a figure, the input key takes only the title, author and license of `series.yaml`, and the output key makes a change of mhb that writes the same sources harmless. The first run of 0.2.21 builds every book once, as the store is new. The `/ID` of xdvipdfmx is binary and can hold a `]`; a pattern that stops at the first `]` missed those, and left 62 of the 127 figures of S1 different.
+- The fallback fonts are also looked for in the tectonic cache under `$XDG_CACHE_HOME` and `$TECTONIC_CACHE_DIR`. With another `XDG_CACHE_HOME`, mhb found no fallback font, so the sources of a book depended on what other jobs had put in `~/.cache` (a `∎` with or without `\mhbfb`), and the same books were built again.
 - The theme of the code style is written whole (a temporary file and a rename), so builds in parallel never read half a file.
 
 ### Fixed
