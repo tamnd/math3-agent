@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-15
+
+### Changed
+
+- The hash of a figure (the record of its picture and the key of its cache) has only the helper modules of the folder that the program imports, found through the import graph, and no more all the helpers `_*.py` of the folder. A new helper changes only the figures that import it: S6 (handbook #719) had to draw all its figures again, in English and Vietnamese, for one new helper. A record with the hash of 0.2.16 stays current, so no picture needs a new commit, and `mhb figs --rehash` writes the new hash into those records without a change to the pictures (1069 files of the handbook on 2026-12-15).
+
 ## [0.2.16] - 2026-12-15
 
 ### Added
@@ -348,7 +354,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.17...HEAD
+
+[0.2.17]: https://github.com/tamnd/math3-agent/compare/v0.2.16...v0.2.17
 
 [0.2.16]: https://github.com/tamnd/math3-agent/compare/v0.2.15...v0.2.16
 

@@ -133,10 +133,12 @@ def _imports(path: str) -> set[str]:
     return out
 
 
-def helpers(p: Program) -> list[str]:
-    """The other Python files of the folder that the picture depends on: the helpers _*.py, and every module of the
-    folder that the program imports (header.py, say), and the modules those import in turn."""
-    out = set(glob.glob(os.path.join(p.folder, "_*.py")))
+def helpers(p: Program, every: bool = False) -> list[str]:
+    """The other Python files of the folder that the picture depends on: each module of the folder that the program
+    imports (_s6.py or header.py, say), and the modules those import in turn. A new helper changes only the hashes
+    of the figures that import it. With `every`, all the helpers _*.py of the folder too, as mhb 0.2.16 and before
+    did (see legacy_hash)."""
+    out = set(glob.glob(os.path.join(p.folder, "_*.py"))) if every else set()
     todo = [p.path, *out]
     while todo:
         for m in _imports(todo.pop()):
@@ -147,12 +149,19 @@ def helpers(p: Program) -> list[str]:
     return sorted(out)
 
 
-def source_hash(p: Program) -> str:
-    """The sha256 of the program file and of its helpers (see helpers()): what the picture beside it is from."""
+def source_hash(p: Program, every: bool = False) -> str:
+    """The sha256 of the program file and of the helpers that it imports (see helpers()): what the picture beside it
+    is from."""
     h = hashlib.sha256(open(p.path, "rb").read())
-    for f in helpers(p):
+    for f in helpers(p, every):
         h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
     return h.hexdigest()
+
+
+def legacy_hash(p: Program) -> str:
+    """The source_hash of mhb 0.2.16 and before, with all the helpers _*.py of the folder. The record of a picture
+    with this hash is still current, so the pictures need no new commit; `mhb figs` writes the new hash."""
+    return source_hash(p, every=True)
 
 
 def _library() -> str:
@@ -467,9 +476,55 @@ def stale(root: str, p: Program, suffix: str = "") -> str:
     rec = read_record(path)
     if rec is None:
         return f"the picture {os.path.relpath(path, root)} has no record of its program"
-    if rec.get("sha256") != source_hash(p):
+    if rec.get("sha256") not in (source_hash(p), legacy_hash(p)):
         return f"the picture {os.path.relpath(path, root)} is older than its program"
     return ""
+
+
+def rehash(root: str, code: str = "all") -> list[str]:
+    """Write the source_hash into the record of each picture beside a program (in each language) that still has the
+    legacy_hash of mhb 0.2.16, and change nothing else in the file. Give back the paths changed. After this, a new
+    helper changes only the pictures of the figures that import it."""
+    changed = []
+    for p in programs(root, code):
+        old, new = legacy_hash(p), source_hash(p)
+        if old == new:
+            continue
+        for path in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*"))):
+            if not re.fullmatch(re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)", os.path.basename(path)):
+                continue
+            rec = read_record(path)
+            if not rec or rec.get("sha256") != old:
+                continue
+            data = open(path, "rb").read()
+            data = data.replace(old.encode(), new.encode()) if path.endswith(".svg") else _png_replace(data, old, new)
+            if data is None:
+                continue
+            tmp = path[:-4] + ".rehash" + path[-4:]
+            open(tmp, "wb").write(data)
+            if read_record(tmp) == {**rec, "sha256": new}:       # only the hash changed
+                os.replace(tmp, path)
+                changed.append(os.path.relpath(path, root).replace(os.sep, "/"))
+            else:
+                os.remove(tmp)
+    return changed
+
+
+def _png_replace(data: bytes, old: str, new: str) -> bytes | None:
+    """The PNG with `old` replaced by `new` in its text chunks, each with its new CRC; None when it is not a PNG."""
+    import struct
+    import zlib
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    out, i = [data[:8]], 8
+    while i + 8 <= len(data):
+        n, kind = struct.unpack(">I4s", data[i:i + 8])
+        body = data[i + 8:i + 8 + n]
+        if kind in (b"tEXt", b"iTXt"):
+            body = body.replace(old.encode(), new.encode())
+        out.append(struct.pack(">I4s", len(body), kind) + body + struct.pack(">I", zlib.crc32(kind + body)))
+        i += 12 + n
+    return b"".join(out)
 
 
 # ---------------------------------------------------------------------------------------------- the run

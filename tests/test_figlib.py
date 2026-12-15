@@ -323,10 +323,16 @@ def test_pictures_beside_programs_must_be_current(tmp_path):
     with open(p.path, "a") as f:
         f.write("# a change\n")
     assert "older than its program" in figs.stale(root, p)
-    helper = os.path.join(p.folder, "_t1.py")      # a helper of the folder is part of every program
+    helper = os.path.join(p.folder, "_t1.py")      # a helper is part of the programs that import it
     svg = open(path).read()
     open(path, "w").write(figs.stamp_svg(svg, figs.record(root, p, {})))
     open(helper, "w").write("X = 1\n")
+    assert figs.stale(root, p) == ""
+    with open(p.path, "a") as f:
+        f.write("import _t1  # noqa: F401\n")
+    open(path, "w").write(figs.stamp_svg(svg, figs.record(root, p, {})))
+    assert figs.stale(root, p) == ""
+    open(helper, "w").write("X = 2\n")
     assert "older" in figs.stale(root, p)
 
 
@@ -373,6 +379,7 @@ def test_a_change_of_a_helper_draws_the_figure_again(tmp_path, monkeypatch):
                 return rf"\\draw (0,0) rectangle ({SIDE},{SIDE});"
             ''',
         "figs/T2/t2-dot.py": '''
+            from _t2 import WIDTH  # noqa: F401
             from mhb.figlib import figure
 
             @figure("t2-dot", size=(1, 1))
@@ -383,7 +390,8 @@ def test_a_change_of_a_helper_draws_the_figure_again(tmp_path, monkeypatch):
     names = {p.name: p for p in figs.programs(root, "T2")}
     assert set(names) == {"t2-square", "t2-dot"}               # header.py is a helper, not a figure
     sq, dot = names["t2-square"], names["t2-dot"]
-    assert [os.path.basename(f) for f in figs.helpers(sq)] == ["_t2.py", "header.py"]
+    assert [os.path.basename(f) for f in figs.helpers(sq)] == ["header.py"]     # only what it imports
+    assert [os.path.basename(f) for f in figs.helpers(dot)] == ["_t2.py"]
     drawn, failed = figs.run(root, "T2")
     assert (drawn, failed) == (2, [])
     assert figs.run(root, "T2") == (0, [])
@@ -391,9 +399,36 @@ def test_a_change_of_a_helper_draws_the_figure_again(tmp_path, monkeypatch):
     assert not figs.current(root, sq) and figs.stale(root, sq)
     assert figs.run(root, "T2") == (1, [])
     write(root, {"figs/T2/_t2.py": "WIDTH = '0.8pt'\n"})
-    assert figs.run(root, "T2") == (2, [])
+    assert figs.run(root, "T2") == (1, [])                     # only t2-dot imports _t2
+    # a new helper that no figure imports yet makes no figure stale (S6 #719 drew all its figures again)
+    write(root, {"figs/T2/_new.py": "X = 1\n"})
+    assert figs.run(root, "T2") == (0, []) and not figs.stale(root, sq) and not figs.stale(root, dot)
     monkeypatch.setattr(figs, "_library", lambda: "a new style")   # a change of mhb.figlib
     assert not figs.current(root, dot) and figs.current(root, sq)
+
+
+def test_a_record_with_the_hash_of_all_the_helpers_is_current(tmp_path):
+    """mhb 0.2.16 and before hashed all the helpers _*.py of the folder. Those records stay current, so no picture
+    needs a new commit; `mhb figs` writes the new hash."""
+    root = str(tmp_path)
+    write(root, {
+        "figs/T5/_t5.py": "X = 1\n",
+        "figs/T5/t5-line.py": '''
+            def tikz():
+                return r"\\draw (0,0) -- (1,0);"
+            ''',
+    })
+    p = figs.programs(root, "T5")[0]
+    assert figs.run(root, "T5") == (1, [])
+    svg = os.path.join(root, "figs", "T5", "t5-line.svg")
+    text = open(svg, encoding="utf-8").read()
+    assert figs.source_hash(p) in text and figs.legacy_hash(p) != figs.source_hash(p)
+    open(svg, "w", encoding="utf-8").write(text.replace(figs.source_hash(p), figs.legacy_hash(p)))
+    assert figs.stale(root, p) == ""
+    assert figs.rehash(root, "T5") == ["figs/T5/t5-line.svg"]          # mhb figs --rehash
+    assert open(svg, encoding="utf-8").read() == text and figs.rehash(root, "T5") == []
+    open(svg, "w", encoding="utf-8").write(text.replace(figs.source_hash(p), "0" * 64))
+    assert "older than its program" in figs.stale(root, p) and figs.rehash(root, "T5") == []
 
 
 def test_two_volumes_with_a_helper_of_the_same_name(tmp_path):

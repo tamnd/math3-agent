@@ -70,7 +70,7 @@ The look of a listing is in one place, `mhb/codestyle.py`. It gives each kind of
 
 A work of `refs/<key>.yaml` gives its fields as the docstring of `mhb/refs.py` lists them. `journal` (of an article) and `booktitle` (of a chapter in a book) are other names for `venue`, so the list of works cited prints them.
 
-The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program or the style changes.
+The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program, a helper that it imports, or the style changes. A new helper `_*.py` changes only the figures that import it. `mhb figs --rehash` writes the hash of mhb 0.2.17 into the records of the pictures that still have the hash of 0.2.16, which took all the helpers of the folder.
 
 ## What `mhb check` checks
 
@@ -269,7 +269,7 @@ Only one publish runs at a time. The lock is `~/.cache/mhb/publish/lock`; a run 
 
 A release builds only what changed since the last run, so a patch release after some merges takes minutes. Each output has a key, a hash of all its inputs, and a run reuses an output whose key did not change:
 
-- A figure: its program, the helper modules of its folder, the files of `figs/<code>/data/`, the shared style (`figlib`), and the renderer (the versions of tectonic and matplotlib). The cache is `.cache/figs/<code>/` of the clone of the handbook. A program that reads a data file in another folder does not see a change of that file; `mhb figs --force` draws it again.
+- A figure: its program, the helper modules of its folder that it imports (and those that they import), the files of `figs/<code>/data/`, the shared style (`figlib`), and the renderer (the versions of tectonic and matplotlib). The cache is `.cache/figs/<code>/` of the clone of the handbook. A program that reads a data file in another folder does not see a change of that file; `mhb figs --force` draws it again.
 - A book (the PDF and the EPUB of a volume in a language): its Markdown in the language (the text, the numbers, the references, the concepts and the notation that it uses), its figures, its title page, its copyright page and its metadata, `content/series.yaml`, `i18n/languages.yaml` and the strings of the handbook, the modules of mhb that write a book, the templates, fonts and filters, and the versions of pandoc and tectonic. The cache is `.cache/build/<code>-<key>/` of the clone of the handbook. The version and the date are not in the key: a book that did not change is the book of the release that built it, with its version and date on the title page, under the file name of the new release. A change of another part of mhb, such as the check or publish, builds no book again.
 - The HTML of a volume for the web reader: its Markdown, the filter, the code style and the version of pandoc. Both the dry run of `mhb check` (P001) and the site use this store, `$MHB_PANDOC_DIR`, else `$XDG_CACHE_HOME/mhb/pandoc`. The dry run of a volume that passed keeps its key in `$MHB_WEB_DIR`, else `$XDG_CACHE_HOME/mhb/web`; that key has the modules of mhb that shape the pages, and paths relative to the clone, so all the clones and copies on a computer share it.
 

@@ -146,6 +146,10 @@ def cmd_figs(args) -> int:
         lines = figs.where(root, args.where)
         print("\n".join(lines) if lines else f"no figure {args.where}")
         return 0 if lines else 1
+    if args.rehash:
+        for path in figs.rehash(root, args.volume):
+            print(path)
+        return 0
     drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
     print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
     if args.lang != "en":
@@ -374,6 +378,8 @@ def main(argv=None) -> int:
     f.add_argument("--volume", default="all")
     f.add_argument("--only", default="", help="draw only the figures whose names contain this text")
     f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
+    f.add_argument("--rehash", action="store_true", help="write the hash of mhb 0.2.17 (the program and the helpers "
+                   "it imports) into the records of the pictures that have the hash of 0.2.16, and draw nothing")
     f.add_argument("--index", action="store_true", help="also write figs/<code>/README.md, the map of the figures")
     f.add_argument("--lang", default="en", help="also draw the pictures with the labels of this language (as vi), "
                    "for the programs with a sidecar i18n/<folder>/figs/<code>/<program>.yaml")
