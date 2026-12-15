@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.22] - 2026-12-16
+
 ### Added
 
 - W008 (a warning): a box title with a subscript outside `$...$` and backticks, as `(The group S_4)`. The PDF printed the underscore in 15 titles (fixed in handbook #1046); the scan of main for this rule found 3 more, fixed in handbook #1050 before this release. A new rule of a check starts as a warning and comes with the scan of main, so that a release is never the first place where it fires.
@@ -426,7 +428,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.22...HEAD
+
+[0.2.22]: https://github.com/tamnd/math3-agent/compare/v0.2.21...v0.2.22
+
+[0.2.21]: https://github.com/tamnd/math3-agent/compare/v0.2.20...v0.2.21
 
 [0.2.20]: https://github.com/tamnd/math3-agent/compare/v0.2.19...v0.2.20
 
