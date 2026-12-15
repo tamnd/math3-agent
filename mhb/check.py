@@ -44,14 +44,17 @@ The diagnostics come out sorted by file and line. A fault fails the check; a war
 
 from __future__ import annotations
 
+import functools
+import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 
 from . import budget, languages, lean, notation, prose, style
 from .book import Book
 from .content import _line_of
-from .diag import FAULT, WARNING, Diags
+from .diag import FAULT, WARNING, Diag, Diags
 
 ALLOW = re.compile(r"^\s*(?:<!--|#)\s*mhb:allow\s+([A-Z][0-9]{3}(?:\s*,\s*[A-Z][0-9]{3})*)\s*(.*?)\s*(?:-->)?\s*$")
 WARNINGS = ("W003", "W004", "W005", "W006")
@@ -262,6 +265,112 @@ def allowances(book: Book, diags: Diags, files=None) -> tuple[Diags, list[Allowa
 
 
 def check(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
+    """The diagnostics of run_checks, from the store of past checks when nothing that the check reads changed since a
+    check with the same key (see check_key): the files of the handbook, mhb, pandoc, the page counts of the budgets
+    and the pictures that the reader takes. MHB_NO_CHECK_CACHE=1 runs the checks in any case."""
+    if os.environ.get("MHB_NO_CHECK_CACHE", "") not in ("", "0"):
+        return run_checks(book, codes, web_pages)
+    try:
+        key = check_key(book, codes, web_pages)
+    except OSError:
+        return run_checks(book, codes, web_pages)
+    f = os.path.join(check_store(), key[:2], f"{key}.json")
+    try:
+        with open(f, encoding="utf-8") as fh:
+            data = json.load(fh)
+        out = Diags(Diag(**d) for d in data["diags"])
+        out.allowed = [Allowance(a["path"], a["line"], tuple(a["codes"]), a["reason"], a["used"])
+                       for a in data["allowed"]]
+        _touch_file(f)
+        print("mhb check: nothing that the check reads changed since a check that gave these results; "
+              "MHB_NO_CHECK_CACHE=1 checks again", file=sys.stderr)
+        return out
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    out = run_checks(book, codes, web_pages)
+    try:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        tmp = f"{f}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"diags": [d.json() for d in out],
+                       "allowed": [{"path": a.path, "line": a.line, "codes": list(a.codes), "reason": a.reason,
+                                    "used": a.used} for a in getattr(out, "allowed", [])]}, fh)
+        os.replace(tmp, f)
+    except OSError:
+        pass
+    return out
+
+
+def check_store() -> str:
+    """The results of past checks, by key: $MHB_CHECK_DIR, else $XDG_CACHE_HOME/mhb/check (~/.cache/mhb/check)."""
+    return os.environ.get("MHB_CHECK_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "check")
+
+
+def _handbook_files(root: str) -> list[str]:
+    """The files of the handbook that a check reads: those git tracks or would track (not .cache/ nor build/)."""
+    import subprocess
+    r = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                       capture_output=True)
+    if r.returncode == 0:
+        return sorted({x for x in r.stdout.decode("utf-8", "surrogateescape").split("\0") if x})
+    out = []
+    for d, dirs, names in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in (".git", ".cache", "build", "node_modules", ".venv")]
+        out += [os.path.relpath(os.path.join(d, n), root) for n in names]
+    return sorted(out)
+
+
+@functools.cache
+def check_builder_hash() -> str:
+    """A hash of mhb (each file of the package) and of the version of pandoc: a new mhb checks again."""
+    import glob
+    import hashlib
+    import shutil
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    h = hashlib.sha256()
+    for f in sorted(glob.glob(os.path.join(here, "**", "*"), recursive=True)):
+        if os.path.isfile(f) and "__pycache__" not in f:
+            h.update(os.path.relpath(f, here).encode() + b"\0" + open(f, "rb").read())
+    if shutil.which("pandoc"):
+        h.update(subprocess.run(["pandoc", "--version"], capture_output=True, text=True).stdout.split("\n")[0]
+                 .encode())
+    return h.hexdigest()
+
+
+def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
+    """What a check reads: mhb and pandoc, the arguments, the files of the handbook, the page counts of the budgets
+    (budget.py, in the clone and in the shared store), and the names of the drawn pictures in .cache/figs/ (the dry
+    run of the reader, P001, takes them)."""
+    import glob
+    import hashlib
+    import shutil
+    h = hashlib.sha256()
+    web = web_pages and os.environ.get("MHB_NO_WEB", "") in ("", "0") and shutil.which("pandoc") is not None
+    for part in (check_builder_hash(), book.lang.tag if book.lang else "", ",".join(codes or ["*"]), str(web)):
+        h.update(part.encode() + b"\0")
+    for rel in _handbook_files(book.root):
+        p = os.path.join(book.root, rel)
+        if os.path.isfile(p):
+            h.update(rel.encode() + b"\0" + open(p, "rb").read() + b"\0")
+    pages = glob.glob(os.path.join(book.root, ".cache", "pages", "*.json"))
+    pages += glob.glob(os.path.join(budget.store_dir(), "*.json"))
+    for p in sorted(pages):
+        h.update(p.encode() + b"\0" + open(p, "rb").read())
+    for p in sorted(glob.glob(os.path.join(book.root, ".cache", "figs", "*", "*"))):
+        h.update(os.path.relpath(p, book.root).encode() + b"\0")
+    return h.hexdigest()
+
+
+def _touch_file(p: str) -> None:
+    try:
+        os.utime(p)
+    except OSError:
+        pass
+
+
+def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
     """All diagnostics of the volumes `codes` (all volumes when None). The loader and the first pass always read the
     whole series, because references cross volumes. The allowances are in the attribute `allowed` of the result.
     A translated book gives the checks of its language instead. With `web_pages` (the default), a dry run of the

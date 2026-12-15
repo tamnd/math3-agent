@@ -274,9 +274,12 @@ Only one publish runs at a time. The lock is `~/.cache/mhb/publish/lock`; a run 
 
 A release builds only what changed since the last run, so a patch release after some merges takes minutes. Each output has a key, a hash of all its inputs, and a run reuses an output whose key did not change:
 
-- A figure: its program, the helper modules of its folder that it imports (and those that they import), the files of `figs/<code>/data/`, the shared style (`figlib`), and the renderer (the versions of tectonic and matplotlib). The cache is `.cache/figs/<code>/` of the clone of the handbook. A program that reads a data file in another folder does not see a change of that file; `mhb figs --force` draws it again.
+- A figure: its program, the helper modules of its folder that it imports (and those that they import), the files of `figs/<code>/data/`, the shared style (`figlib`), and the renderer (the versions of tectonic and matplotlib). The cache is `.cache/figs/<code>/` of the clone of the handbook, and a store that all the clones on the computer share, `$MHB_FIG_DIR`, else `$XDG_CACHE_HOME/mhb/figs`: a new clone, or a clone that lost its `.cache/`, takes each figure that did not change from the store. A program that reads a data file in another folder does not see a change of that file; `mhb figs --force` draws it again.
 - A book (the PDF and the EPUB of a volume in a language): its Markdown in the language (the text, the numbers, the references, the concepts and the notation that it uses), its figures, its title page, its copyright page and its metadata, `content/series.yaml`, `i18n/languages.yaml` and the strings of the handbook, the modules of mhb that write a book, the templates, fonts and filters, and the versions of pandoc and tectonic. The cache is `.cache/build/<code>-<key>/` of the clone of the handbook. The version and the date are not in the key: a book that did not change is the book of the release that built it, with its version and date on the title page, under the file name of the new release. A change of another part of mhb, such as the check or publish, builds no book again.
 - The HTML of a volume for the web reader: its Markdown, the filter, the code style and the version of pandoc. Both the dry run of `mhb check` (P001) and the site use this store, `$MHB_PANDOC_DIR`, else `$XDG_CACHE_HOME/mhb/pandoc`. The dry run of a volume that passed keeps its key in `$MHB_WEB_DIR`, else `$XDG_CACHE_HOME/mhb/web`; that key has the modules of mhb that shape the pages, and paths relative to the clone, so all the clones and copies on a computer share it.
+- The result of `mhb check`: the files of the handbook (those that git tracks or would track), all of mhb, the version of pandoc, the page counts of the budgets and the names of the drawn pictures. A check with the same key gives the diagnostics of the last one at once, from `$MHB_CHECK_DIR`, else `$XDG_CACHE_HOME/mhb/check`. `MHB_NO_CHECK_CACHE=1` checks again.
+- A page of the site after KaTeX (`site/tex.mjs`): the page as it comes in, the script and the version of KaTeX. The store is `$MHB_TEX_DIR`, else `$XDG_CACHE_HOME/mhb/tex`, gzipped. A page with a formula that KaTeX refuses is not kept.
+- The checks of the site: `check_site.py --cache FILE` and `csp.check_tree(cache=FILE)` read again only the pages whose bytes changed, without the mark of the build and the hashes in the links, in `$MHB_SITE_CHECK_DIR`, else `$XDG_CACHE_HOME/mhb/sitecheck`. The links, the anchors and the hashes of the style sheets are checked on each run, over all pages. `mhb site build --check` and `mhb publish` run `gen.py`, `check_site.py` and the CSP check at the same time.
 
 The caches are in the state folder of `mhb publish` (`~/.cache/mhb/publish`, and `<dir>/cache` and `<dir>/state` on a server), never in a temporary copy. A run touches each entry that it reuses. After a release, the run removes the entries of the books, the HTML and the dry runs that neither this release nor the release before it used. The summary has a line of counts:
 
@@ -295,11 +298,17 @@ The caches are in the state folder of `mhb publish` (`~/.cache/mhb/publish`, and
 | 6 | The deploy fails |
 | 7 | The live site or a release file is not as built |
 
-To publish each hour, add a line such as this one to the crontab of the Mac. A run that finds the lock exits with 3 and does nothing.
+#### The hourly release
+
+`site/hourly/` makes a patch release each hour on a Mac, with launchd:
 
 ```sh
-17 * * * * PATH=/opt/homebrew/bin:/usr/bin:/bin bash $HOME/github/tamnd/math3-agent/site/publish.sh >/dev/null 2>&1
+bash site/hourly/install.sh       # copy hourly.sh to ~/.cache/mhb/publish/hourly/ and load com.math3.hourly-release
+bash site/hourly/uninstall.sh     # unload it; the state and the logs stay
+bash ~/.cache/mhb/publish/hourly/hourly.sh --force    # one run now, even with no change
 ```
+
+Each run takes a lock of its own (`hourly.lock`), so runs never overlap. When handbook main is already the commit of a release tag, it writes `skip` and stops in a few seconds. Else it runs `site/publish.sh --release patch` with the math3-agent that the EDITION of main pins (a clone in `hourly/agent`). With `MHB_HOURLY_REMOTE="server3 server4"` in `~/.cache/mhb/publish/hourly.env`, the build runs on the first host that answers and has 5 GB free, with `--remote`; the secrets stay on the Mac. A page budget over its limit ships as a warning. Any other fault stops the release; when that fault is not one of `mhb check`, a run of the site alone follows and deploys if its own checks pass. Each run appends a line to `~/.cache/mhb/publish/status.tsv` (time, commit, version, books rebuilt/reused, minutes, result) and writes `logs/hourly-<time>.log`. A failed run opens the issue "Hourly release failing" in math3-handbook, or adds a comment to it, and the next run that releases closes it.
 
 `mhb site sync` and `mhb release` use the same functions for their steps: the fetch of `mhb/gitsync.py`, `faults()`, `build_files()` and `publish()` of `mhb/release.py`, and `sync()`, `check()` and `deploy()` of `mhb/website.py`.
 

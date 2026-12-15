@@ -435,3 +435,26 @@ def test_a_url_with_a_tilde_stays_as_it_is():
     odd = "https://x.edu/~Joyce/Java/Elements.html"
     assert break_names(f"\\url{{{odd}}} and \\href{{{odd}}}{{text}}") == f"\\url{{{odd}}} and \\href{{{odd}}}{{text}}"
     assert break_names("See Foo/Bar.") == "See Foo/\\allowbreak{}Bar."
+
+
+def test_a_check_with_nothing_changed_takes_its_results_from_the_store(handbook, monkeypatch, capsys):
+    """A second check of the same files gives the same diagnostics from the store, without the checks; a change of
+    one file checks again."""
+    from mhb import check as chk
+    root = handbook()
+    first = check(Book(root))
+    calls = []
+    inner = chk.run_checks
+    monkeypatch.setattr(chk, "run_checks", lambda *a, **k: calls.append(1) or inner(*a, **k))
+    again = check(Book(root))
+    assert calls == [] and list(again) == list(first)
+    assert "nothing that the check reads changed" in capsys.readouterr().err
+    assert [str(a) for a in again.allowed] == [str(a) for a in first.allowed]
+    sets = os.path.join(root, "content", "Y1-counting", "01-small-numbers", "01-sets.md")
+    with open(sets, "a", encoding="utf-8") as f:
+        f.write("\nThis is very simple.\n")
+    changed = check(Book(root))
+    assert calls == [1] and list(changed) != list(first)
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    check(Book(root))
+    assert calls == [1, 1]
