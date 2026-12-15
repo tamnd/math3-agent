@@ -14,7 +14,11 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
   references, in any order (the order of words changes from one language to another). The name of a block, its
   `title`, the reason of `lean="none: ..."`, and the words in `\\text{...}` of mathematics are translated, so they
   are not compared. The front matter names the English file in `source` and keeps the English fields; a YAML file
-  keeps every key and value but `title`.
+  keeps every key and value but `title`. When the translation is behind its English file (its `source_hash` is not
+  the hash of the English file now), a difference of the structure, of the references or of a kept field is a
+  warning: an English fix must not break the check, and a release leaves out a volume with a file that is behind
+  (languages.whole). A wrong `source`, a missing field of the front matter, a field that English does not have and a
+  file that translates no English file stay faults.
 - I002 (warning): the terms. The bold term at the home of a concept is the term of the language in the concept
   registry (concepts/<shelf>.yaml, `term: vi:`), and a reference [[id]] to a concept with no term in the language
   gives its text, as [[id|text]], so that no English word is left in the text.
@@ -207,13 +211,14 @@ def _show(c: Counter) -> str:
 
 def compare(en: content.File, tr: content.File, diags: Diags) -> None:
     """I001 for a translated Markdown file: the front matter, then the structure, then the references."""
-    _front(en, tr, diags)
+    report = _report(en.text, tr.fm, diags)
+    _front(en, tr, diags, report)
     since = _since(en, tr)
     a_items, a_refs = skeleton(en.body, en.line0)
     b_items, b_refs = skeleton(tr.body, tr.line0)
     for a, b in zip(a_items, b_items, strict=False):     # a different count is the next check
         if a.what != b.what:
-            diags.fault(tr.rel, b.line, 1, "I001", f"the translation has {_first(b.what)} where English has "
+            report(tr.rel, b.line, 1, "I001", f"the translation has {_first(b.what)} where English has "
                         f"{_first(a.what)} ({en.rel}:{a.line})",
                         "keep the blocks, labels, attributes, headings, display math and code of English, in order"
                         + since)
@@ -221,11 +226,11 @@ def compare(en: content.File, tr: content.File, diags: Diags) -> None:
     if len(a_items) != len(b_items):
         if len(a_items) > len(b_items):
             a = a_items[len(b_items)]
-            diags.fault(tr.rel, b_items[-1].line if b_items else tr.line0, 1, "I001",
+            report(tr.rel, b_items[-1].line if b_items else tr.line0, 1, "I001",
                         f"the translation stops before {_first(a.what)} ({en.rel}:{a.line})", since.lstrip("; "))
         else:
             b = b_items[len(a_items)]
-            diags.fault(tr.rel, b.line, 1, "I001", f"the translation has {_first(b.what)}, which English does not "
+            report(tr.rel, b.line, 1, "I001", f"the translation has {_first(b.what)}, which English does not "
                         "have", since.lstrip("; "))
         return
     for (_, a), (line, b) in zip(a_refs, b_refs, strict=False):  # the same items give the same stretches
@@ -233,8 +238,19 @@ def compare(en: content.File, tr: content.File, diags: Diags) -> None:
             lost, extra = a - b, b - a
             what = "; ".join(x for x in (f"it lacks {_show(lost)}" if lost else "",
                                          f"it adds {_show(extra)}" if extra else "") if x)
-            diags.fault(tr.rel, line, 1, "I001", f"the references differ from English: {what}",
+            report(tr.rel, line, 1, "I001", f"the references differ from English: {what}",
                         "keep each @label, [@key] and [[concept]] of the English paragraph" + since)
+
+
+def behind(en_text: str | bytes, fm: dict) -> bool:
+    """The translation records a hash of its English file, and the English file has changed since."""
+    was = str(fm.get("source_hash") or "")
+    return bool(was) and was != content.source_hash(en_text)
+
+
+def _report(en_text: str | bytes, fm: dict, diags: Diags):
+    """diags.fault, or diags.warn for a translation that is behind its English file."""
+    return diags.warn if behind(en_text, fm) else diags.fault
 
 
 def _since(en: content.File, tr: content.File) -> str:
@@ -252,7 +268,7 @@ def _first(what: str) -> str:
     return head if len(head) <= 90 else head[:87] + "..."
 
 
-def _front(en: content.File, tr: content.File, diags: Diags) -> None:
+def _front(en: content.File, tr: content.File, diags: Diags, report) -> None:
     fm = tr.fm
     if fm.get("source") != en.rel:
         diags.fault(tr.rel, 1, 1, "I001", f"the front matter must have source: {en.rel}")
@@ -261,7 +277,7 @@ def _front(en: content.File, tr: content.File, diags: Diags) -> None:
             diags.fault(tr.rel, 1, 1, "I001", f"the front matter has no `{k}`", "see docs/languages.md, section 3")
     for k, v in en.fm.items():
         if k not in _SPEC_TEXT and fm.get(k) != v:
-            diags.fault(tr.rel, 1, 1, "I001", f"the front matter must keep `{k}: {v}` of English")
+            report(tr.rel, 1, 1, "I001", f"the front matter must keep `{k}: {v}` of English")
     for k in sorted(set(fm) - set(en.fm) - set(META)):
         diags.fault(tr.rel, 1, 1, "I001", f"the front matter has `{k}`, which English does not have")
 
@@ -270,9 +286,10 @@ def compare_yaml(root: str, en_rel: str, tr_rel: str, diags: Diags) -> None:
     """I001 for a translated volume.yaml or chapter.yaml: every key and value of English but the title, and the
     description of a volume."""
     try:
-        en = yaml.safe_load(open(os.path.join(root, en_rel), encoding="utf-8")) or {}
+        en_bytes = open(os.path.join(root, en_rel), "rb").read()
+        en = yaml.safe_load(en_bytes.decode("utf-8")) or {}
         tr = yaml.safe_load(open(os.path.join(root, tr_rel), encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return                      # the loader reports a file that does not parse (S003)
     if not isinstance(tr, dict) or not isinstance(en, dict):
         return
@@ -282,9 +299,10 @@ def compare_yaml(root: str, en_rel: str, tr_rel: str, diags: Diags) -> None:
         if k not in tr:
             diags.fault(tr_rel, 1, 1, "I001", f"the file has no `{k}`", "see docs/languages.md, section 3")
     text = _YAML_TEXT if tr_rel.endswith("volume.yaml") else _SPEC_TEXT
+    report = _report(en_bytes, tr, diags)
     for k, v in en.items():
         if k not in text and tr.get(k) != v:
-            diags.fault(tr_rel, content._line_of(root, tr_rel, k), 1, "I001", f"`{k}` must be as in English: {v}")
+            report(tr_rel, content._line_of(root, tr_rel, k), 1, "I001", f"`{k}` must be as in English: {v}")
     for k in sorted(set(tr) - set(en) - set(META) - set(text)):
         diags.fault(tr_rel, content._line_of(root, tr_rel, k), 1, "I001", f"`{k}` is not a key of the English file")
 

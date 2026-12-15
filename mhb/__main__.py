@@ -117,8 +117,25 @@ def cmd_check(args) -> int:
             print(a)
     faults, warns = counts(diags)
     extra = f", {sum(a.used for a in allowed)} allowed" if allowed else ""
+    if book.lang is not None:
+        extra += behind_note(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)])
     print(f"{faults} faults, {warns} warnings{extra}", file=sys.stderr)
     return 1 if faults else 0
+
+
+def behind_note(book, codes: list[str] | None) -> str:
+    """The translated files that are behind their English file, by volume: "; 16 files behind English (A1 12, S15
+    4)". Their differences from English are I001 warnings, and a release leaves out their volumes."""
+    from . import languages
+
+    n = {code: sum(1 for f in fs if f.state == "stale" or f.behind)
+         for code, fs in languages.status(book, book.lang, codes).items()}
+    n = {k: c for k, c in n.items() if c}
+    if not n:
+        return ""
+    total = sum(n.values())
+    return (f"; {total} file{'s' if total != 1 else ''} behind English ("
+            + ", ".join(f"{k} {c}" for k, c in n.items()) + ")")
 
 
 def cmd_figs(args) -> int:

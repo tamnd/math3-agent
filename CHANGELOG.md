@@ -4,6 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.15] - 2026-12-15
+
+### Changed
+
+- I001 is a warning, not a fault, when the translated file is behind its English file (its `source_hash` is not the hash of the English file now). This covers a difference of the structure, of the references, of a kept field of the front matter, or of a kept key of a translated `volume.yaml` or `chapter.yaml`. An English fix then never breaks `mhb check --lang vi`: on 2026-12-15 the new Lean boxes of A1 Chapters 11 and 12 gave 12 I001 faults in the Vietnamese files. A release still leaves out a volume with a file that is behind (`languages.whole`). A wrong `source`, a missing field, a field that English does not have, and a file that translates no English file stay faults. A difference in a translation that is current stays a fault.
+- The summary line of `mhb check --lang vi` counts the translated files that are behind English, by volume: `0 faults, 112 warnings, 3 allowed; 14 files behind English (S5 2, A1 12)`.
+
 ## [0.2.14] - 2026-12-15
 
 ### Changed
@@ -324,7 +331,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.15...HEAD
+
+[0.2.15]: https://github.com/tamnd/math3-agent/compare/v0.2.14...v0.2.15
 
 [0.2.14]: https://github.com/tamnd/math3-agent/compare/v0.2.13...v0.2.14
 

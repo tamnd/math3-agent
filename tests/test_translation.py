@@ -99,6 +99,26 @@ def test_i001_says_when_english_changed(copy):
     assert f"git log -p {en}" in d[0].hint
 
 
+def test_i001_is_a_warning_when_english_changed(copy, capsys):
+    en = "content/Z0-even-and-odd/01-parity/01-even-and-odd.md"
+    edit(copy, en, "::: pitfall pit:zero-even", "::: pitfall pit:zero")
+    # an English fix does not break the check of the language: the file is behind, and a release leaves it out
+    assert ("I001", HOME) in warnings(copy) and ("I001", HOME) not in faults(copy)
+    assert main(["check", "--root", copy, "--lang", "vi", "--no-web"]) == 0
+    err = capsys.readouterr().err
+    assert "0 faults" in err and "; 1 file behind English (Z0 1)" in err
+    # a wrong source stays a fault
+    edit(copy, HOME, "source: content/Z0-even-and-odd/01-parity/01-even-and-odd.md",
+         "source: content/Z0-even-and-odd/01-parity/02-sums.md")
+    assert ("I001", HOME) in faults(copy)
+
+
+def test_i001_a_kept_key_of_a_chapter_yaml_behind_english(copy):
+    en, rel = "content/Z0-even-and-odd/01-parity/chapter.yaml", f"{VI}/01-parity/chapter.yaml"
+    edit(copy, en, "budget: 10", "budget: 12")
+    assert ("I001", rel) in warnings(copy) and ("I001", rel) not in faults(copy)
+
+
 def test_i001_a_dropped_block(copy):
     edit(copy, HOME, "::: note {for=parents}\nHãy đưa cho con một nắm cúc áo và bảo con xếp thành cặp. Hãy nói về "
          "chiếc cúc còn thừa, hoặc về lý do không có chiếc nào thừa.\n:::\n", "")
