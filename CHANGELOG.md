@@ -6,7 +6,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Added
 
-- W007 (a warning): a box title with a subscript outside `$...$` and backticks, as `(The group S_4)`. The PDF printed the underscore in 15 titles (fixed in handbook #1046); the scan of main for this rule found 3 more, fixed in handbook #1050 before this release. A new rule of a check starts as a warning and comes with the scan of main, so that a release is never the first place where it fires.
+- W008 (a warning): a box title with a subscript outside `$...$` and backticks, as `(The group S_4)`. The PDF printed the underscore in 15 titles (fixed in handbook #1046); the scan of main for this rule found 3 more, fixed in handbook #1050 before this release. A new rule of a check starts as a warning and comes with the scan of main, so that a release is never the first place where it fires.
 
 ### Fixed
 

@@ -156,7 +156,7 @@ _CODE_OR_MATH = _MASKS[:2]
 
 
 def box_subscripts(text: str) -> list[Fault]:
-    """W007 (a warning): a box title with a subscript outside $...$ and backticks, as (The group S_4). The PDF prints
+    """W008 (a warning): a box title with a subscript outside $...$ and backticks, as (The group S_4). The PDF prints
     the underscore and the letter after it on the line; the title wants $S_4$."""
     out = []
     lines = text.split("\n")
@@ -174,7 +174,7 @@ def box_subscripts(text: str) -> list[Fault]:
             if head.start() in seen:
                 continue
             seen.add(head.start())
-            out.append(Fault(n, len(box.group(1)) + head.start() + 1, "W007",
+            out.append(Fault(n, len(box.group(1)) + head.start() + 1, "W008",
                              f"the box title has the subscript {word} outside $...$; the PDF prints the underscore",
                              f"write ${word}$, or `{word}` for a name of code"))
     return out
