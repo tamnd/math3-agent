@@ -218,25 +218,40 @@ def _aux_state(outdir: str) -> tuple:
     return tuple(state)
 
 
-def run_tex(outdir: str, max_passes: int = 5):
+def run_tex(outdir: str, max_passes: int = 5, seed: str = ""):
     """Run XeTeX one pass per tectonic process until the aux, toc and bookmark files are stable.
 
     Within one process tectonic keeps XeTeX's cache of glyph boxes from pass to pass, keyed by font number.
     Once the contents fill in, later passes load the fonts in another order, and a small font can get the
     boxes of a large one: a line with a 7 pt cross-reference got the height of a 54 pt chapter number.
-    A fresh process for every pass has no such cache."""
+    A fresh process for every pass has no such cache.
+
+    With `seed` (a folder), the run starts from the aux, toc and bookmark files that the last good build of the
+    volume left there, and leaves its own there. A volume with a small change then needs one pass, or two, in place
+    of three: the passes still go on until the files are stable, so the result is the same."""
     for f in _AUX:
         p = os.path.join(outdir, f)
-        if os.path.exists(p):
+        if seed and os.path.exists(os.path.join(seed, f)):
+            shutil.copyfile(os.path.join(seed, f), p)
+        elif os.path.exists(p):
             os.remove(p)
+    nice = ["nice", "-n", "10"] if shutil.which("nice") else []
     passes = 0
     while True:
         before = _aux_state(outdir)
-        r = subprocess.run(["tectonic", "-X", "compile", "--keep-logs", "--keep-intermediates", "-r", "0",
+        r = subprocess.run([*nice, "tectonic", "-X", "compile", "--keep-logs", "--keep-intermediates", "-r", "0",
                             "main.tex"], cwd=outdir, capture_output=True, text=True)
         passes += 1
         if r.returncode or _aux_state(outdir) == before or passes >= max_passes:
             break
+    if seed and r.returncode == 0:
+        try:
+            os.makedirs(seed, exist_ok=True)
+            for f in _AUX:
+                if os.path.exists(os.path.join(outdir, f)):
+                    shutil.copyfile(os.path.join(outdir, f), os.path.join(seed, f))
+        except OSError:
+            pass        # the seed is a help: the next build makes all its passes
     toc = os.path.join(outdir, "main.toc")
     toc = open(toc, encoding="utf-8", errors="replace").read() if os.path.exists(toc) else ""
     for f in os.listdir(outdir):   # the intermediates are not part of the build
@@ -245,7 +260,8 @@ def run_tex(outdir: str, max_passes: int = 5):
     return r, passes, toc
 
 
-def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str, pdf: bool = True) -> dict:
+def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str, pdf: bool = True,
+          seed: str = "") -> dict:
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
     open(os.path.join(outdir, "body.md"), "w").write(md)
@@ -281,7 +297,7 @@ def build(book: Book, vol: Volume, md: str, outdir: str, version: str, date: str
     info = {"pandoc_s": round(t1 - t0, 1), "missing_glyphs": dict(sorted(fb.missing.items(), key=lambda x: -x[1]))}
     if pdf:
         t2 = time.time()
-        r, passes, toc = run_tex(outdir)
+        r, passes, toc = run_tex(outdir, seed=seed)
         info["tectonic_s"] = round(time.time() - t2, 1)
         info["passes"] = passes
         info["ok"] = r.returncode == 0
