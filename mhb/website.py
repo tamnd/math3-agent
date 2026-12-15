@@ -76,10 +76,14 @@ def checks(site: str, root: str = "") -> int:
     from . import csp
     if not os.path.isdir(os.path.join(site, "public")):
         raise SystemExit(f"mhb: {site}/public does not exist; run mhb site build first")
-    a = run([sys.executable, tool("gen.py"), "--check", site])
-    b = run([sys.executable, tool("check_site.py"), *(["--handbook", root] if root else []),
-             os.path.join(site, "public")])
-    faults = csp.check_tree(os.path.join(site, "public"))
+    from concurrent.futures import ThreadPoolExecutor
+    cache = os.path.join(os.path.dirname(csp.check_cache()), "pages.json")
+    with ThreadPoolExecutor(2) as pool:                  # the two scripts run while the CSP check runs here
+        a = pool.submit(run, [sys.executable, tool("gen.py"), "--check", site])
+        b = pool.submit(run, [sys.executable, tool("check_site.py"), *(["--handbook", root] if root else []),
+                              "--cache", cache, os.path.join(site, "public")])
+        faults = csp.check_tree(os.path.join(site, "public"), cache=csp.check_cache())
+        a, b = a.result(), b.result()
     for f in faults:
         print(f"csp: {f}")
     print(f"CSP: {len(faults)} faults", file=sys.stderr)

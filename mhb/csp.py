@@ -16,6 +16,8 @@ names them, so that the check knows that the beacon of Cloudflare Web Analytics 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 from html.parser import HTMLParser
@@ -234,10 +236,42 @@ def check_page(text: str, csp_value: str, url: str = ORIGIN + "/", origin: str =
     return [f"{url}: the CSP blocks {b}" for b in judge(parse_csp(csp_value), needs_html(text, url), origin)]
 
 
-def check_tree(public: str, origin: str = ORIGIN) -> list[str]:
+BUILD_META = re.compile(rb'<meta name="math3-build" content="[^"]*">')
+
+
+def check_cache() -> str:
+    """The file of what each page loads, kept from the last check: $MHB_SITE_CHECK_DIR/csp.json, by default under
+    ~/.cache/mhb/sitecheck. Only pages whose bytes (without the build mark of stamp.py) changed are parsed again."""
+    d = os.environ.get("MHB_SITE_CHECK_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "sitecheck")
+    return os.path.join(d, "csp.json")
+
+
+def _load(path: str, key: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data.get("pages", {}) if data.get("key") == key else {}
+
+
+def _save(path: str, key: str, pages: dict) -> None:
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"key": key, "pages": pages}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def check_tree(public: str, origin: str = ORIGIN, cache: str | None = None) -> list[str]:
     """The faults of the built site in `public`: for each page, what it loads (with its style sheets and scripts
     from the site) that the CSP of public/_headers blocks for its path. A fault names the first page that has it
-    and the count of pages."""
+    and the count of pages. With `cache` (a file), what each page loads is kept there, and a page with the same
+    bytes as at the last check is not parsed again."""
     hp = os.path.join(public, "_headers")
     if not os.path.exists(hp):
         return [f"{hp}: no _headers file, so the site sends no Content-Security-Policy"]
@@ -254,6 +288,9 @@ def check_tree(public: str, origin: str = ORIGIN) -> list[str]:
             assets[url] = needs_css(text, url) if u.path.endswith(".css") else needs_js(text)
         return assets[url]
 
+    key = hashlib.sha256(open(__file__, "rb").read() + origin.encode()).hexdigest()
+    old = _load(cache, key) if cache else {}
+    new: dict[str, dict] = {}
     found: dict[str, list[str]] = {}
     for dirpath, _, names in os.walk(public):
         for name in sorted(names):
@@ -266,12 +303,21 @@ def check_tree(public: str, origin: str = ORIGIN) -> list[str]:
             if not value:
                 found.setdefault("no Content-Security-Policy in _headers", []).append(rel)
                 continue
-            needs = needs_html(open(f, encoding="utf-8", errors="replace").read(), origin + path)
+            with open(f, "rb") as fh:
+                data = fh.read()
+            h = hashlib.sha256(BUILD_META.sub(b"", data)).hexdigest()
+            entry = old.get(rel)
+            if not entry or entry["h"] != h:
+                entry = {"h": h, "needs": needs_html(data.decode("utf-8", errors="replace"), origin + path)}
+            new[rel] = entry
+            needs = [tuple(n) for n in entry["needs"]]
             for directive, url in list(needs):
                 if directive in ("style-src-elem", "script-src-elem"):
                     needs += asset_needs(url.split("#")[0].split("?")[0])
             for b in judge(parse_csp(value), needs, origin):
                 found.setdefault(f"the CSP blocks {b}", []).append(rel)
+    if cache:
+        _save(cache, key, new)
     out = []
     for what, pages in sorted(found.items()):
         more = f" (and {len(pages) - 1} more pages)" if len(pages) > 1 else ""

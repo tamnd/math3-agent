@@ -306,3 +306,19 @@ def test_the_math_of_a_blurb_goes_to_katex():
     assert out == r'when <span class="tex">x^2 \equiv a \pmod p</span> has a solution, &amp; more'
     assert reader.inline_tex("costs 5 dollars") == "costs 5 dollars"
     assert "$" not in reader.meta(reader.inline_tex(r"when $x^2 \equiv a$ holds"))
+
+
+def test_mhb_check_finds_a_blurb_that_the_site_cannot_show(tmp_path):
+    """P002: the paragraph Why read it. of the plan goes to the shelf and the volume page, so its faults show in
+    mhb check and not in the check of the site at the end of a deploy."""
+    from mhb import catalogue
+    d = tmp_path / "docs" / "plan" / "roadmap"
+    d.mkdir(parents=True)
+    (d / "A-algebra.md").write_text(
+        "### A1 Good\n\n**Why read it.** The group $\\mathrm{GL}_n$ and $x^{2}$ are fine, and \\$5 is a price.\n\n"
+        "### A2 Bad\n\n**Why read it.** A lone $x and $\\frac{1}{2$ and \\mathbb{Z} and a — dash.\n",
+        encoding="utf-8")
+    faults = catalogue.blurb_faults(str(tmp_path))
+    assert {line for _, line, _ in faults} == {7}
+    msgs = " | ".join(m for _, _, m in faults)
+    assert "no partner" in msgs and "TeX outside" in msgs and "em dash" in msgs

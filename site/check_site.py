@@ -23,6 +23,8 @@ It fails on:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import sys
@@ -122,7 +124,12 @@ class Page(HTMLParser):
                 self.prose.append(data)
 
 
-def local_target(root: Path, page: Path, ref: str) -> Path | None:
+def local_target(root: Path, page: Path, ref: str, memo: dict | None = None) -> Path | None:
+    """The file of the site that a link names (root is resolved), or None for a link to another site."""
+    path = ref.split("#", 1)[0].split("?", 1)[0]
+    key = path if path.startswith("/") else (page.parent, path)
+    if memo is not None and key in memo and "://" not in ref:
+        return memo[key]
     u = urlparse(ref)
     if u.scheme or u.netloc or ref.startswith(("#", "mailto:")):
         return None
@@ -130,9 +137,11 @@ def local_target(root: Path, page: Path, ref: str) -> Path | None:
     if not path:
         return None
     base = root if path.startswith("/") else page.parent
-    target = (base / path.lstrip("/")).resolve()
+    target = Path(os.path.normpath(base / path.lstrip("/")))
     if path.endswith("/"):
         target = target / "index.html"
+    if memo is not None:
+        memo[key] = target
     return target
 
 
@@ -142,56 +151,112 @@ def reader_page(rel: Path) -> bool:
     return bool(parts) and (parts[0] == "read" or len(parts) > 1 and parts[1] == "read")
 
 
+BUILD_META = re.compile(rb'<meta name="math3-build" content="[^"]*">')
+VOLATILE = re.compile(rb'<meta name="math3-build" content="[^"]*">|\?v=[0-9a-f]{6,}')
+
+
+def page_key(data: bytes) -> str:
+    """The hash of a page without the mark of its build (stamp.py) and the hashes in its links (fingerprint.py):
+    a new build or a changed style sheet does not make each page new. The links are checked on each run."""
+    return hashlib.sha256(VOLATILE.sub(b"", data)).hexdigest()
+
+
+def read_page(rel: Path, html: str, banned) -> dict:
+    """What the check finds in one page by itself: its faults, its ids and its links."""
+    p = Page()
+    p.feed(html)
+    out = list(p.problems)
+    if not p.lang:
+        out.append("no lang on <html>")
+    if not p.title:
+        out.append("no <title>")
+    if not p.main:
+        out.append("no <main>")
+    if p.svg_img != p.svg_title:
+        out.append("an SVG with role=img has no <title>")
+    text = " ".join(p.text)
+    if re.search(r"\$[^$\s]", " ".join(p.prose)):
+        out.append("a dollar sign of TeX in the text")
+    for ch, name in DASHES.items():
+        if ch in text:
+            out.append(f"{name} in the text")
+    for rx, word in [] if reader_page(rel) else banned:
+        if rx.search(text):
+            out.append(f"banned word '{word}'")
+    return {"faults": out, "ids": sorted(p.ids), "refs": list(p.refs), "links": fingerprint.links(html)}
+
+
+def load_cache(path: str, key: str) -> dict:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data.get("pages", {}) if data.get("key") == key else {}
+
+
+def save_cache(path: str, key: str, pages: dict) -> None:
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(f"{path}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"key": key, "pages": pages}), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as e:
+        print(f"check_site: the cache is not written: {e}", file=sys.stderr)
+
+
 def main() -> int:
     args = sys.argv[1:]
     handbook = os.environ.get("MHB_ROOT", "")
-    if "--handbook" in args:
-        i = args.index("--handbook")
-        handbook = args[i + 1]
-        del args[i:i + 2]
+    cache = os.environ.get("MHB_SITE_CHECK_CACHE", "")
+    for flag in ("--handbook", "--cache"):
+        if flag in args:
+            i = args.index(flag)
+            if flag == "--handbook":
+                handbook = args[i + 1]
+            else:
+                cache = args[i + 1]
+            del args[i:i + 2]
     banned = banned_words(handbook)
     root = Path(args[0] if args else "public").resolve()
+    here = Path(__file__).resolve().parent
+    key = hashlib.sha256(b"".join((here / f).read_bytes() for f in ("check_site.py", "fingerprint.py"))
+                         + "\0".join(w for _, w in banned).encode()).hexdigest()
+    old = load_cache(cache, key) if cache else {}
+    new: dict[str, dict] = {}
     faults: list[str] = []
     pages = sorted(root.rglob("*.html"))
     ids: dict[Path, set[str]] = {}
     links: list[tuple[str, Path, str]] = []
-    memo: dict[Path, str] = {}
+    memo: dict = {}
+    exists: dict[Path, bool] = {}
+    targets: dict = {}
+    read = 0
     for page in pages:
         rel = page.relative_to(root)
-        p = Page()
-        html = page.read_text()
-        p.feed(html)
-        for ref in fingerprint.stale(root, page, html, memo):
+        data = page.read_bytes()
+        h, raw = page_key(data), hashlib.sha256(BUILD_META.sub(b"", data)).hexdigest()
+        entry = old.get(str(rel))
+        if not entry or entry.get("h") != h:
+            entry = {"h": h, "raw": raw, **read_page(rel, data.decode("utf-8", errors="replace"), banned)}
+            read += 1
+        elif entry.get("raw") != raw:                    # only the hashes in its links changed
+            entry = {**entry, "raw": raw, "links": fingerprint.links(data.decode("utf-8", errors="replace"))}
+        new[str(rel)] = entry
+        for ref in fingerprint.stale(root, page, entry["links"], memo):
             faults.append(f"{rel}: the link {ref} does not carry the hash of its file (fingerprint.py)")
-        for prob in p.problems:
-            faults.append(f"{rel}: {prob}")
-        if not p.lang:
-            faults.append(f"{rel}: no lang on <html>")
-        if not p.title:
-            faults.append(f"{rel}: no <title>")
-        if not p.main:
-            faults.append(f"{rel}: no <main>")
-        if p.svg_img != p.svg_title:
-            faults.append(f"{rel}: an SVG with role=img has no <title>")
-        ids[page.resolve()] = p.ids
-        text = " ".join(p.text)
-        if re.search(r"\$[^$\s]", " ".join(p.prose)):
-            faults.append(f"{rel}: a dollar sign of TeX in the text")
-        for ch, name in DASHES.items():
-            if ch in text:
-                faults.append(f"{rel}: {name} in the text")
-        for rx, word in [] if reader_page(rel) else banned:
-            if rx.search(text):
-                faults.append(f"{rel}: banned word '{word}'")
-        for ref in p.refs:
-            target = local_target(root, page, ref)
-            if target and not target.exists():
+        faults += [f"{rel}: {f}" for f in entry["faults"]]
+        ids[page] = set(entry["ids"])
+        for ref in entry["refs"]:
+            target = local_target(root, page, ref, targets)
+            if target and target not in exists:
+                exists[target] = target.exists()
+            if target and not exists[target]:
                 faults.append(f"{rel}: broken link {ref}")
             elif "#" in ref and len(ref.split("#", 1)[1]) > 0 and (target or ref.startswith("#")):
-                links.append((str(rel), target or page.resolve(), ref))     # a page of the site: its ids are known
+                links.append((str(rel), target or page, ref))     # a page of the site: its ids are known
     for rel, target, ref in links:
         frag = unquote(ref.split("#", 1)[1])
-        if target.suffix == ".html" and target.resolve() in ids and frag not in ids[target.resolve()]:
+        if target.suffix == ".html" and target in ids and frag not in ids[target]:
             faults.append(f"{rel}: the link {ref} names no id of its page")
     for css in sorted(root.rglob("*.css")):
         for ref in re.findall(r"url\(([^)]+)\)", css.read_text()):
@@ -199,9 +264,12 @@ def main() -> int:
             target = local_target(root, css, ref)
             if target and not target.exists():
                 faults.append(f"{css.relative_to(root)}: broken url {ref}")
+    if cache:
+        save_cache(cache, key, new)
     for f in faults:
         print(f)
-    print(f"checked {len(pages)} pages: {len(faults)} faults")
+    print(f"checked {len(pages)} pages ({read} read, {len(pages) - read} unchanged since the last check): "
+          f"{len(faults)} faults")
     return 1 if faults else 0
 
 

@@ -70,13 +70,20 @@ def stamp(root: Path) -> tuple[int, int]:
     return pages, links
 
 
-def stale(root: Path, page: Path, text: str, memo: dict) -> list[str]:
-    """The links of a page to a style sheet or a script that do not carry the hash of the file."""
+def links(text: str) -> list[tuple[str, str]]:
+    """The links of a page to a style sheet or a script: (path, query)."""
+    return [(m.group("path"), m.group("query") or "") for m in LINK.finditer(text)]
+
+
+def stale(root: Path, page: Path, text: str | list, memo: dict) -> list[str]:
+    """The links of a page (its text, or its links()) to a style sheet or a script that do not carry the hash of
+    the file."""
+    root = root.resolve()
     out = []
-    for m in LINK.finditer(text):
-        q = want(root.resolve(), page, m.group("path"), memo)
-        if q is not None and (m.group("query") or "") != q:
-            out.append(f'{m.group("path")}{m.group("query") or ""}')
+    for path, query in links(text) if isinstance(text, str) else text:
+        q = want(root, page, path, memo)
+        if q is not None and query != q:
+            out.append(f"{path}{query}")
     return out
 
 
