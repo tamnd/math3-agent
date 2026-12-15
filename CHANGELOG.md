@@ -8,6 +8,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 - W007 (a warning): a box title with a subscript outside `$...$` and backticks, as `(The group S_4)`. The PDF printed the underscore in 15 titles (fixed in handbook #1046); the scan of main for this rule found 3 more, fixed in handbook #1050 before this release. A new rule of a check starts as a warning and comes with the scan of main, so that a release is never the first place where it fires.
 
+### Fixed
+
+- A figure label that is a word of the front matter of a sidecar (the label "source" of F4 `f4-ide-cache`) is a label again. `source` is the front matter only when its value is a path, and `source_hash` only when its value is a hash. Before, the entry `source: mã nguồn` was dropped, so the Vietnamese picture kept "source" and I006 asked for an entry that was already there.
+
 ## [0.2.21] - 2026-12-16
 
 ### Added

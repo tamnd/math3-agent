@@ -78,6 +78,9 @@ def test_a_sidecar_keeps_words_as_words(tmp_path):
                  encoding="utf-8")
     assert i18n.load(str(p)) == {"true": "đúng", "no": "không", "one line": "một dòng", "7": "bảy"}
     assert i18n.load(str(tmp_path / "none.yaml")) == {}
+    p.write_text("source: mã nguồn\nsource_hash: af2b40ee\ntranslator: agent\ncompiled: đã biên dịch\n",
+                 encoding="utf-8")
+    assert i18n.load(str(p)) == {"source": "mã nguồn", "compiled": "đã biên dịch"}
     assert i18n.sidecar("/r", "vi", "/r/figs/S11/s11-a.py") == "/r/i18n/vi/figs/S11/s11-a.yaml"
 
 

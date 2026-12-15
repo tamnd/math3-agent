@@ -22,7 +22,9 @@ A label is the text of a TikZ node, without the font switches in front of it (\\
 labels are the texts of the figure (titles, axis labels, legends, annotations) as it is saved.
 
 The sidecar is read with all values as text, so true, no and 7 stay words, and the keys of the front matter of a
-translated file (source, source_hash, translator, reviewed_by) may sit at the top of it.
+translated file (source, source_hash, translator, reviewed_by) may sit at the top of it. A figure label that is one
+of these words is still a label: `source: mã nguồn` translates the label "source", while `source: figs/F4/x.py` is
+the front matter (is_meta).
 """
 
 from __future__ import annotations
@@ -56,7 +58,18 @@ def load(path: str) -> dict[str, str]:
     if not isinstance(data, dict):
         raise ValueError(f"{path}: a sidecar is a map of English labels to their translations")
     return {norm(k): v.strip() for k, v in data.items()
-            if k not in META and isinstance(v, str) and v.strip()}
+            if isinstance(v, str) and v.strip() and not is_meta(k, v.strip())}
+
+
+def is_meta(key: str, value: str) -> bool:
+    """Whether an entry of a sidecar is a key of the front matter, not a label. A figure may have the label
+    "source" (f4-ide-cache), so `source` is the front matter only when its value is a path (figs/F4/x.py), and
+    `source_hash` only when its value is a hash."""
+    if key == "source":
+        return "/" in value or value.endswith((".py", ".md", ".yaml"))
+    if key == "source_hash":
+        return re.fullmatch(r"[0-9a-f]{6,64}", value) is not None
+    return key in META
 
 
 def norm(s: str) -> str:
