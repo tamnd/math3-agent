@@ -103,7 +103,10 @@ def seed_dir(volume_dir: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- the output key
-_PDF_VOLATILE = re.compile(rb"/(?:CreationDate|ModDate) *\([^)]*\)|/ID *\[[^\]]*\]")
+# the dates of a PDF, and its /ID: two strings, written by xdvipdfmx as binary literals that can hold "]" and escaped
+# parentheses, or as hex
+_PDF_VOLATILE = re.compile(rb"/(?:CreationDate|ModDate) *\((?:[^\\()]|\\.)*\)"
+                           rb"|/ID *\[ *(?:(?:\((?:[^\\()]|\\.)*\)|<[0-9A-Fa-f\s]*>) *){2}\]", re.S)
 _VARIANT = re.compile(r"\.([a-z]{2,3}(?:-[a-z]+)?)\.(?:pdf|svg|png)$")
 
 
@@ -115,7 +118,7 @@ def figure_bytes(path: str) -> bytes:
     data = open(path, "rb").read()
     if not path.endswith(".pdf"):
         return data
-    i = data.rfind(b"/M3Figure ")
+    i = data.find(b"/M3Figure ")             # the first record: a figure may have had more than one
     if i >= 0 and (j := data.rfind(b"%%EOF", 0, i)) >= 0:
         data = data[:j]
     return _PDF_VOLATILE.sub(b"", data)

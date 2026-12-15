@@ -147,14 +147,14 @@ def soft_notes(soft: list) -> list[str]:
     return out + [f"- {d.path}: {d.msg}" for d in soft]
 
 
-def build_files(book, vols, version: str, out: str, date: str = "") -> tuple[list[dict], list]:
+def build_files(book, vols, version: str, out: str, date: str = "", jobs: int = 0) -> tuple[list[dict], list]:
     """Build the English PDF and EPUB of the volumes into `out` with `mhb build` (and its cache), and copy each file
     to its stable name in `out`. Return a row for the notes for each volume, and the files. A failed build stops
     with SystemExit. translations() builds the other languages."""
     from .__main__ import main
     os.makedirs(out, exist_ok=True)
     cmd = ["build", "--root", book.root, "--volume", ",".join(v.code for v in vols), "--version", version,
-           "--out", out, *(["--date", date] if date else [])]
+           "--out", out, *(["--date", date] if date else []), *(["--jobs", str(jobs)] if jobs else [])]
     rc = main(cmd)
     rp = os.path.join(out, "report.json")
     report = json.load(open(rp)) if os.path.exists(rp) else {}
@@ -239,8 +239,8 @@ def cmd_release(args) -> int:
     out = os.path.join(root, ".cache", "release", version)
     shutil.rmtree(out, ignore_errors=True)
     print(f"mhb release {tag}: build {', '.join(v.code for v in vols)}", file=sys.stderr)
-    rows, files = build_files(book, vols, version, out)
-    langs = translations(root, vols, out, version, files)
+    rows, files = build_files(book, vols, version, out, jobs=args.jobs)
+    langs = translations(root, vols, out, version, files, jobs=args.jobs)
     nf = write_notes(tag, commit, rows, args.repo, out, langs, soft)
     print(open(nf, encoding="utf-8").read())
     if args.dry_run:
@@ -251,7 +251,7 @@ def cmd_release(args) -> int:
 
 
 def translations(root: str, vols: list, out: str, version: str, files: list[str],
-                 only: set[str] | None = None) -> list[dict]:
+                 only: set[str] | None = None, jobs: int = 0) -> list[dict]:
     """Build the volumes that are whole in each active or released language, copy their files to stable names in
     `out` and add them to `files`. The result has one entry per language other than English, for the notes. With
     `only`, a set of tags in lower case, the other languages are left out."""
@@ -289,7 +289,7 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
         d = os.path.join(out, lang.tag.lower())
         print(f"mhb release: build {', '.join(ok)} in {lang.tag}", file=sys.stderr)
         rc = main(["build", "--root", root, "--volume", ",".join(ok), "--version", version, "--out", d,
-                   "--lang", lang.tag])
+                   "--lang", lang.tag, *(["--jobs", str(jobs)] if jobs else [])])
         if rc != 0:
             raise SystemExit(f"mhb release: a build in {lang.tag} failed; see the lines above")
         report = json.load(open(os.path.join(d, "report.json")))
@@ -313,3 +313,5 @@ def add_parser(sub, common) -> None:
     r.add_argument("--volume", default="all", help="the volumes to publish (default all with written chapters)")
     r.add_argument("--repo", default=DEFAULT_REPO, help=f"the GitHub repository (default {DEFAULT_REPO})")
     r.add_argument("--dry-run", action="store_true", help="build and write the notes, but publish nothing")
+    r.add_argument("--jobs", type=int, default=0, help="the books built at once (default $MHB_JOBS, else the cores "
+                   "less two)")

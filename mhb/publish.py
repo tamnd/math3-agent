@@ -596,12 +596,13 @@ def books_step(args, run: Run) -> dict:
         prune_releases(os.path.dirname(out), keep=version)
         try:
             if any(x.state == "source" for x in langs):
-                rows, files = release.build_files(book, vols, version, out)
+                rows, files = release.build_files(book, vols, version, out, jobs=args.jobs)
                 done = ", ".join(f"{x['code']} {'cached' if x['cached'] else 'built'}" for x in rows)
                 run.note("books", f"en {version}: {done or 'none'}")
             others = {x.tag.lower() for x in langs if x.state != "source"}
             if others:
-                lang_rows = release.translations(hb_dir, vols, out, version, files, only=others)
+                lang_rows = release.translations(hb_dir, vols, out, version, files, only=others,
+                                                 jobs=args.jobs)
         except SystemExit as e:
             raise Stop(FAULT, str(e)) from e
         for g in lang_rows:
@@ -729,6 +730,8 @@ def remote_args(args) -> list[str]:
         out += ["--release", args.release]
     if args.no_books:
         out.append("--no-books")
+    if args.jobs:
+        out += ["--jobs", str(args.jobs)]
     return out
 
 
@@ -903,11 +906,11 @@ def prune_caches(state: str, rid: str) -> int:
     except ValueError:
         return 0
     freed = 0
-    from . import figs
-    from .__main__ import books_store
-    builds = glob.glob(os.path.join(state, "handbook", ".cache", "build", "*"))   # mhb 0.2.20 and before
-    builds += [d for d in glob.glob(os.path.join(books_store(), "*")) if os.path.basename(d) != "aux"]
-    for d in builds:
+    from . import bookstore, figs
+    with contextlib.suppress(ValueError):      # the books: least recently used first, under a size cap
+        freed += bookstore.prune(before=cutoff, keep_after=datetime.datetime.strptime(
+            rid, "%Y%m%d-%H%M%S").timestamp())
+    for d in glob.glob(os.path.join(state, "handbook", ".cache", "build", "*")):   # mhb 0.2.20 and before
         if os.path.isdir(d) and os.path.getmtime(d) < cutoff:
             freed += sum(os.path.getsize(f) for f in glob.glob(os.path.join(d, "**"), recursive=True)
                          if os.path.isfile(f))
@@ -939,6 +942,8 @@ def add_parser(sub, common) -> None:
                    help="active (English and each language that is not planned), or a list as en,vi")
     p.add_argument("--volume", default="all", help="the volumes of the books (default all with written chapters)")
     p.add_argument("--no-books", action="store_true", help="skip the PDF and the EPUB (not with --release)")
+    p.add_argument("--jobs", type=int, default=0, help="the books built at once (default $MHB_JOBS, else the cores "
+                   "less two)")
     p.add_argument("--no-verify", action="store_true", help="skip the checks over HTTPS after the deploy")
     p.add_argument("--ref", default="main", help="the branch, tag or commit of the handbook (default main)")
     p.add_argument("--site-ref", default="main", help="the branch, tag or commit of tamnd/math3 (default main)")

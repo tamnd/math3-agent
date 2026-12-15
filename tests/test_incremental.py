@@ -19,22 +19,35 @@ SETS = "content/Y1-counting/01-small-numbers/01-sets.md"
 
 @pytest.fixture
 def builds(monkeypatch):
-    """Fake tectonic and pandoc for the books: each build writes main.pdf and main.epub and is counted."""
+    """Fake pandoc and tectonic for the books: prepare() gives the Markdown as the source, and each run of tectonic
+    (compile_pdf) writes main.pdf, each run of pandoc for the EPUB writes main.epub; the runs of tectonic are
+    counted."""
+    from mhb import fonts
     made: list[str] = []
 
-    def fake_pdf(book, v, md, outdir, version, date, pdf=True, seed=""):
+    def fake_prepare(book, v, md, outdir, version, date, log=None):
         os.makedirs(outdir, exist_ok=True)
-        open(os.path.join(outdir, "main.pdf"), "w").write(f"{v.code} {version}")
+        return {"pandoc_s": 0}, {"tex/body.tex": md, "cover": b"png"}
+
+    def fake_pdf(book, v, outdir, seed=""):
+        open(os.path.join(outdir, "main.pdf"), "w").write(f"{v.code} {open(os.path.join(outdir, 'version')).read()}")
         made.append(v.code)
         return {"ok": True, "pages": 3}
 
-    def fake_epub(book, v, md, outdir, version, date):
-        open(os.path.join(outdir, "main.epub"), "w").write(f"{v.code} {version}")
+    def fake_epub_prepare(book, v, md, outdir, version, date, cover=None):
+        open(os.path.join(outdir, "version"), "w").write(version)
+        return {"epub/epub.md": md}
+
+    def fake_epub(book, v, outdir):
+        open(os.path.join(outdir, "main.epub"), "w").write(f"{v.code}")
         return {"epub_ok": True}
 
-    monkeypatch.setattr(latex, "build", fake_pdf)
-    monkeypatch.setattr(epub, "build", fake_epub)
+    monkeypatch.setattr(latex, "prepare", fake_prepare)
+    monkeypatch.setattr(latex, "compile_pdf", fake_pdf)
+    monkeypatch.setattr(epub, "prepare", fake_epub_prepare)
+    monkeypatch.setattr(epub, "compile_epub", fake_epub)
     monkeypatch.setattr(latex, "pdf_pages", lambda path: 3)
+    monkeypatch.setattr(fonts, "ensure_fonts", lambda: None)
     return made
 
 
@@ -73,15 +86,89 @@ def test_a_release_after_a_change_of_one_chapter_builds_one_book(handbook, build
     assert line.startswith("books: 1 rebuilt, 1 reused;")
 
 
-def test_a_change_of_the_builder_builds_again(handbook, builds, monkeypatch):
+def test_a_change_of_mhb_with_the_same_sources_builds_no_book(handbook, builds, monkeypatch):
+    """A new mhb changes the input key of every volume (the modules that make the books are in it), so the build
+    writes the sources again; they are the same, so the output key finds the books and tectonic does not run."""
     from mhb import __main__ as cli
     root = handbook()
     release_run(root, "0.1.0")
     builds.clear()
     cli.book_builder_hash.cache_clear()
-    monkeypatch.setattr(cli, "book_builder_hash", lambda: "another template")
+    monkeypatch.setattr(cli, "book_builder_hash", lambda: "a new mhb")
+    rows, line = release_run(root, "0.1.1")
+    assert builds == [] and line.startswith("books: 0 rebuilt, 2 reused;")
+    assert release_run(root, "0.1.2")[1].startswith("books: 0 rebuilt, 2 reused;")    # and the input key is linked
+
+
+def test_a_change_of_the_templates_builds_every_book(handbook, builds, monkeypatch):
+    from mhb import __main__ as cli
+    from mhb import bookstore
+    root = handbook()
+    release_run(root, "0.1.0")
+    builds.clear()
+    cli.book_builder_hash.cache_clear()
+    monkeypatch.setattr(cli, "book_builder_hash", lambda: "a new math3.sty")
+    monkeypatch.setattr(bookstore, "assets_hash", lambda: "a new math3.sty")
     release_run(root, "0.1.1")
     assert sorted(builds) == ["Y1", "Y2"]
+
+
+def test_a_change_of_the_source_builds_again(handbook, builds, monkeypatch):
+    """The other way round: the same Markdown, but pandoc gives another body.tex (a new fix in prepare())."""
+    from mhb import __main__ as cli
+    root = handbook()
+    release_run(root, "0.1.0")
+    builds.clear()
+    cli.book_builder_hash.cache_clear()
+    monkeypatch.setattr(cli, "book_builder_hash", lambda: "a new latex.py")
+    inner = latex.prepare
+
+    def other(book, v, md, *a, **k):
+        info, parts = inner(book, v, md, *a, **k)
+        return info, {**parts, "tex/body.tex": parts["tex/body.tex"] + ("%" if v.code == "Y1" else "")}
+
+    monkeypatch.setattr(latex, "prepare", other)
+    release_run(root, "0.1.1")
+    assert builds == ["Y1"]
+
+
+def test_one_failed_book_does_not_stop_the_others(handbook, builds, monkeypatch, capsys):
+    """A volume whose build fails (tectonic, or an exception in mhb) is reported; the others are built and kept."""
+    from mhb import bookstore
+    from mhb.__main__ import main
+    inner = latex.compile_pdf
+
+    def broken(book, v, outdir, seed=""):
+        if v.code == "Y1":
+            raise RuntimeError("a bug in the build of Y1")
+        return inner(book, v, outdir, seed)
+
+    monkeypatch.setattr(latex, "compile_pdf", broken)
+    root = handbook()
+    out = os.path.join(root, "out")
+    assert main(["build", "--root", root, "--version", "0.1.0", "--out", out, "--jobs", "2"]) == 1
+    err = capsys.readouterr().err
+    assert builds == ["Y2"] and "a bug in the build of Y1" in err
+    assert "1 built, 0 from the store, 1 failed: Y1" in err
+    assert "a bug in the build of Y1" in open(os.path.join(out, "Y1", "build.log")).read()
+    report = json.load(open(os.path.join(out, "report.json")))
+    assert report["Y1"]["ok"] is False and report["Y2"]["ok"] is True
+    assert len([d for d in os.listdir(bookstore.root()) if d not in ("keys", "aux")]) == 1   # Y2 only
+    builds.clear()
+    monkeypatch.setattr(latex, "compile_pdf", inner)
+    assert main(["build", "--root", root, "--version", "0.1.0", "--out", out]) == 0
+    assert builds == ["Y1"]
+
+
+def test_a_failed_tectonic_keeps_nothing_in_the_store(handbook, builds, monkeypatch):
+    from mhb.__main__ import main
+    monkeypatch.setattr(latex, "compile_pdf", lambda book, v, outdir, seed="": builds.append(v.code) or {"ok": False,
+                        "error": "! Undefined control sequence."})
+    root = handbook()
+    out = os.path.join(root, "out")
+    assert main(["build", "--root", root, "--version", "0.1.0", "--out", out]) == 1
+    assert main(["build", "--root", root, "--version", "0.1.0", "--out", out]) == 1
+    assert sorted(builds) == ["Y1", "Y1", "Y2", "Y2"]
 
 
 def test_the_cache_line_counts_the_figures_and_the_pages(monkeypatch):
@@ -143,14 +230,14 @@ def test_the_books_build_at_the_same_time(handbook, builds, monkeypatch):
 
     from mhb.__main__ import main
     seen: set[int] = set()
-    inner = latex.build
+    inner = latex.compile_pdf
 
     def slow(*a, **k):
         seen.add(threading.get_ident())
         time.sleep(0.2)
         return inner(*a, **k)
 
-    monkeypatch.setattr(latex, "build", slow)
+    monkeypatch.setattr(latex, "compile_pdf", slow)
     root = handbook()
     out = os.path.join(root, "out")
     assert main(["build", "--root", root, "--version", "0.1.0", "--out", out, "--jobs", "2"]) == 0
