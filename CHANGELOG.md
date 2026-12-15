@@ -4,7 +4,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
-## [0.2.21] - 2026-12-15
+## [0.2.21] - 2026-12-16
 
 ### Added
 
@@ -21,6 +21,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - A store of the pages that KaTeX rendered (`site/tex.mjs`, `$MHB_TEX_DIR`): a page that did not change is not rendered again.
 
 ### Changed
+
 - `mhb check` keeps its result by a key of all that it reads. A second check with nothing changed takes the result from the store (`$MHB_CHECK_DIR`, else `~/.cache/mhb/check`). The faults of style and prose are kept file by file, so a check after a change to one chapter reads the style of that chapter only. `MHB_NO_CHECK_CACHE=1` checks all again.
 - `mhb check` reads the imports of each helper of the figures once, not once per figure. This part took 180 s of a check of 330 s.
 - The check of the site and the CSP check read again only the pages whose bytes changed. A page whose only change is the hash of a style sheet or a script is not read again: only its links are checked.
@@ -34,8 +35,6 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - v0.1.10 built all 30 English books again, though most did not change. Three parts of the old key changed for every volume: the modules of mhb in the key (0.2.19 changed `cover.py` for the site and the banned words of the check, and no book prints either), `content/series.yaml` (the list of volumes of the edition grew), and the bytes of every figure (new dates, a new `/ID` and a new record of `mhb figs` from 0.2.17, while the drawings were the same). The keys now leave out the dates, the `/ID` and the record of a figure, the input key takes only the title, author and license of `series.yaml`, and the output key makes a change of mhb that writes the same sources harmless. The first run of 0.2.21 builds every book once, as the store is new. The `/ID` of xdvipdfmx is binary and can hold a `]`; a pattern that stops at the first `]` missed those, and left 62 of the 127 figures of S1 different.
 - The fallback fonts are also looked for in the tectonic cache under `$XDG_CACHE_HOME` and `$TECTONIC_CACHE_DIR`. With another `XDG_CACHE_HOME`, mhb found no fallback font, so the sources of a book depended on what other jobs had put in `~/.cache` (a `∎` with or without `\mhbfb`), and the same books were built again.
 - The theme of the code style is written whole (a temporary file and a rename), so builds in parallel never read half a file.
-
-### Fixed
 - The I002 check of a translated volume finds the home of a concept again. In a translated book the home of a concept is the translated file (`i18n/vi/...`), and the check looked it up by the English path, so it never warned that a home has no bold term in the language. The check now maps the translated path back to the English path. A bold text that is the term of the language or one of its forms counts at the home whatever its length: the index takes a bold text of at most 6 words as a term, so a long vi term, as "phân tích ra thừa số nguyên tố", gave no match before. On the vi text of the handbook of 2026-12-15 the check gives 2 new warnings, both in D1 Chapter 13 (coloring, edge-coloring).
 
 ## [0.2.20] - 2026-12-15
