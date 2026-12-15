@@ -170,3 +170,56 @@ def test_each_link_to_a_style_sheet_or_a_script_carries_the_hash_of_its_file(tmp
     assert out.returncode == 1 and f"/css/math3.css?v={h} does not carry the hash" in out.stdout
     subprocess.run(fp, check=True, capture_output=True)
     assert f"math3.css?v={h}" not in (pub / "about" / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_check_of_the_site_reads_again_only_the_pages_that_changed(tmp_path):
+    """With --cache, a page whose bytes are the same as at the last check is not parsed again. The mark of the build
+    (stamp.py) and the hashes in the links (fingerprint.py) do not make a page new, but a link that does not carry
+    the hash of its file is a fault on each run."""
+    pub = tmp_path / "public"
+    (pub / "css").mkdir(parents=True)
+    (pub / "css" / "math3.css").write_text("body { color: #111; }\n", encoding="utf-8")
+    page = ('<!doctype html><html lang="en"><head><meta name="math3-build" content="{b}"><title>T</title>'
+            '<link rel="stylesheet" href="/css/math3.css"></head><body><main id="top">{t}</main></body></html>')
+    (pub / "index.html").write_text(page.format(b="1", t="One"), encoding="utf-8")
+    (pub / "two.html").write_text(page.format(b="1", t='<a href="/#top">top</a>'), encoding="utf-8")
+    fp = [sys.executable, website.tool("fingerprint.py"), str(pub)]
+    check = [sys.executable, website.tool("check_site.py"), "--cache", str(tmp_path / "c" / "pages.json"), str(pub)]
+    subprocess.run(fp, check=True, capture_output=True)
+    out = subprocess.run(check, capture_output=True, text=True)
+    assert out.returncode == 0 and "(2 read, 0 unchanged" in out.stdout, out.stdout
+    for name in ("index.html", "two.html"):                         # a new build: only the mark changes
+        f = pub / name
+        f.write_text(f.read_text(encoding="utf-8").replace('content="1"', 'content="2"'), encoding="utf-8")
+    out = subprocess.run(check, capture_output=True, text=True)
+    assert out.returncode == 0 and "(0 read, 2 unchanged" in out.stdout, out.stdout
+    (pub / "css" / "math3.css").write_text("body { color: #222; }\n", encoding="utf-8")
+    out = subprocess.run(check, capture_output=True, text=True)    # the old hash is still found
+    assert out.returncode == 1 and out.stdout.count("does not carry the hash") == 2, out.stdout
+    subprocess.run(fp, check=True, capture_output=True)
+    out = subprocess.run(check, capture_output=True, text=True)
+    assert out.returncode == 0 and "(0 read, 2 unchanged" in out.stdout, out.stdout
+    (pub / "index.html").write_text(page.format(b="2", t="One").replace("top", "up"), encoding="utf-8")
+    subprocess.run(fp, check=True, capture_output=True)
+    out = subprocess.run(check, capture_output=True, text=True)    # the id that two.html names is gone
+    assert out.returncode == 1 and "two.html: the link /#top names no id of its page" in out.stdout
+    assert "(1 read, 1 unchanged" in out.stdout
+
+
+def test_the_csp_check_keeps_what_each_page_loads(tmp_path):
+    """csp.check_tree with a cache parses only the pages that changed, and still judges each page by _headers."""
+    from mhb import csp
+    pub = tmp_path / "public"
+    pub.mkdir()
+    (pub / "_headers").write_text("/*\n  Content-Security-Policy: default-src 'self'\n", encoding="utf-8")
+    page = '<!doctype html><html><head><meta name="math3-build" content="{}"></head><body>{}</body></html>'
+    (pub / "index.html").write_text(page.format("1", '<img src="/a.png">'), encoding="utf-8")
+    cache = str(tmp_path / "csp.json")
+    assert csp.check_tree(str(pub), cache=cache) == []
+    (pub / "index.html").write_text(page.format("2", '<img src="/a.png">'), encoding="utf-8")
+    assert csp.check_tree(str(pub), cache=cache) == []
+    (pub / "index.html").write_text(page.format("2", '<img src="https://example.org/a.png">'), encoding="utf-8")
+    assert csp.check_tree(str(pub), cache=cache) != []
+    (pub / "_headers").write_text("/*\n  Content-Security-Policy: default-src 'self' https://example.org\n",
+                                  encoding="utf-8")
+    assert csp.check_tree(str(pub), cache=cache) == []

@@ -161,6 +161,15 @@ def _pictures(book: Book, code: str, diags: Diags):
                    f"run mhb figs --volume {code}, and commit the pictures")
 
 
+def _blurbs(book: Book, diags: Diags):
+    """P002: a blurb of the plan that the site cannot show (catalogue.blurb_faults), found here and not by the check
+    of the site at the end of a deploy."""
+    from . import catalogue
+    for rel, line, msg in catalogue.blurb_faults(book.root):
+        diags.fault(rel, line, 0, "P002", f"the blurb of the plan: {msg}",
+                    "the site shows Why read it. on the shelf and the volume page; write the math as $...$")
+
+
 def _released(book: Book, diags: Diags):
     """R003: each label of .mhb/labels-released.txt is still defined."""
     rel = ".mhb/labels-released.txt"
@@ -272,6 +281,7 @@ def check(book: Book, codes: list[str] | None = None, web_pages: bool = True) ->
         web(book, codes, book.diags)
     _released(book, book.diags)
     languages.check_strings(book.root, book.diags)
+    _blurbs(book, book.diags)
     if codes is None:
         _uncited(book, cited, book.diags)
         _records(book, book.diags)

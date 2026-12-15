@@ -13,7 +13,8 @@ decorated function, named in the decorator. Files whose names start with "_" are
 The TikZ figures of a volume are compiled in one standalone document with Tectonic, one figure per page. pdfseparate
 splits the pages into <name>.pdf, and pdftocairo makes <name>.svg. The cache keeps <name>.hash, the sha256 of the
 program, of the helpers of its folder, of the preamble and of the library, so a figure is drawn again only when one
-of them changes.
+of them changes. Each drawing also goes to a store outside the clone, keyed by that hash (store_dir()), so that
+each clone of the handbook on a computer takes the figures that did not change from there.
 
 The picture beside the program, figs/<code>/<name>.svg, is the SVG of the cache made small (numbers rounded) and
 stamped with a <metadata id="m3-figure"> element: the name, the source path, the function, the labels of the
@@ -118,6 +119,65 @@ def cache_dir(root: str, code: str) -> str:
     return os.path.join(root, ".cache", "figs", code)
 
 
+def store_dir() -> str:
+    """The store of drawn figures that every clone of the handbook on this computer shares: $MHB_FIG_DIR, else
+    $XDG_CACHE_HOME/mhb/figs (~/.cache/mhb/figs). An entry is <stamp[:2]>/<stamp>/ with the drawing (fig.pdf, fig.svg
+    or fig.png) as the program gave it, before the record of the labels goes into the PDF. The stamp has the name of
+    the figure, its program and helpers, the preamble, mhb.figlib and the renderer, so a clone that is new, or that
+    lost its .cache/, takes each figure that did not change from the store."""
+    return os.environ.get("MHB_FIG_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "figs")
+
+
+FIG_EXTS = (".pdf", ".svg", ".png")
+
+
+def to_store(base: str, key: str) -> None:
+    """Keep the drawing base.pdf/.svg/.png under its stamp in the store (once; a failure to write is no fault)."""
+    d = os.path.join(store_dir(), key[:2], key)
+    have = [e for e in FIG_EXTS if os.path.exists(base + e)]
+    if os.path.isdir(d) or not have:
+        return
+    try:
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=".new-", dir=os.path.dirname(d))
+        for e in have:
+            shutil.copyfile(base + e, os.path.join(tmp, "fig" + e))
+        os.rename(tmp, d)
+    except OSError:
+        shutil.rmtree(locals().get("tmp", ""), ignore_errors=True)
+
+
+def from_store(base: str, key: str) -> bool:
+    """Copy the drawing of the stamp from the store to base.*; False when the store does not have it."""
+    d = os.path.join(store_dir(), key[:2], key)
+    files = [e for e in FIG_EXTS if os.path.exists(os.path.join(d, "fig" + e))]
+    if not any(e in files for e in (".pdf", ".png")):
+        return False
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    for e in FIG_EXTS:
+        if e in files:
+            shutil.copyfile(os.path.join(d, "fig" + e), base + e)
+        elif os.path.exists(base + e):
+            os.remove(base + e)
+    with contextlib.suppress(OSError):
+        os.utime(d)          # in use: the prune keeps it
+    return True
+
+
+def prune_store(days: int = 14) -> int:
+    """Remove the entries of the store that no run used in `days` days; give back the count removed."""
+    import time
+    root, n = store_dir(), 0
+    cut = time.time() - days * 86400
+    for top in glob.glob(os.path.join(root, "??")):
+        for d in glob.glob(os.path.join(top, "*")):
+            if os.path.isdir(d) and os.path.getmtime(d) < cut:
+                shutil.rmtree(d, ignore_errors=True)
+                n += 1
+    return n
+
+
 def _imports(path: str) -> set[str]:
     """The top modules a Python file imports (by its text; a file that does not parse imports nothing)."""
     try:
@@ -164,13 +224,19 @@ def legacy_hash(p: Program) -> str:
     return source_hash(p, every=True)
 
 
+_LIBRARY: list[str] = []
+
+
 def _library() -> str:
-    """The sha256 of the source of mhb.figlib."""
+    """The sha256 of the source of mhb.figlib (read once in a process)."""
+    if _LIBRARY:
+        return _LIBRARY[0]
     h = hashlib.sha256()
     d = os.path.join(os.path.dirname(__file__), "figlib")
     for f in sorted(glob.glob(os.path.join(d, "*.py"))):
         h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
-    return h.hexdigest()
+    _LIBRARY.append(h.hexdigest())
+    return _LIBRARY[0]
 
 
 def uses_figlib(p: Program) -> bool:
@@ -586,13 +652,19 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
     alts: dict[str, str] = {}
     progs = [p for p in programs(root, code) if not only or only in p.name]
     for p in progs:
+        base = os.path.join(cache_dir(root, p.code), p.name)
         if not force and current(root, p):
+            COUNTS["reused"] += 1
+            to_store(base, stamp(p))          # a cache of an older mhb fills the store
+            continue
+        if not force and from_store(base, stamp(p)):
+            _done(root, p, used, alts)
             COUNTS["reused"] += 1
             continue
         out = cache_dir(root, p.code)
         os.makedirs(out, exist_ok=True)
         try:
-            t = _produce(p, loaded, os.path.join(out, p.name), alts)
+            t = _produce(p, loaded, base, alts)
         except Exception as e:   # a broken program: report it and go on
             print(f"figure {p.code}/{p.name}: {type(e).__name__}: {e}", file=sys.stderr)
             failed.append(f"{p.code}/{p.name}")
@@ -600,6 +672,7 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
         if t is not None:
             tikz.setdefault(p.code, []).append((p, t))
             continue
+        to_store(base, stamp(p))
         _done(root, p, used, alts)
         drawn += 1
     for c, items in tikz.items():
@@ -609,6 +682,7 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
             if p.name in bad:
                 failed.append(f"{c}/{p.name}")
             else:
+                to_store(os.path.join(out, p.name), stamp(p))
                 _done(root, p, used, alts)
                 drawn += 1
     COUNTS["drawn"] += drawn
@@ -666,6 +740,11 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
         if not force and os.path.exists(base + ".hash") and open(base + ".hash").read() == h and any(
                 os.path.exists(base + e) for e in (".pdf", ".png")):
             COUNTS["reused"] += 1
+            to_store(base, h)
+            continue
+        if not force and from_store(base, h):
+            open(base + ".hash", "w").write(h)
+            COUNTS["reused"] += 1
             continue
         os.makedirs(os.path.dirname(base), exist_ok=True)
         try:
@@ -677,6 +756,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
         if t is not None:
             tikz.setdefault(p.code, []).append((p, t))
             continue
+        to_store(base, h)
         open(base + ".hash", "w").write(h)
         drawn += 1
     for c, items in tikz.items():
@@ -687,7 +767,9 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
                 failed.append(f"{c}/{p.name}")
                 continue
             side = i18n.sidecar(root, folder, p.path)
-            open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(lang_stamp(p, side))
+            h = lang_stamp(p, side)
+            to_store(os.path.join(out, f"{p.name}.{folder}"), h)
+            open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(h)
             drawn += 1
     COUNTS["drawn"] += drawn
     COUNTS["failed"] += len(failed)

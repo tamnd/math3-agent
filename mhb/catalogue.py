@@ -55,6 +55,41 @@ def blurbs(root: str) -> dict[str, str]:
     return out
 
 
+MATH = re.compile(r"(?<!\\)\$([^$\n]*)\$")
+
+
+def blurb_faults(root: str) -> list[tuple[str, int, str]]:
+    """The faults of the blurbs ("Why read it.") of the plan that the site shows on the shelf and the volume pages
+    (reader.inline_tex): a $ with no partner, a math part whose braces do not close, TeX outside $...$, or a dash
+    that the check of the site refuses. (file relative to root, line, message)."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(root, "docs", "plan", "roadmap", "[A-Z]-*.md"))):
+        rel = os.path.relpath(path, root)
+        with open(path, encoding="utf-8") as f:
+            for n, line in enumerate(f, 1):
+                m = WHY.match(line.strip())
+                if not m:
+                    continue
+                text = m.group(1)
+                rest = MATH.sub(" ", text)
+                if re.search(r"(?<!\\)\$", rest):
+                    out.append((rel, n, "a $ with no partner: the site shows it as text"))
+                for tex in MATH.findall(text):
+                    depth = 0
+                    for ch in re.sub(r"\\[{}]", "", tex):
+                        depth += {"{": 1, "}": -1}.get(ch, 0)
+                        if depth < 0:
+                            break
+                    if depth:
+                        out.append((rel, n, f"the braces of ${tex}$ do not close"))
+                if re.search(r"\\[A-Za-z]+", rest):
+                    out.append((rel, n, "TeX outside $...$: the site shows it as text"))
+                for ch, name in (("\u2014", "an em dash"), ("\u2013", "an en dash")):
+                    if ch in text:
+                        out.append((rel, n, f"{name}: the site refuses it"))
+    return out
+
+
 def first_sentence(text: str) -> str:
     """The first sentence of a paragraph: up to the first full stop that ends a word and is followed by a space."""
     m = re.search(r"(?<=[a-z0-9)])\.\s", text)

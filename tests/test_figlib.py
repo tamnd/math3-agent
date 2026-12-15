@@ -444,3 +444,31 @@ def test_two_volumes_with_a_helper_of_the_same_name(tmp_path):
     a = figs._load(os.path.join(root, "figs/T3/t3-square.py"), "T3")[0]
     b = figs._load(os.path.join(root, "figs/T4/t4-chain.py"), "T4")[0]
     assert (a.tikz(), b.tikz()) == ("1", "chain")
+
+
+def test_a_new_clone_takes_the_figures_from_the_store(tmp_path):
+    """Each drawing goes to a store outside the clone, keyed by its stamp. A new clone, or a clone without .cache/,
+    draws no figure that did not change, and a helper that goes back to an old text takes the old drawing again. On
+    2026-12-15 a publish drew all 2903 figures and 1029 Vietnamese ones again (24 minutes) for a new hash."""
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    files = {
+        "figs/T3/header.py": "SIDE = 1\n",
+        "figs/T3/t3-square.py": '''
+            from header import SIDE
+
+            def tikz():
+                return rf"\\draw (0,0) rectangle ({SIDE},{SIDE});"
+            ''',
+    }
+    write(a, files)
+    write(b, files)
+    assert figs.run(a, "T3") == (1, [])
+    assert figs.run(b, "T3") == (0, [])                         # from the store
+    sq = figs.programs(b, "T3")[0]
+    assert figs.current(b, sq) and not figs.stale(b, sq)
+    assert os.path.exists(os.path.join(figs.cache_dir(b, "T3"), "t3-square.svg"))
+    write(b, {"figs/T3/header.py": "SIDE = 2\n"})
+    assert figs.run(b, "T3") == (1, [])
+    write(b, {"figs/T3/header.py": "SIDE = 1\n"})
+    assert figs.run(b, "T3") == (0, [])                         # the old drawing, from the store
+    assert figs.prune_store(days=0) >= 2 and figs.run(a, "T3") == (0, [])    # the cache of the clone stays
