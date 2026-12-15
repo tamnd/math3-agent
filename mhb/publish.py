@@ -914,7 +914,7 @@ def prune_caches(state: str, rid: str) -> int:
             shutil.rmtree(d, ignore_errors=True)
     tex = os.environ.get("MHB_TEX_DIR") or os.path.join(
         os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "tex")     # site/tex.mjs
-    for store in (reader.pandoc_store(), check.web_store(), tex):
+    for store in (reader.pandoc_store(), check.web_store(), check.check_store(), tex):
         for f in glob.glob(os.path.join(store, "**", "*"), recursive=True):
             with contextlib.suppress(OSError):
                 if os.path.isfile(f) and os.path.getmtime(f) < cutoff:

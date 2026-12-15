@@ -4,6 +4,21 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- The hourly release (`site/hourly/`): a launchd job on the Mac runs `hourly.sh` each hour. It takes a lock, skips when a tag is already on handbook main, makes a patch release, writes a log in `~/.cache/mhb/publish/logs/` and a row in `status.tsv`, and opens or updates the issue "Hourly release failing" on a failure. The next success closes the issue. `install.sh` and `uninstall.sh` put the job in and take it out.
+- P002: `mhb check` finds a blurb of the plan ("Why read it.") that the site cannot show: an unpaired `$`, a brace that does not close, TeX outside `$...$`, or a dash.
+- A shared store of drawn figures (`$MHB_FIG_DIR`, else `~/.cache/mhb/figs`): a new clone takes each figure that did not change from the store.
+- A shared store of books keyed by content (`$MHB_BOOK_DIR`, else `~/.cache/mhb/books`). The key has no clone path, no dates from the figure PDFs and no style rules of mhb, so a patch release of mhb that does not change the templates builds no book again. `mhb build --jobs N` builds N books at the same time, and tectonic starts from the aux files of the last build of the book.
+- A store of the pages that KaTeX rendered (`site/tex.mjs`, `$MHB_TEX_DIR`): a page that did not change is not rendered again.
+
+### Changed
+
+- `mhb check` keeps its result by a key of all that it reads. A second check with nothing changed takes the result from the store (`$MHB_CHECK_DIR`, else `~/.cache/mhb/check`). The faults of style and prose are kept file by file, so a check after a change to one chapter reads the style of that chapter only. `MHB_NO_CHECK_CACHE=1` checks all again.
+- `mhb check` reads the imports of each helper of the figures once, not once per figure. This part took 180 s of a check of 330 s.
+- The check of the site and the CSP check read again only the pages whose bytes changed. A page whose only change is the hash of a style sheet or a script is not read again: only its links are checked.
+- After a release, `mhb publish` also prunes the book, figure, check and KaTeX stores. It keeps the entries that this release or the one before it used.
+
 ## [0.2.20] - 2026-12-15
 
 ### Fixed
