@@ -121,3 +121,29 @@ def test_a_draft_is_marked(site):
     assert vol_state({"complete": False, "chapters": 11, "written": [1, 2, 3]}, s) == "3 of 11, a draft"
     z0 = json.loads((site / "volumes.json").read_text())["volumes"][0]
     assert z0["complete"] and "a draft" not in page(site, ".")
+
+
+def test_a_raster_figure(tmp_path):
+    """A program that draws a PNG (mhb/figs.py allows base.png): the reader copies the PNG with its own colours and
+    gives its size at its resolution. Before, the reader knew only SVG, and `mhb site` stopped with "the figure ...
+    is not drawn"."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    from PIL import Image
+    root = str(tmp_path / "handbook")
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    figs = os.path.join(root, "figs", "Z0")
+    for f in os.listdir(figs):
+        if f.startswith("z0-pairs.") and not f.endswith((".py", ".yaml")):
+            os.remove(os.path.join(figs, f))
+    Image.new("RGB", (600, 300), (200, 30, 30)).save(os.path.join(figs, "z0-pairs.png"), dpi=(300, 300))
+    s = tmp_path / "site"
+    (s / "shell" / "layout").mkdir(parents=True)
+    (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+    assert main(["site", "pages", "--site", str(s), "--root", root, "--downloads", "no", "--lang", "en"]) == 0
+    read = s / "site" / "read"
+    p = page(read, "z0/parity")
+    assert '<img src="/read/z0/figs/z0-pairs.png" width="192" height="96" loading="lazy" data-fig="z0-pairs"' in p
+    assert (read / "z0" / "figs" / "z0-pairs.png").read_bytes() == open(os.path.join(figs, "z0-pairs.png"),
+                                                                         "rb").read()
+    assert not (read / "z0" / "figs" / "z0-pairs.svg").exists()

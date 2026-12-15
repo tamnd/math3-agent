@@ -18,7 +18,8 @@ The pages, under <out>/ (default <site>/site/read/):
     <code>/<chapter>/<section>/      a section; notes/, summary/ and exercises/ for the parts of the chapter
     <code>/<front or back file>/     the front and back matter
     <code>/notation/, <code>/index/  the appendices Notation and Index
-    <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site
+    <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site (a raster
+                                     figure is <name>.png, with its own colours)
     volumes.json                     for the home page: each volume, its URL and its written chapters
 
 A chapter goes on one page when its sections are short (--split auto, under 600 words on average), else each section
@@ -324,14 +325,28 @@ def svg_size(svg: str) -> tuple[int, int] | None:
 
 
 def figure_file(book, v: Volume, name: str, variant: str = "") -> str | None:
-    """The SVG of a figure: the one of the cache, else the one beside the program. With a variant (".vi"), the
-    picture with the labels of the language, when the cache has it."""
-    if variant and os.path.exists(os.path.join(book.figdir(v), name + variant + ".svg")):
-        return os.path.join(book.figdir(v), name + variant + ".svg")
+    """The picture of a figure, an SVG or, for a program that draws a raster image (mhb/figs.py), a PNG: the one of
+    the cache, else the one beside the program. With a variant (".vi"), the picture with the labels of the language,
+    when the cache has it."""
+    for e in (".svg", ".png"):
+        if variant and os.path.exists(os.path.join(book.figdir(v), name + variant + e)):
+            return os.path.join(book.figdir(v), name + variant + e)
     for base in (os.path.join(book.figdir(v), name), os.path.join(book.root, "figs", v.code, name)):
-        if os.path.exists(base + ".svg"):
-            return base + ".svg"
+        for e in (".svg", ".png"):
+            if os.path.exists(base + e):
+                return base + e
     return None
+
+
+def png_size(path: str) -> tuple[int, int] | None:
+    """The size of a PNG on the page in CSS pixels: its pixels at its resolution (figs.py saves 300 dpi)."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            dpi = float((im.info.get("dpi") or (96, 96))[0]) or 96
+            return round(im.size[0] * 96 / dpi), round(im.size[1] * 96 / dpi)
+    except (OSError, ValueError, ImportError):
+        return None
 
 
 # ------------------------------------------------------------------ one volume
@@ -422,11 +437,16 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if path is None:
             faults.append(f"{v.code}: the figure {name} is not drawn (run mhb figs --volume {v.code})")
             return f'<p class="fig-missing">{html.escape(s("figure.missing"))}: {html.escape(name)}</p>'
-        svg = recolour(open(path, encoding="utf-8").read(), hue)
         os.makedirs(fdir, exist_ok=True)
+        figs.append(name)
+        if path.endswith(".png"):           # a raster picture keeps its colours
+            shutil.copyfile(path, os.path.join(fdir, f"{name}.png"))
+            size = png_size(path)
+            dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
+            return f'<img src="{vurl}figs/{name}.png"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
+        svg = recolour(open(path, encoding="utf-8").read(), hue)
         with open(os.path.join(fdir, f"{name}.svg"), "w", encoding="utf-8") as f:
             f.write(svg)
-        figs.append(name)
         size = svg_size(svg)
         dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
         return f'<img src="{vurl}figs/{name}.svg"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'

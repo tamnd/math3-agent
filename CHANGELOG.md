@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-15
+
+### Fixed
+
+- The web reader knew only SVG figures, so a figure program that draws a PNG (as `mhb/figs.py` allows) stopped `mhb site pages`, `mhb site sync` and `mhb publish` with "the figure a1-compression-ranks is not drawn". The reader now copies the PNG to `<code>/figs/<name>.png` with its own colours and gives its size at its resolution. It also takes the PNG of a language (`<name>.vi.png`).
+
 ## [0.2.5] - 2026-12-15
 
 ### Added
