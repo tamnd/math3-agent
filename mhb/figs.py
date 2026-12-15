@@ -184,19 +184,34 @@ def prune_store(days: int = 14, before: float = 0) -> int:
     return n
 
 
-def _imports(path: str) -> set[str]:
-    """The top modules a Python file imports (by its text; a file that does not parse imports nothing)."""
+_IMPORTS: dict[tuple, frozenset[str]] = {}
+
+
+def _imports(path: str) -> frozenset[str]:
+    """The top modules a Python file imports (by its text; a file that does not parse imports nothing). Kept in a
+    process by the path, size and time of the file: a check asks for the same helpers thousands of times."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return frozenset()
+    key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    if key not in _IMPORTS:
+        _IMPORTS[key] = _parse_imports(path)
+    return _IMPORTS[key]
+
+
+def _parse_imports(path: str) -> frozenset[str]:
     try:
         tree = ast.parse(open(path, "rb").read(), path)
     except (SyntaxError, ValueError):
-        return set()
+        return frozenset()
     out = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             out |= {a.name.split(".")[0] for a in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             out.add(node.module.split(".")[0])
-    return out
+    return frozenset(out)
 
 
 def helpers(p: Program, every: bool = False) -> list[str]:

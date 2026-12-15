@@ -44,6 +44,8 @@ The diagnostics come out sorted by file and line. A fault fails the check; a war
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import functools
 import json
 import os
@@ -83,13 +85,49 @@ def _files(book: Book):
                 yield path, os.path.relpath(path, book.root).replace(os.sep, "/")
 
 
+def _style_salt(book: Book) -> bytes:
+    """What the style faults of a file depend on beside its text: the code of style.py and prose.py, and the word
+    lists (mhb/i18n/<lang>/style.yaml and style/banned.yaml of the handbook)."""
+    import hashlib
+    h = hashlib.sha256()
+    for p in (style.__file__, prose.__file__, os.path.join(prose.HERE, "i18n", book.s.lang, "style.yaml"),
+              os.path.join(book.root, "style", "banned.yaml")):
+        with contextlib.suppress(OSError):
+            h.update(p.rsplit(os.sep, 1)[-1].encode() + b"\0" + open(p, "rb").read() + b"\0")
+    return h.digest()
+
+
 def _style(book: Book, diags: Diags):
-    words = prose.load_words(book.root, book.s.lang)
+    """W001 and the faults of prose.py, file by file. The faults of a file are kept in check_store()/style/ by the
+    sha256 of its text and of _style_salt(), so a check after a change of one chapter reads the style of that
+    chapter only (MHB_NO_CHECK_CACHE=1 reads all again)."""
+    import hashlib
+    words = None
+    salt = _style_salt(book)
+    keep = os.environ.get("MHB_NO_CHECK_CACHE", "") in ("", "0")
+    top = os.path.join(check_store(), "style")
     for path, rel in _files(book):
-        text = open(path, encoding="utf-8").read()
-        found = style.check_text(text, rel.endswith(".md"))
-        if rel.endswith(".md"):
-            found += prose.check(text, words)
+        raw = open(path, "rb").read()
+        md = rel.endswith(".md")
+        k = hashlib.sha256(salt + (b"md" if md else b"yaml") + b"\0" + raw).hexdigest()
+        f_ = os.path.join(top, k[:2], k + ".json")
+        found = None
+        if keep:
+            with contextlib.suppress(OSError, ValueError, TypeError):
+                found = [style.Fault(**x) for x in json.load(open(f_, encoding="utf-8"))]
+                _touch_file(f_)
+        if found is None:
+            text = raw.decode("utf-8")
+            found = style.check_text(text, md)
+            if md:
+                words = words or prose.load_words(book.root, book.s.lang)
+                found += prose.check(text, words)
+            with contextlib.suppress(OSError):
+                os.makedirs(os.path.dirname(f_), exist_ok=True)
+                tmp = f"{f_}.{os.getpid()}"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump([dataclasses.asdict(x) for x in found], fh)
+                os.replace(tmp, f_)
         for f in found:
             add = diags.warn if f.code in WARNINGS else diags.fault
             add(rel, f.line, f.col, f.code, f.message, f.hint)

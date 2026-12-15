@@ -458,3 +458,25 @@ def test_a_check_with_nothing_changed_takes_its_results_from_the_store(handbook,
     monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
     check(Book(root))
     assert calls == [1, 1]
+
+
+def test_the_style_of_a_file_that_did_not_change_comes_from_the_store(handbook, monkeypatch):
+    """After a change of one file, the style and prose checks read only that file; the faults are the same as a
+    check that reads all."""
+    from mhb import check as chk
+    from mhb import prose as pr
+    root = handbook()
+    first = check(Book(root))
+    read = []
+    inner = pr.check
+    monkeypatch.setattr(pr, "check", lambda text, words: read.append(text) or inner(text, words))
+    sets = os.path.join(root, "content", "Y1-counting", "01-small-numbers", "01-sets.md")
+    with open(sets, "a", encoding="utf-8") as f:
+        f.write("\nThis is very simple.\n")
+    changed = check(Book(root))
+    assert len(read) == 1 and "This is very simple." in read[0]
+    assert len(list(changed)) > len(list(first))
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    read.clear()
+    full = chk.check(Book(root))
+    assert len(read) > 1 and sorted(map(str, full)) == sorted(map(str, changed))
