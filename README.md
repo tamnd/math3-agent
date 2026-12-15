@@ -333,6 +333,7 @@ No secret goes to HOST: the Cloudflare secrets and the gh login stay on the Mac,
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |
 | `scripts/style.py` | The text rules on the Markdown and YAML files of this repository |
+| `scripts/termcheck.py` | The bold terms of one translated chapter against the concept registry, with the forms of the language, as `mhb check` reads them (I002) |
 | `.github/` | The workflow, Dependabot and the pull request template |
 
 ## License

@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/termcheck.py ROOT CHAPTER --volume A3 [--lang vi]` checks the bold terms of one translated chapter, as the I002 check of `mhb check` does: the term of the language or one of its forms (`forms: vi: [...]` in concepts/*.yaml). The translators ran an older copy of this script from a temporary folder. It read only `term: vi:`, so it reported 3 false faults in A3 vi Chapter 9 (tamnd/math3-handbook#1076) that `mhb check` accepts. The script still reads the volume from `$VOL` when `--volume` is not given.
+
 ## [0.2.20] - 2026-12-15
 
 ### Fixed
