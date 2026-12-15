@@ -11,6 +11,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - `mhb publish --remote HOST` (or `MHB_PUBLISH_REMOTE=HOST`) runs the heavy part of a publish on HOST over ssh, with `nice -n 10`, in `--remote-dir` (default `~/math3/publish/mhb`): the check, the books, the notes of a release, the site build and its checks. The Mac keeps the lock, takes back only `public/` with rsync, and deploys and verifies with its own secrets. No secret goes to HOST. For a release, the files and NOTES.md come to the Mac just before the upload with `gh` and are deleted right after it. The exit codes stay the same: the exit of the build on HOST is the exit of the run, and a failed ssh gives 4. On 2026-12-15 a publish on the Mac stopped with ENOSPC in the site build, with about 200 MB free.
 - The preflight of a release checks `gh auth status`.
 
+### Fixed
+
+- The helpers of a folder of figure programs leave `sys.modules` after the load, so two volumes can each have a helper of the same name. On a cold figure cache, the P1 pictures of Markov chains failed with "cannot import name 'chain' from 'c12kit'": they got `figs/A1/c12kit.py`.
+
 ## [0.2.15] - 2026-12-15
 
 ### Changed

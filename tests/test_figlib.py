@@ -394,3 +394,18 @@ def test_a_change_of_a_helper_draws_the_figure_again(tmp_path, monkeypatch):
     assert figs.run(root, "T2") == (2, [])
     monkeypatch.setattr(figs, "_library", lambda: "a new style")   # a change of mhb.figlib
     assert not figs.current(root, dot) and figs.current(root, sq)
+
+
+def test_two_volumes_with_a_helper_of_the_same_name(tmp_path):
+    """figs/A1/c12kit.py and figs/P1/c12kit.py are two helpers: the second program gets its own one (on 2026-12-15
+    the P1 pictures of Markov chains failed with "cannot import name 'chain' from 'c12kit'" of A1)."""
+    root = str(tmp_path)
+    write(root, {
+        "figs/T3/c12kit.py": "SIDE = 1\n",
+        "figs/T3/t3-square.py": "from c12kit import SIDE\n\ndef tikz():\n    return str(SIDE)\n",
+        "figs/T4/c12kit.py": "def chain():\n    return 'chain'\n",
+        "figs/T4/t4-chain.py": "from c12kit import chain\n\ndef tikz():\n    return chain()\n",
+    })
+    a = figs._load(os.path.join(root, "figs/T3/t3-square.py"), "T3")[0]
+    b = figs._load(os.path.join(root, "figs/T4/t4-chain.py"), "T4")[0]
+    assert (a.tikz(), b.tikz()) == ("1", "chain")

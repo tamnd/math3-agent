@@ -204,9 +204,15 @@ def _load(path: str, code: str):
         spec.loader.exec_module(mod)
         return mod, {f.name: f for f in figlib._collect}
     finally:
+        folder = os.path.dirname(os.path.abspath(path))
         sys.path.remove(os.path.dirname(path))
         sys.dont_write_bytecode = keep
         figlib._collect = None
+        # the helpers of this folder leave sys.modules: figs/P1/c12kit.py is not figs/A1/c12kit.py
+        for k, m in list(sys.modules.items()):
+            f = getattr(m, "__file__", None)
+            if f and os.path.dirname(os.path.abspath(f)) == folder:
+                del sys.modules[k]
 
 
 def compile_tikz(code: str, items: list[tuple[str, str]], outdir: str, jobs: int = 4) -> list[str]:
