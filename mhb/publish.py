@@ -882,8 +882,9 @@ def cmd_publish(args) -> int:
 def prune_caches(state: str, rid: str) -> int:
     """After a release: remove the entries of the caches that neither this release nor the one before it used (a
     run touches each entry it reuses), so the next patch release still finds all that it can reuse. The caches are
-    the books of handbook/.cache/build/, the HTML of reader.pandoc_store() and the dry runs of check.web_store().
-    Give back the bytes freed."""
+    the books of books_store() (and of handbook/.cache/build/ before 0.2.21), the drawn figures of
+    figs.store_dir(), the pages of site/tex.mjs, the HTML of reader.pandoc_store() and the dry runs of
+    check.web_store(). Give back the bytes freed."""
     from . import check, reader
     runs = []
     try:
@@ -902,19 +903,26 @@ def prune_caches(state: str, rid: str) -> int:
     except ValueError:
         return 0
     freed = 0
-    builds = os.path.join(state, "handbook", ".cache", "build")
-    for d in glob.glob(os.path.join(builds, "*")):
+    from . import figs
+    from .__main__ import books_store
+    builds = glob.glob(os.path.join(state, "handbook", ".cache", "build", "*"))   # mhb 0.2.20 and before
+    builds += [d for d in glob.glob(os.path.join(books_store(), "*")) if os.path.basename(d) != "aux"]
+    for d in builds:
         if os.path.isdir(d) and os.path.getmtime(d) < cutoff:
             freed += sum(os.path.getsize(f) for f in glob.glob(os.path.join(d, "**"), recursive=True)
                          if os.path.isfile(f))
             shutil.rmtree(d, ignore_errors=True)
-    for store in (reader.pandoc_store(), check.web_store()):
+    tex = os.environ.get("MHB_TEX_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "mhb", "tex")     # site/tex.mjs
+    for store in (reader.pandoc_store(), check.web_store(), tex):
         for f in glob.glob(os.path.join(store, "**", "*"), recursive=True):
             with contextlib.suppress(OSError):
                 if os.path.isfile(f) and os.path.getmtime(f) < cutoff:
                     n = os.path.getsize(f)
                     os.remove(f)
                     freed += n
+    if n := figs.prune_store(before=cutoff):
+        print(f"mhb publish: {n} figures of the store that the last two releases did not use removed", file=sys.stderr)
     if freed:
         print(f"mhb publish: the caches: {freed / 1e6:.1f} MB of entries that the last two releases did not use "
               "removed", file=sys.stderr)

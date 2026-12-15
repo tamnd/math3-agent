@@ -10,9 +10,16 @@
 //   MHB_NODE_DIR=<folder with node_modules/katex> node tex.mjs <site>/public
 //
 // build.sh installs KaTeX into MHB_NODE_DIR; without it, KaTeX is looked up next to this script.
+//
+// A rendered page is kept, gzipped, in $MHB_TEX_DIR (default ~/.cache/mhb/tex) under the hash of the page as it came
+// in, of this script and of the version of KaTeX, so the next build renders only the pages that changed. A page with
+// a fault is not kept.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = process.env.MHB_NODE_DIR
   ? createRequire(path.join(path.resolve(process.env.MHB_NODE_DIR), "package.json"))
@@ -82,10 +89,48 @@ function pages(dir) {
   });
 }
 
+const store = process.env.MHB_TEX_DIR ||
+  path.join(process.env.XDG_CACHE_HOME || path.join(process.env.HOME || ".", ".cache"), "mhb", "tex");
+const salt = katex.version + "\0" + fs.readFileSync(fileURLToPath(import.meta.url), "utf8");
+
+function kept(file) {
+  try {
+    const html = zlib.gunzipSync(fs.readFileSync(file)).toString("utf8");
+    const now = new Date();
+    fs.utimesSync(file, now, now); // in use: the prune of mhb publish keeps it
+    return html;
+  } catch {
+    return null;
+  }
+}
+
+function keep(file, html) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, zlib.gzipSync(html, { level: 6 }));
+    fs.renameSync(tmp, file);
+  } catch {
+    // the store is a help: the next build renders the page again
+  }
+}
+
 let count = 0;
+let reused = 0;
 for (const page of pages(out)) {
   const where = path.relative(out, page);
   const src = fs.readFileSync(page, "utf8");
+  if (!src.includes('class="tex')) continue;
+  const key = crypto.createHash("sha256").update(salt).update("\0").update(src).digest("hex");
+  const file = path.join(store, key.slice(0, 2), `${key}.html.gz`);
+  const old = kept(file);
+  if (old !== null) {
+    fs.writeFileSync(page, old);
+    reused++;
+    continue;
+  }
+  const faults = process.exitCode;
+  process.exitCode = 0;
   const plain = !/^<html lang="en"/m.test(src) && /^<html lang="/m.test(src);
   const html = src
     .replace(/<div class="tex-d">([\s\S]*?)<\/div>/g, (_, tex) => {
@@ -99,6 +144,8 @@ for (const page of pages(out)) {
       return punct ? `<span class="nobr">${math}${punct}</span>` : math;
     });
   if (html !== src) fs.writeFileSync(page, html);
+  if (!process.exitCode) keep(file, html);
+  process.exitCode = process.exitCode || faults;
 }
 
 // The style sheet, with woff2 only (every current browser reads it) and
@@ -120,4 +167,4 @@ for (const f of fs.readdirSync(path.join(dist, "fonts"))) {
 }
 fs.copyFileSync(path.join(dist, "..", "LICENSE"), path.join(out, "katex", "LICENSE.txt"));
 
-console.log(`rendered ${count} formulas with KaTeX ${katex.version}`);
+console.log(`rendered ${count} formulas with KaTeX ${katex.version} (${reused} pages unchanged, from ${store})`);
