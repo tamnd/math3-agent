@@ -2,22 +2,30 @@
 # The hourly release of Math 3.0: launchd starts this script every hour (install.sh). It makes a patch release of
 # handbook main and deploys the site with `mhb publish`, with the math3-agent that the EDITION of that commit pins.
 #
-#   bash hourly.sh            what launchd runs
-#   bash hourly.sh --force    a release even when nothing changed
+#   bash hourly.sh              what launchd runs
+#   bash hourly.sh --force      a new patch release even when nothing changed
+#   bash hourly.sh --dry-run    say what the run would do, and do nothing (no publish, no issue, no status row)
 #
 # - One run at a time: <state>/hourly.lock (a lock of a process that has ended is stale and is broken).
-# - Skip: when handbook main is the commit of a release tag (and so the pin of the agent in its EDITION is the one of
-#   that release), the run writes "skip" to status.tsv and stops in a few seconds.
+# - Done: <state>/hourly.last keeps "<main> <pin> <tag>" of the last run that went to the end: the release is
+#   published, the site is deployed and the verify step found the new build in /version.json. A run on that same
+#   main (and so the same pin of the agent in its EDITION) writes "skip" to status.tsv and stops in a few seconds.
+# - Resume: when a release tag is on main but no run went to the end with it (the deploy or the verify failed), the
+#   run makes no new tag. When the live /version.json already gives that main and that tag, it only records that.
+#   Else it runs `publish --release <tag> --no-books --ref <main>`: the site of that release, the deploy, the verify.
+# - Else a patch release: `publish --release patch`.
 # - The build: on this computer, or with MHB_HOURLY_REMOTE="server3 server4" on the first of those hosts that
 #   answers and has 5 GB free, with `mhb publish --remote` (the secrets stay here).
-# - The faults: B001 and B002 (page budgets) ship as warnings (mhb publish). Any other fault stops the release;
-#   when the fault is not one of mhb check, a run of the site alone follows, which deploys if its own checks pass.
+# - The faults: B001 and B002 (page budgets) ship as warnings (mhb publish). Any other fault stops the release.
+#   When the release was made but a later step failed, the next run resumes as above. When the fault came before
+#   the release and is not one of mhb check, a run of the site alone follows, which deploys if its own checks pass.
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
-#   math3-handbook; the next run that releases closes it.
+#   math3-handbook; the next run that goes to the end closes it.
 #
 # The state folder is $MHB_PUBLISH_DIR, else ~/.cache/mhb/publish: logs/hourly-<time>.log, status.tsv (time,
 # handbook commit, version, books, minutes, result), hourly.last and the clone of the agent hourly/agent.
-# Settings may come from <state>/hourly.env (MHB_HOURLY_REMOTE, MHB_HOURLY_REPO). No secret goes into a log.
+# Settings may come from <state>/hourly.env (MHB_HOURLY_REMOTE, MHB_HOURLY_REPO, MHB_HOURLY_URL). No secret goes
+# into a log.
 set -uo pipefail
 
 state="${MHB_PUBLISH_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/mhb/publish}"
@@ -26,17 +34,25 @@ mkdir -p "$state/logs" "$state/hourly"
 [[ -f "$state/hourly.env" ]] && . "$state/hourly.env"
 repo="${MHB_HOURLY_REPO:-tamnd/math3-handbook}"
 agent_git="${MHB_HOURLY_AGENT_GIT:-https://github.com/tamnd/math3-agent}"
-force=""
-[[ "${1:-}" == "--force" ]] && force=1
+url="${MHB_HOURLY_URL:-https://math3.tamnd.com}"
+force="" dry=""
+for a in "$@"; do
+  case "$a" in
+    --force) force=1 ;;
+    --dry-run) dry=1 ;;
+    *) echo "hourly: unknown option $a (--force, --dry-run)" >&2; exit 2 ;;
+  esac
+done
 stamp="$(date +%Y%m%d-%H%M%S)"
 log="$state/logs/hourly-$stamp.log"
 status="$state/status.tsv"
 started=$(date +%s)
-exec >>"$log" 2>&1
-echo "hourly: start $(date '+%F %T')"
+[[ -z "$dry" ]] && exec >>"$log" 2>&1
+echo "hourly: start $(date '+%F %T')${dry:+ (dry run)}"
 
 [[ -f "$status" ]] || printf 'time\tcommit\tversion\tbooks\tminutes\tresult\n' >"$status"
 row() {   # commit version books result
+  [[ -n "$dry" ]] && return 0
   local mins
   mins=$(awk -v s="$started" -v e="$(date +%s)" 'BEGIN { printf "%.1f", (e - s) / 60 }')
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "${1:0:12}" "$2" "$3" "$mins" "$4" | tr -d '\r' >>"$status"
@@ -74,9 +90,46 @@ echo "hourly: handbook main ${main:0:12}, agent pin $pin"
 
 released="$(git ls-remote --tags "https://github.com/$repo" 'refs/tags/v*' | awk -v m="$main" '$1 == m { print $2 }' |
   sed 's|refs/tags/||; s|\^{}||' | sort -V | tail -1)"
-if [[ -z "$force" && -n "$released" ]]; then     # the pin is in EDITION, so the same main is the same pin
-  echo "hourly: $released is already main (and so the pin $pin); nothing to do"
-  row "$main" "$released" "-" "skip: no change"
+done_line="$(cat "$state/hourly.last" 2>/dev/null || true)"
+if [[ -z "$force" && "$done_line" == "$main $pin"* ]]; then
+  echo "hourly: the last run went to the end on ${main:0:12} (${done_line##* }); nothing to do"
+  row "$main" "${released:--}" "-" "skip: no change"
+  exit 0
+fi
+
+live_is() {   # main tag: does the live /version.json give this commit and this release?
+  curl -fsS --max-time 30 "$url/version.json" 2>/dev/null | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+sys.exit(0 if d.get("handbook") == sys.argv[1] and d.get("release") == sys.argv[2] else 1)' "$1" "$2" 2>/dev/null
+}
+finish() {    # tag books note: a run that went to the end
+  [[ -n "$dry" ]] && return 0
+  echo "$main $pin $1" >"$state/hourly.last"
+  row "$main" "$1" "$2" "$3"
+  local num
+  num="$(gh issue list --repo "$repo" --state open --search 'in:title "Hourly release failing"' --json number --jq '.[0].number' 2>/dev/null)"
+  if [[ -n "$num" ]]; then
+    gh issue close "$num" --repo "$repo" --comment "The hourly release works again: $1 from ${main:0:12}." >/dev/null
+  fi
+}
+
+mode=release
+if [[ -z "$force" && -n "$released" ]]; then
+  if live_is "$main" "$released"; then
+    echo "hourly: $released is on main ${main:0:12} and $url serves it; recorded as done"
+    finish "$released" "-" "ok: $released already live"
+    exit 0
+  fi
+  mode=resume
+  echo "hourly: $released is on main ${main:0:12}, but no run deployed and verified it; the site of $released only"
+fi
+if [[ "$mode" == resume ]]; then
+  args=(--release "$released" --no-books --ref "$main")
+else
+  args=(--release patch)
+fi
+if [[ -n "$dry" ]]; then
+  echo "hourly: dry run: would run publish.sh ${args[*]} with math3-agent $pin"
   exit 0
 fi
 
@@ -96,7 +149,9 @@ for host in ${MHB_HOURLY_REMOTE:-}; do
 done
 echo "hourly: build on ${remote[1]:-this computer}"
 
-last_record() {   # the field of the last line of history.jsonl
+records() { [[ -f "$state/history.jsonl" ]] && wc -l <"$state/history.jsonl" | tr -d ' ' || echo 0; }
+last_record() {   # the field of the last line of history.jsonl, when this run wrote one
+  [[ "$(records)" -gt "$before" ]] || return 0
   python3 -c 'import json,sys
 lines=open(sys.argv[1]).read().splitlines()
 r=json.loads(lines[-1]) if lines else {}
@@ -104,34 +159,36 @@ v=r.get(sys.argv[2], "")
 print(v if isinstance(v, str) else json.dumps(v))' "$state/history.jsonl" "$1" 2>/dev/null
 }
 
+before="$(records)"
 rc=0
-bash "$ag/site/publish.sh" --release patch ${remote[@]+"${remote[@]}"} || rc=$?
+bash "$ag/site/publish.sh" "${args[@]}" ${remote[@]+"${remote[@]}"} || rc=$?
+if [[ $rc -eq 3 ]]; then
+  row "$main" "-" "-" "skip: another publish holds the lock"
+  exit 0
+fi
 version="$(last_record release)"
 books="$(last_record cache | sed -n 's/^books: \([0-9]*\) rebuilt, \([0-9]*\) reused.*/\1\/\2/p')"
 if [[ $rc -eq 0 ]]; then
-  echo "$main $pin" >"$state/hourly.last"
-  row "$main" "${version:--}" "${books:--}" "ok"
-  num="$(gh issue list --repo "$repo" --state open --search 'in:title "Hourly release failing"' --json number --jq '.[0].number' 2>/dev/null)"
-  if [[ -n "$num" ]]; then
-    gh issue close "$num" --repo "$repo" --comment "The hourly release works again: $version from ${main:0:12}." >/dev/null
+  if [[ "$mode" == resume ]]; then
+    finish "$released" "-" "ok: the site of $released deployed and verified"
+  else
+    finish "${version:--}" "${books:--}" "ok"
   fi
   exit 0
 fi
 
 error="$(last_record error)"
-if [[ $rc -eq 3 ]]; then
-  row "$main" "-" "-" "skip: another publish holds the lock"
-  exit 0
-fi
 result="fail ($rc): ${error:-see $log}"
-if [[ "$error" != "mhb check gives"* ]]; then
-  echo "hourly: the release failed ($rc); the site alone, which deploys if its own checks pass"
+if [[ "$mode" == release && -z "$version" && "$error" != "mhb check gives"* ]]; then
+  echo "hourly: the release failed ($rc) before a tag; the site alone, which deploys if its own checks pass"
   src=0
   bash "$ag/site/publish.sh" --no-books ${remote[@]+"${remote[@]}"} || src=$?
   result="$result; site alone: $([[ $src -eq 0 ]] && echo deployed || echo "failed ($src)")"
+elif [[ -n "$version" || "$mode" == resume ]]; then
+  result="$result; the next run deploys and verifies ${version:-$released} without a new tag"
 fi
-row "$main" "${version:--}" "${books:--}" "$result"
-body="The hourly release of $(date '+%F %T') failed on ${main:0:12} (agent $pin) with exit $rc: ${error:-see the log}. The log is $log on the publishing computer. The next run that releases closes this issue."
+row "$main" "${version:-${released:--}}" "${books:--}" "$result"
+body="The hourly release of $(date '+%F %T') failed on ${main:0:12} (agent $pin) with exit $rc: ${error:-see the log}. The log is $log on the publishing computer. The next run that goes to the end closes this issue."
 num="$(gh issue list --repo "$repo" --state open --search 'in:title "Hourly release failing"' --json number --jq '.[0].number' 2>/dev/null)"
 if [[ -n "$num" ]]; then
   gh issue comment "$num" --repo "$repo" --body "$body" >/dev/null

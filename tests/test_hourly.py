@@ -1,0 +1,154 @@
+"""site/hourly/hourly.sh with stand-ins for git, gh, curl and publish.sh: when it skips, when it makes a release
+and when it only deploys and verifies the site of a release tag that is already on main."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "site" / "hourly" / "hourly.sh"
+MAIN = "a" * 40
+PIN = "v0.2.22"
+
+pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+
+GIT = r"""#!/usr/bin/env bash
+if [[ "$1" == ls-remote && "$2" == --tags ]]; then cat "$FAKE/tags" 2>/dev/null; exit 0; fi
+if [[ "$1" == ls-remote ]]; then printf '%s\trefs/heads/main\n' "$FAKE_MAIN"; exit 0; fi
+if [[ "$1" == clone ]]; then
+  d="${@: -1}"; mkdir -p "$d/.git" "$d/site"; cp "$FAKE/publish.sh" "$d/site/publish.sh"; exit 0
+fi
+exit 0
+"""
+
+GH = r"""#!/usr/bin/env bash
+echo "$*" >>"$FAKE/gh.log"
+case "$1 $2" in
+  "api "*) cat "$FAKE/edition.b64" ;;
+  "issue list") cat "$FAKE/issue" 2>/dev/null ;;
+esac
+exit 0
+"""
+
+CURL = r"""#!/usr/bin/env bash
+[[ -f "$FAKE/version.json" ]] || exit 22
+cat "$FAKE/version.json"
+"""
+
+PUBLISH = r"""#!/usr/bin/env bash
+echo "$*" >>"$FAKE/publish.log"
+state="${MHB_PUBLISH_DIR}"
+python3 -c 'import json,os,sys
+r={"exit": int(os.environ.get("FAKE_RC", "0")), "release": os.environ.get("FAKE_RELEASE", ""),
+   "error": os.environ.get("FAKE_ERROR", ""), "cache": "books: 2 rebuilt, 54 reused; figures: 0 drawn"}
+open(sys.argv[1], "a").write(json.dumps(r) + "\n")' "$state/history.jsonl"
+exit "${FAKE_RC:-0}"
+"""
+
+
+@pytest.fixture
+def hourly(tmp_path):
+    fake = tmp_path / "fake"
+    bin_ = tmp_path / "bin"
+    state = tmp_path / "state"
+    for d in (fake, bin_, state):
+        d.mkdir()
+    for name, text in (("git", GIT), ("gh", GH), ("curl", CURL)):
+        (bin_ / name).write_text(text)
+        (bin_ / name).chmod(0o755)
+    (fake / "publish.sh").write_text(PUBLISH)
+    (fake / "edition.b64").write_text(base64.b64encode(f"agent_version: {PIN}  # pin\n".encode()).decode())
+
+    def run(*args, rc=0, release="", error=""):
+        env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE": str(fake), "FAKE_MAIN": MAIN,
+               "MHB_PUBLISH_DIR": str(state), "FAKE_RC": str(rc), "FAKE_RELEASE": release,
+               "FAKE_ERROR": error, "MHB_HOURLY_REMOTE": ""}
+        p = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
+        calls = (fake / "publish.log").read_text().splitlines() if (fake / "publish.log").exists() else []
+        rows = (state / "status.tsv").read_text().splitlines()[1:] if (state / "status.tsv").exists() else []
+        return p, calls, rows
+
+    def tag(name):
+        (fake / "tags").write_text(f"{MAIN}\trefs/tags/{name}\n")
+
+    def live(release, handbook=MAIN):
+        (fake / "version.json").write_text(json.dumps({"handbook": handbook, "release": release}))
+
+    run.tag, run.live, run.state, run.fake = tag, live, state, fake
+    return run
+
+
+def test_a_new_main_makes_a_patch_release_and_the_next_run_skips(hourly):
+    p, calls, rows = hourly(release="v0.1.12")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert calls == ["--release patch"]
+    assert (hourly.state / "hourly.last").read_text().split() == [MAIN, PIN, "v0.1.12"]
+    assert rows[-1].split("\t")[2:4] == ["v0.1.12", "2/54"] and rows[-1].endswith("\tok")
+    hourly.tag("v0.1.12")
+    p, calls, rows = hourly()
+    assert calls == ["--release patch"]             # no second publish
+    assert rows[-1].endswith("skip: no change")
+
+
+def test_a_tag_on_main_that_the_site_serves_is_recorded_and_not_built(hourly):
+    hourly.tag("v0.1.11")
+    hourly.live("v0.1.11")
+    p, calls, rows = hourly()
+    assert p.returncode == 0 and calls == []
+    assert (hourly.state / "hourly.last").read_text().split() == [MAIN, PIN, "v0.1.11"]
+    assert "already live" in rows[-1]
+
+
+def test_a_failed_deploy_is_resumed_without_a_new_tag(hourly):
+    (hourly.fake / "issue").write_text("")
+    p, calls, rows = hourly(rc=6, release="v0.1.12", error="wrangler deploy failed")
+    assert p.returncode == 6
+    assert calls == ["--release patch"]             # no run of the site alone: the tag is made
+    assert not (hourly.state / "hourly.last").exists()
+    assert "the next run deploys and verifies v0.1.12 without a new tag" in rows[-1]
+    assert "issue create" in (hourly.fake / "gh.log").read_text()
+    hourly.tag("v0.1.12")
+    hourly.live("v0.1.11", handbook="b" * 40)        # the site still serves the release before
+    (hourly.fake / "issue").write_text("77")
+    p, calls, rows = hourly(release="v0.1.12")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN}"
+    assert (hourly.state / "hourly.last").read_text().split() == [MAIN, PIN, "v0.1.12"]
+    assert "issue close 77" in (hourly.fake / "gh.log").read_text()
+
+
+def test_a_fault_before_the_tag_runs_the_site_alone(hourly):
+    p, calls, rows = hourly(rc=1, error="a book does not build")
+    assert p.returncode == 1
+    assert calls == ["--release patch", "--no-books"]
+    assert "site alone: failed (1)" in rows[-1]
+
+
+def test_a_fault_of_the_check_runs_nothing_more(hourly):
+    p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
+    assert calls == ["--release patch"]
+
+
+def test_force_makes_a_release_on_a_main_that_is_done(hourly):
+    hourly(release="v0.1.12")
+    hourly.tag("v0.1.12")
+    p, calls, rows = hourly("--force", release="v0.1.13")
+    assert calls == ["--release patch", "--release patch"]
+    assert (hourly.state / "hourly.last").read_text().split()[2] == "v0.1.13"
+
+
+def test_a_dry_run_says_the_plan_and_does_nothing(hourly):
+    hourly.tag("v0.1.11")
+    p, calls, rows = hourly("--dry-run")
+    assert p.returncode == 0
+    assert f"would run publish.sh --release v0.1.11 --no-books --ref {MAIN}" in p.stdout
+    assert calls == [] and rows == []
+    assert not (hourly.state / "hourly.last").exists()
+    assert not (hourly.fake / "gh.log").read_text().count("issue")
