@@ -27,6 +27,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - After a release, `mhb publish` also prunes the book, figure, check and KaTeX stores. It keeps the entries that this release or the one before it used.
 - The prune of the books removes those that neither this release nor the one before it used, then the least recently used ones while the store is over `$MHB_BOOK_CAP_MB` (default 3000). A book that this run used always stays. A failed run prunes nothing.
 - `mhb figs` uses all the cores by default, not 4. The key of a figure has its program and the helpers it imports, not the version of mhb.
+- `mhb figs` does not make the picture beside a program smaller and stamp it again when it is newer than the drawing and has the same record. This took 2.6 s of the 4.4 s of a `mhb figs` of A1 with nothing to draw.
 
 ### Fixed
 
