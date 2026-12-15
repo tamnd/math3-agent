@@ -21,6 +21,9 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
 - I004 (fault): a word of the banned list of the language, i18n/<folder>/banned.yaml (a list of words, or a map of
   a word to the word to use).
 - I005 (fault): the text is in Unicode NFC, the form with precomposed letters.
+- I006 (warning, in check.py): a label of a figure of a translated volume that the sidecar of its program,
+  i18n/<folder>/figs/<code>/<program>.yaml, does not translate, or an entry of a sidecar that is no label of its
+  figures (mhb/figlib/i18n.py). The sidecars get I004 and I005 too.
 """
 
 from __future__ import annotations
@@ -201,23 +204,25 @@ def _show(c: Counter) -> str:
 def compare(en: content.File, tr: content.File, diags: Diags) -> None:
     """I001 for a translated Markdown file: the front matter, then the structure, then the references."""
     _front(en, tr, diags)
+    since = _since(en, tr)
     a_items, a_refs = skeleton(en.body, en.line0)
     b_items, b_refs = skeleton(tr.body, tr.line0)
     for a, b in zip(a_items, b_items, strict=False):     # a different count is the next check
         if a.what != b.what:
             diags.fault(tr.rel, b.line, 1, "I001", f"the translation has {_first(b.what)} where English has "
                         f"{_first(a.what)} ({en.rel}:{a.line})",
-                        "keep the blocks, labels, attributes, headings, display math and code of English, in order")
+                        "keep the blocks, labels, attributes, headings, display math and code of English, in order"
+                        + since)
             return
     if len(a_items) != len(b_items):
         if len(a_items) > len(b_items):
             a = a_items[len(b_items)]
             diags.fault(tr.rel, b_items[-1].line if b_items else tr.line0, 1, "I001",
-                        f"the translation stops before {_first(a.what)} ({en.rel}:{a.line})")
+                        f"the translation stops before {_first(a.what)} ({en.rel}:{a.line})", since.lstrip("; "))
         else:
             b = b_items[len(a_items)]
             diags.fault(tr.rel, b.line, 1, "I001", f"the translation has {_first(b.what)}, which English does not "
-                        "have")
+                        "have", since.lstrip("; "))
         return
     for (_, a), (line, b) in zip(a_refs, b_refs, strict=False):  # the same items give the same stretches
         if a != b:
@@ -225,7 +230,16 @@ def compare(en: content.File, tr: content.File, diags: Diags) -> None:
             what = "; ".join(x for x in (f"it lacks {_show(lost)}" if lost else "",
                                          f"it adds {_show(extra)}" if extra else "") if x)
             diags.fault(tr.rel, line, 1, "I001", f"the references differ from English: {what}",
-                        "keep each @label, [@key] and [[concept]] of the English paragraph")
+                        "keep each @label, [@key] and [[concept]] of the English paragraph" + since)
+
+
+def _since(en: content.File, tr: content.File) -> str:
+    """When the English file changed after the translation was made: a hint to compare the two English texts."""
+    was, now = str(tr.fm.get("source_hash") or ""), content.source_hash(en.text)
+    if not was or was == now:
+        return ""
+    return (f"; the English file changed since the translation (source_hash {was}, now {now}): see what changed "
+            f"with git log -p {en.rel}")
 
 
 def _first(what: str) -> str:
@@ -331,7 +345,13 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
                for v in book.volumes for rel in languages.sources(v)}
     prefix = tuple(f"i18n/{lang.folder}/{v.dirname}/" for v in book.volumes
                    if codes is None or v.code in codes)
+    figs = f"i18n/{lang.folder}/figs/"
     for path, rel in files(root, lang):
+        if rel.startswith(figs):        # the labels of the figures (figlib/i18n.py, I006)
+            code = rel[len(figs):].split("/", 1)[0]
+            if codes is None or code in codes:
+                text_checks(root, rel, open(path, encoding="utf-8").read(), words, diags)
+            continue
         if not rel.startswith(prefix):
             if codes is None and rel not in english:
                 diags.fault(rel, 0, 0, "I001", "the file translates no English file of the book",

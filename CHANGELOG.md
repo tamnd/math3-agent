@@ -4,6 +4,22 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-15
+
+### Added
+
+- The website in Vietnamese. `mhb site pages` and `mhb site sync` write a reader for each language of `i18n/languages.yaml` in the state `active` or `released`, at `/vi/read/` with the same paths as the English pages and `lang="vi"`. Each page has `hreflang` links to the same page in each language (`x-default` is English) and a switcher in the masthead that names each language in its own words. The site never redirects by the language of the browser. A draft that no reviewer has read has a note on each page, and a file that is not translated yet is in English in a `<div lang="en">` after the note "Chưa dịch". `--lang en` writes only the English reader.
+- `site/home.py` writes the translated volumes into the Vietnamese home page `shell/vi/index.html` of tamnd/math3, from `site/vi/read/volumes.json`, which now gives the count of translated files of each volume. `site/build.sh` runs it for each language.
+- `tex.mjs` puts the text of `\text{...}` in the text font on a page that is not English, since the fonts of KaTeX have no Vietnamese letters. Before, KaTeX in strict mode stopped on such a letter.
+- The labels of the figures in other languages. A file of labels `i18n/<folder>/figs/<code>/<name>.yaml` maps each English label of a figure program to its translation. `mhb figs --lang vi` draws the figure again with the translations into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`; the Vietnamese PDF, EPUB and web reader use that picture when there is one, and else the English one. `mhb build --lang vi` and `mhb site sync` draw them first. The code is in `mhb/figlib/i18n.py`.
+- I006 (a warning) of `mhb check --lang`: a label of a figure with no entry in its file of labels, or an entry for a label that the figure does not have. On the handbook at 3377524 it lists 211 figures of S1, S11, S23 and A1, which is the work that is left for the translators.
+- The hint of I001 says when the English file changed after the translation (its hash is not `source_hash`) and gives the `git log -p` command that shows the change.
+- The messages `site.byline`, `site.licence`, `site.font`, `site.languages` and the other words of the page layout in `strings.yaml`, in English and in Vietnamese.
+
+### Fixed
+
+- The Vietnamese books had no notation appendix: the table of symbols did not find the headings of a translated file.
+
 ## [0.2.2] - 2026-12-15
 
 ### Changed
@@ -203,7 +219,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.3...HEAD
+
+[0.2.3]: https://github.com/tamnd/math3-agent/compare/v0.2.2...v0.2.3
+
+[0.2.2]: https://github.com/tamnd/math3-agent/compare/v0.2.1...v0.2.2
+
+[0.2.1]: https://github.com/tamnd/math3-agent/compare/v0.2.0...v0.2.1
 
 [0.2.0]: https://github.com/tamnd/math3-agent/compare/v0.1.11...v0.2.0
 

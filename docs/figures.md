@@ -96,6 +96,18 @@ Each picture carries a record of where it comes from:
 
 The check F003 of `mhb check` faults when the picture beside a program is missing, or when its `sha256` is not the hash of the program now. The fault points at the program and says to run `mhb figs --volume <code>` and commit the picture. Pictures drawn before `mhb` wrote records have no record; they give one warning for each volume until `mhb figs` draws them again.
 
+## The labels in other languages
+
+A figure program keeps its English labels. The labels of a language are in a file beside the translated text, `i18n/<folder>/figs/<code>/<name>.yaml` for `figs/<code>/<name>.py`, which maps each English label to its translation:
+
+```yaml
+# The labels of figs/S11/s11-bal-equals-chain.py in Vietnamese.
+"(a) one line": "(a) một dòng"
+"(b) two lines": "(b) hai dòng"
+```
+
+Write the label as `mhb check --lang vi` prints it in I006, with its math as it is. A label with no entry or with an empty entry stays English. `mhb figs --volume S11 --lang vi` draws each figure that has a file of labels again with the translations, into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`, and removes a picture whose file of labels is gone. The stamp of a picture covers its file of labels, so a change of a translation draws it again. The Vietnamese PDF, EPUB and web reader use the picture of the language when there is one, and else the English picture. The code is in `mhb/figlib/i18n.py`.
+
 ## From a figure to its program, and back
 
 `mhb figs --where NAME` and `mhb figs --where fig:LABEL` print the program of a figure, with its line, and each place in the text that uses it:

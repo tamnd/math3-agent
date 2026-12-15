@@ -1,0 +1,193 @@
+"""The labels of a figure in another language.
+
+A figure program keeps its English labels. A translator adds a sidecar beside the translated text,
+i18n/<folder>/figs/<code>/<program>.yaml, that maps each English label to its translation:
+
+    # i18n/vi/figs/S11/s11-bal-equals-chain.yaml
+    "true": "đúng"
+    "false": "sai"
+    "one line": "một dòng"
+
+`mhb figs --lang vi` then draws a second picture of each figure of that program, <name>.vi.pdf and <name>.vi.svg in
+.cache/figs/<code>/, next to the English one, with each label of the map replaced. The Vietnamese books and the
+/vi/ pages of the site use it; a figure with no sidecar stays English. A label the map does not have stays English,
+and `mhb check --lang vi` lists it (I006, a warning).
+
+A label is the text of a TikZ node, without the font switches in front of it (\\small, \\itshape, ...): for
+\\node[font=\\small] at (1,2) {\\itshape true}; the label is "true". A label that has no word outside its math ($x$,
+(a), 7) needs no translation. In a matplotlib figure, the labels are the texts of the figure (titles, axis labels,
+legends, annotations) as it is saved.
+
+The sidecar is read with all values as text, so true, no and 7 stay words, and the keys of the front matter of a
+translated file (source, source_hash, translator, reviewed_by) may sit at the top of it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import re
+
+META = ("source", "source_hash", "translator", "reviewed_by")
+NODE = re.compile(r"(?<![A-Za-z@])node\b")
+LEAD = re.compile(r"\s*(?:\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|itshape|"
+                  r"bfseries|sffamily|rmfamily|ttfamily|upshape|scshape|slshape|mdseries|em|strut|centering|"
+                  r"color\{[^{}]*\})(?![A-Za-z])\s*)*")
+MATH = re.compile(r"\$\$.*?\$\$|\$[^$]*\$|\\\(.*?\\\)", re.S)
+WORD = re.compile(r"[^\W\d_]{2,}")
+
+
+def sidecar(root: str, folder: str, program: str) -> str:
+    """The sidecar of a figure program: figs/S11/x.py gives i18n/<folder>/figs/S11/x.yaml (absolute)."""
+    rel = os.path.relpath(program, root).replace(os.sep, "/")
+    return os.path.join(root, "i18n", folder, rel[:-3] + ".yaml")
+
+
+def load(path: str) -> dict[str, str]:
+    """The map of a sidecar: English label to its translation. An empty translation is no translation."""
+    import yaml
+
+    if not os.path.exists(path):
+        return {}
+    data = yaml.load(open(path, encoding="utf-8").read(), Loader=yaml.BaseLoader) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: a sidecar is a map of English labels to their translations")
+    return {norm(k): v.strip() for k, v in data.items()
+            if k not in META and isinstance(v, str) and v.strip()}
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", " ", str(s)).strip()
+
+
+def is_text(label: str) -> bool:
+    """A label with a word of two letters or more outside its math and its commands."""
+    rest = MATH.sub(" ", label)
+    rest = re.sub(r"\\[A-Za-z]+", " ", rest)
+    return bool(WORD.search(rest))
+
+
+# ------------------------------------------------------------------ TikZ
+def _close(s: str, i: int, op: str, cl: str) -> int:
+    """The index after the group that opens at s[i] (a bracket op), or -1."""
+    depth = 0
+    j = i
+    while j < len(s):
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == op:
+            depth += 1
+        elif c == cl:
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return -1
+
+
+def bodies(tikz: str) -> list[tuple[int, int]]:
+    """The spans of the texts of the nodes, inside their braces: \\node[o] (n) at (x,y) {text}, node[o] {text}."""
+    out = []
+    for m in NODE.finditer(tikz):
+        i = m.end()
+        while i < len(tikz):
+            while i < len(tikz) and tikz[i] in " \t\n":
+                i += 1
+            if i >= len(tikz):
+                break
+            c = tikz[i]
+            if c in "[(":
+                i = _close(tikz, i, c, "]" if c == "[" else ")")
+                if i < 0:
+                    break
+            elif tikz.startswith("at", i) and not tikz[i + 2:i + 3].isalpha():
+                i += 2
+            elif c == "{":
+                j = _close(tikz, i, "{", "}")
+                if j > 0:
+                    out.append((i + 1, j - 1))
+                break
+            else:
+                break
+    return out
+
+
+def parts(body: str) -> tuple[str, str, str]:
+    """The text of a node as (before, label, after): the font switches and outer braces stay round the label."""
+    pre, post = "", ""
+    while True:
+        lead = LEAD.match(body).group(0)
+        if lead:
+            pre += lead
+            body = body[len(lead):]
+        stripped = body.rstrip()
+        if stripped.startswith("{") and _close(stripped, 0, "{", "}") == len(stripped):
+            pre += "{"
+            post = "}" + body[len(stripped):] + post
+            body = stripped[1:-1]
+            continue
+        break
+    label = body.strip()
+    if label:
+        start = body.index(label)
+        pre += body[:start]
+        post = body[start + len(label):] + post
+    return pre, label, post
+
+
+def labels(tikz: str) -> list[str]:
+    """The labels of a TikZ picture that need a translation, each once, in the order of the picture."""
+    out: dict[str, None] = {}
+    for a, b in bodies(tikz):
+        label = norm(parts(tikz[a:b])[1])
+        if label and is_text(label):
+            out.setdefault(label, None)
+    return list(out)
+
+
+def translate(tikz: str, words: dict[str, str]) -> str:
+    """The TikZ picture with each label of the map in its translation."""
+    for a, b in reversed(bodies(tikz)):
+        pre, label, post = parts(tikz[a:b])
+        new = words.get(norm(label))
+        if new:
+            tikz = tikz[:a] + pre + new + post + tikz[b:]
+    return tikz
+
+
+# ------------------------------------------------------------------ matplotlib
+def _texts(fig):
+    from matplotlib.text import Text
+
+    return [t for t in fig.findobj(Text) if t.get_text().strip()]
+
+
+@contextlib.contextmanager
+def matplotlib_labels(words: dict[str, str], found: list[str]):
+    """While it is open, a matplotlib figure that is saved has the labels of the map in their translation, and
+    `found` gets the labels that need one."""
+    try:
+        from matplotlib.figure import Figure
+    except ImportError:          # a draw() program without matplotlib: its labels stay as they are
+        yield
+        return
+    save = Figure.savefig
+
+    def savefig(self, *args, **kw):
+        for t in _texts(self):
+            label = norm(t.get_text())
+            if not is_text(label):
+                continue
+            if label not in found:
+                found.append(label)
+            if words.get(label):
+                t.set_text(words[label])
+        return save(self, *args, **kw)
+
+    Figure.savefig = savefig
+    try:
+        yield
+    finally:
+        Figure.savefig = save

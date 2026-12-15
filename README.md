@@ -34,6 +34,7 @@ mhb number --volume A1                             # list the labels with their 
 mhb i18n status --lang vi --files                  # the state of the Vietnamese translation, file by file
 mhb check --lang vi --volume S1                    # the checks of the Vietnamese files of S1
 mhb build --volume S1 --lang vi                    # build/S1-numbers-<version>-vi.pdf and .epub
+mhb figs --volume S23 --lang vi                    # draw the figures of S23 with the Vietnamese labels of i18n/vi/figs/
 ```
 
 `mhb check` prints one line for each problem, in the form that editors read:
@@ -85,6 +86,7 @@ Each problem has a code, a file and a line. A fault makes the check fail; a warn
 | I002 | With `--lang` (a warning): a bold term at a home is the term of the language in the concept registry (`term: vi:` in `concepts/<shelf>.yaml`), and a `[[id]]` with no text names a concept that has a term in the language |
 | I003 | The strings of each language: each message parses and uses the values of the English message |
 | I004, I005 | With `--lang`: a word of `i18n/<folder>/banned.yaml` (I004), and text that is not in Unicode NFC (I005) |
+| I006 | With `--lang` (a warning): a label of a figure program with no entry in its file of labels `i18n/<folder>/figs/<code>/<name>.yaml`, or an entry for a label that the program does not have. The list is the work that is left for the translators of the figures |
 | R001 to R006 | Labels, references, citations, released labels, works cited nowhere, figures that come before the text refers to them, and the records of `refs/`. R006 is a fault for a record that is not YAML or whose `key` is not its file name, and a warning for a record with no title, year or authors, with no doi, url, isbn or publisher, or with a field that is not in the schema of `mhb/refs.py` (mhb does not print such a field) |
 | R010 | A warning: an open reference, `@label` with no label yet, in a draft volume (a volume whose `volume.yaml` lists a chapter folder that does not exist yet). Writers write chapters in parallel, so a later chapter can come before the earlier chapter that defines what it cites. The PDF, the EPUB and the web reader print the kind and the words of the label, as "Theorem (limit algebra)" for `@thm:limit-algebra`. In a complete volume the same reference is the fault R002, and a label that a release had and that is gone is the fault R003 |
 | X001 | Each Go listing is a region of a file of `examples/`: the fence gives `file=` and `region=`, the file has the lines `// region <name>` and `// endregion`, and the listing is the same as the lines between them, apart from the indent of the whole listing. The fault gives the first line that differs |
@@ -157,11 +159,25 @@ reviewed_by: ""
 ---
 ```
 
-`--lang vi` makes the book of a language. It is the English book, with its structure, labels, numbers, figures, references, concept graph and Lean ties, and the prose of each file comes from `i18n/vi/` when that file exists. A file with no translation stays English: the build puts the note "Chưa dịch" (not translated) before it, and in the PDF a mark in the margin. The copyright page says when a reviewer has not read the translation yet, and how many files stay English or follow an older English text. The files of a build are `<code>-<slug>-<version>-vi.pdf` and `.epub`; English keeps its names. The figures stay English for now.
+`--lang vi` makes the book of a language. It is the English book, with its structure, labels, numbers, figures, references, concept graph and Lean ties, and the prose of each file comes from `i18n/vi/` when that file exists. A file with no translation stays English: the build puts the note "Chưa dịch" (not translated) before it, and in the PDF a mark in the margin. The copyright page says when a reviewer has not read the translation yet, and how many files stay English or follow an older English text. The files of a build are `<code>-<slug>-<version>-vi.pdf` and `.epub`; English keeps its names.
 
-`mhb check --lang vi` checks only the translated files: I001 to I005 above, the text rules (dashes, the ellipsis character), the references of the converter (R002, and R010 in a draft volume), and the strings (I003). The checks of the English files are the business of `mhb check`.
+`mhb check --lang vi` checks only the translated files: I001 to I006 above, the text rules (dashes, the ellipsis character), the references of the converter (R002, and R010 in a draft volume), and the strings (I003). The checks of the English files are the business of `mhb check`.
+
+`mhb check --lang vi` gives I001 for a translated file whose structure or references are not those of its English file. When the English file changed after the translation (its hash is not `source_hash`), the hint says so and gives the `git log -p` command that shows the change.
 
 The Vietnamese PDF has no hyphenation. Its text font is Libertinus Serif, which has every Vietnamese letter; its bold italic has no Ơ, ơ, Ư and ư, so the Vietnamese build takes the semibold italic of Libertinus 7.051 from `tex/` for bold italic. The index sorts terms in the Vietnamese order of letters (a ă â b c d đ e ê ... o ô ơ ... u ư ...), then by tone. The EPUB has `xml:lang="vi"`.
+
+### The labels of the figures
+
+A figure program keeps its English labels. A translator puts the labels of a language in a file of labels beside the translated text: `i18n/vi/figs/S23/s23-unity-sum-zero.yaml` for `figs/S23/s23-unity-sum-zero.py`. The file maps each English label to its translation, one line for each label:
+
+```yaml
+# The labels of figs/S23/s23-unity-sum-zero.py in Vietnamese.
+"(a) from $0$": "(a) từ $0$"
+"(b) head to tail": "(b) nối đuôi"
+```
+
+`mhb figs --lang vi` draws each figure that has such a file again, with the translated labels, into `.cache/figs/<code>/<name>.vi.pdf` and `.vi.svg`. A label with no entry or with an empty entry stays English. The Vietnamese PDF, EPUB and web reader use the Vietnamese picture when there is one, and else the English picture. `mhb build --lang vi` and `mhb site sync` draw them first. The labels of a TikZ figure are the texts of its nodes, and the labels of a matplotlib figure are its texts, such as titles, axis labels and notes. Only a text with a word of two letters or more outside its math is a label, so numbers and formulas need no entry. `mhb check --lang vi` lists with I006 each label that has no entry, so a translator can copy the list into the file.
 
 ## The test volume
 
@@ -210,6 +226,8 @@ The deploy needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. When they a
 ### The reader
 
 `mhb site pages` turns the handbook into web pages under `site/read/` of the site checkout: a page for each chapter (or for each section, when the sections are long; `--split section|chapter` sets it), a page for each volume with its contents and the links to its PDF and EPUB (marked as a draft until all its chapters are written), and `/read/` with the list of volumes. Math goes to KaTeX at build time, figures are the SVG files of `mhb figs` with a link to their program, hints, solutions, answers and Lean code open in place, and each page has a link to its source. `site/read/volumes.json` lists the written chapters; `site/home.py` puts them on the home page between the markers `<!-- read:CODE -->` and `<!-- read:more -->`. The generated pages are not committed to tamnd/math3.
+
+Each language of `i18n/languages.yaml` in the state `active` or `released` gets its own reader, at `/vi/read/` for Vietnamese, with the same paths as the English pages and `lang="vi"`. It has the volumes with at least one translated file. Each page has `hreflang` links to the same page in each language, with `x-default` for English, and a switcher in the masthead that names each language in its own words ("English", "Tiếng Việt"). The site never redirects by the language of the browser. A page of a draft that no reviewer has read has a note, and a file that is not translated yet is in English, in a `<div lang="en">`, after the note "Chưa dịch". The pages of a language split as the English pages do, so the paths are the same. `site/<folder>/read/volumes.json` gives the count of translated files of each volume, and `site/home.py` writes the volumes into the home page of the language, `shell/vi/index.html`. On a page that is not English, `tex.mjs` puts the text of `\text{...}` in the text font, since KaTeX has no Vietnamese letters. `--lang en` writes only the English reader.
 
 ```sh
 mhb site sync --site ../math3                  # the handbook at main (in ~/.cache/mhb/handbook), its figures, the reader, build --check

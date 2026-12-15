@@ -34,10 +34,10 @@ from .content import front, source_hash
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATES = ("current", "stale", "draft", "missing")
 LANG_STATES = ("source", "active", "released", "planned")
-FIELDS = {"tag", "full", "folder", "name", "script", "state", "plural", "fonts", "terms", "reviewers"}
+FIELDS = {"tag", "full", "folder", "name", "script", "state", "plural", "fonts", "terms", "reviewers", "url"}
 # the names of the handbook's i18n/languages.yaml for the same fields, and its fields that mhb does not use
 ALIASES = {"full_tag": "full", "terminology": "terms", "reviewer": "reviewers"}
-OTHER = {"url", "order"}
+OTHER = {"order"}
 
 
 @dataclass
@@ -52,6 +52,7 @@ class Language:
     fonts: dict = field(default_factory=dict)
     terms: str = ""
     reviewers: list = field(default_factory=list)
+    url: str = ""          # the path of the language on the site: / for English, /vi/ for Vietnamese
 
 
 def path(root: str = "") -> str:
@@ -114,8 +115,14 @@ def load(root: str = "", diags=None) -> list[Language]:
             continue
         out.append(Language(tag, folder, str(d.get("name") or tag), state, plural, str(d.get("full") or tag),
                             str(d.get("script") or ""), dict(d.get("fonts") or {}), str(d.get("terms") or ""),
-                            list(d.get("reviewers") or [])))
+                            list(d.get("reviewers") or []),
+                            _url(d.get("url"), "/" if state == "source" else f"/{folder}/")))
     return out
+
+
+def _url(u, default: str) -> str:
+    u = str(u or default).strip()
+    return "/" + u.strip("/") + "/" if u.strip("/") else "/"
 
 
 def language(tag: str, root: str = "") -> Language | None:

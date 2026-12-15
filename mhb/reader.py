@@ -65,6 +65,8 @@ class Part:
     chapter: Chapter | None = None
     source: str = ""       # the Markdown file, relative to the root of the handbook
     html: str = ""
+    draft: bool = False    # in a translated book: the file is a translation that no reviewer has read
+    english: bool = False  # in a translated book: the file is not translated, so it is in English
 
 
 @dataclasses.dataclass
@@ -89,6 +91,18 @@ class Web:
     pages: list[Page]
     figures: list[str]
     titles: dict[str, str]        # the HTML title of each chapter by its number
+    splits: dict[int, bool] = dataclasses.field(default_factory=dict)   # a chapter on one page, by its number
+
+
+@dataclasses.dataclass
+class Alt:
+    """A language of the site: its tag, its own name, the path of its reader and of its home page, and the volumes
+    its reader has (None for all)."""
+    lang: str
+    name: str
+    prefix: str
+    home: str
+    codes: set[str] | None = None
 
 
 class Fault(Exception):
@@ -96,23 +110,34 @@ class Fault(Exception):
 
 
 # ------------------------------------------------------------------ the plan of a volume
+def draft(f) -> bool:
+    """A translated file that no reviewer has read."""
+    return f is not None and bool(f.source) and not str(f.fm.get("reviewed_by") or "").strip()
+
+
+def english(f) -> bool:
+    return f is not None and bool(getattr(f, "fallback", False))
+
+
 def plan(v: Volume) -> list[Part]:
     out = []
     for f in v.front:
-        out.append(Part(label_id(f"sec:{f.slug}"), "front", f.slug, source=f.rel))
+        out.append(Part(label_id(f"sec:{f.slug}"), "front", f.slug, source=f.rel, draft=draft(f), english=english(f)))
     for ch in v.chapters:
         n = str(ch.num)
-        out.append(Part(label_id(ch.label), "chapter", ch.slug, ch, ch.index.rel if ch.index else ch.yaml_rel))
+        out.append(Part(label_id(ch.label), "chapter", ch.slug, ch, ch.index.rel if ch.index else ch.yaml_rel,
+                        draft=draft(ch.index), english=english(ch.index)))
         for f in ch.sections:
-            out.append(Part(label_id(f"sec:{f.slug}"), "section", f.slug, ch, f.rel))
+            out.append(Part(label_id(f"sec:{f.slug}"), "section", f.slug, ch, f.rel, draft=draft(f),
+                            english=english(f)))
         for name in ("notes", "summary", "exercises"):
             f = getattr(ch, name)
             if f is not None:
-                out.append(Part(f"{name}-{n}", "part", name, ch, f.rel))
+                out.append(Part(f"{name}-{n}", "part", name, ch, f.rel, draft=draft(f), english=english(f)))
         out.append(Part(f"answers-{n.lower()}", "answers", "", ch))
         out.append(Part(f"works-{n}", "works", "", ch))
     for f in v.back:
-        out.append(Part(label_id(f"sec:{f.slug}"), "back", f.slug, source=f.rel))
+        out.append(Part(label_id(f"sec:{f.slug}"), "back", f.slug, source=f.rel, draft=draft(f), english=english(f)))
     out += [Part("solutions", "solutions", ""), Part("notation", "notation", "notation"),
             Part("index", "index", "index")]
     return out
@@ -298,7 +323,11 @@ def svg_size(svg: str) -> tuple[int, int] | None:
     return round(float(m.group(1)) * k), round(float(m.group(3)) * k)
 
 
-def figure_file(book, v: Volume, name: str) -> str | None:
+def figure_file(book, v: Volume, name: str, variant: str = "") -> str | None:
+    """The SVG of a figure: the one of the cache, else the one beside the program. With a variant (".vi"), the
+    picture with the labels of the language, when the cache has it."""
+    if variant and os.path.exists(os.path.join(book.figdir(v), name + variant + ".svg")):
+        return os.path.join(book.figdir(v), name + variant + ".svg")
     for base in (os.path.join(book.figdir(v), name), os.path.join(book.root, "figs", v.code, name)):
         if os.path.exists(base + ".svg"):
             return base + ".svg"
@@ -310,7 +339,10 @@ def volume_url(prefix: str, v: Volume) -> str:
     return f"{prefix}{v.code.lower()}/"
 
 
-def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str]) -> Web:
+def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str],
+                 splits: dict[int, bool] | None = None) -> Web:
+    """The pages of a volume. `splits` gives for some chapters whether each is on one page (the choice of the English
+    reader, so that a translated reader has the same pages and the same URLs)."""
     from .book import Book
     assert isinstance(book, Book)
     md, _, conv = book.markdown(v)
@@ -327,6 +359,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if p.chapter is not None:
             by_ch.setdefault(p.chapter.num, []).append(p)
     done: set[int] = set()
+    chosen: dict[int, bool] = {}
     for p in parts:
         if p.kind in ("answers", "solutions") or not p.html:
             continue
@@ -342,6 +375,9 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         secs = [x for x in mine if x.kind == "section"]
         words = [len(re.findall(r"\w+", re.sub(r"<[^>]+>", " ", x.html))) for x in secs]
         whole = split_mode == "chapter" or (split_mode == "auto" and (not secs or sum(words) / len(words) < SHORT))
+        if splits and ch.num in splits:
+            whole = splits[ch.num]
+        chosen[ch.num] = whole
         if whole:
             pages.append(Page(curl, "chapter", mine, ch, source=os.path.dirname(ch.yaml_rel) + "/"))
             continue
@@ -364,7 +400,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
             pg.long_text = s("site.of_chapter", part=pg.title_text, num=pg.chapter.num)
         if pg.kind == "chapter":
             titles[pg.chapter.num] = pg.title_html
-        body = "\n".join(x.html for x in pg.parts)
+        body = "\n".join(in_english(x.html, s.lang) if x.english else x.html for x in pg.parts)
         top = re.search(r"<h([12])", body)
         if top and top.group(1) == "2":
             body = shift(body, 1)
@@ -380,7 +416,9 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
 
     def fig(m: re.Match) -> str:
         name, alt = m.group(2), m.group(3)
-        path = figure_file(book, v, name)
+        variant = re.search(r"(\.[a-z][a-z-]*)\.(?:svg|pdf|png)$", m.group(1))     # <name>.vi.svg of md.py
+        path = figure_file(book, v, name, variant.group(1) if variant and
+                           os.path.basename(m.group(1)).startswith(name + ".") else "")
         if path is None:
             faults.append(f"{v.code}: the figure {name} is not drawn (run mhb figs --volume {v.code})")
             return f'<p class="fig-missing">{html.escape(s("figure.missing"))}: {html.escape(name)}</p>'
@@ -399,7 +437,13 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                          lambda m: (f'{m.group(1)}{m.group(3)} <a class="fig-src" '
                                     f'href="{SOURCE_URL}figs/{v.code}/{m.group(2)}.py">{s("site.source")}</a>'
                                     f'{m.group(4)}'), pg.html, flags=re.S)
-    return Web(v, vurl, pages, figs, titles)
+    return Web(v, vurl, pages, figs, titles, chosen)
+
+
+def in_english(text: str, lang: str) -> str:
+    """The HTML of a file that stays English in a translated page, marked as English; its note is in the language."""
+    text = text.replace('<div class="untranslated">', f'<div class="untranslated" lang="{lang}">')
+    return f'<div lang="en">\n{text}\n</div>'
 
 
 def in_chapter(pg: Page, pages: list[Page], s) -> str:
@@ -441,8 +485,9 @@ FALLBACK = """<!doctype html>
 <html lang="{{lang}}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}</title><meta name="description" content="{{description}}"><link rel="canonical" href="{{canonical}}">
+{{alternates}}
 <link rel="stylesheet" href="/katex/katex.css"><link rel="stylesheet" href="/css/math3.css"></head>
-<body class="reading"><header><nav aria-label="Breadcrumbs">{{breadcrumbs}}</nav></header>
+<body class="reading"><header><nav aria-label="Breadcrumbs">{{breadcrumbs}}</nav>{{languages}}</header>
 <nav class="toc" aria-label="{{toc_label}}">{{toc}}</nav><main id="main" class="prose">
 {{body}}
 </main>{{pager}}<footer>{{footer}}</footer></body></html>
@@ -537,6 +582,18 @@ def released(names: list[str]) -> set[str]:
     return have
 
 
+def translation_note(v: Volume, s) -> str:
+    """On the page of a translated volume: how much of it is translated, and whether a reviewer has read it."""
+    t = getattr(v, "translation", None) or {}
+    if not t.get("total"):
+        return ""
+    done = t["total"] - t.get("missing", 0)
+    out = s("site.translated", done=done, total=t["total"])
+    if t.get("draft"):
+        out += " " + s("i18n.unreviewed")
+    return f'<p class="i18n-note">{html.escape(out)}</p>\n'
+
+
 def vol_state(x: dict, s) -> str:
     """The state of a volume in the list of volumes: complete, or a draft with the count of its written chapters."""
     if x["complete"]:
@@ -544,13 +601,47 @@ def vol_state(x: dict, s) -> str:
     return s("site.draft", written=s("site.written", done=len(x["written"]), total=x["chapters"]))
 
 
-def stable_name(v: Volume, ext: str) -> str:
-    """The file name of a volume in a release without the version, so that latest/download/<name> stays valid."""
-    return f"{v.code}-{v.slug}.{ext}"
+def stable_name(v: Volume, ext: str, lang: str = "") -> str:
+    """The file name of a volume in a release without the version, so that latest/download/<name> stays valid; a
+    translation adds its tag: A1-linear-algebra-vi.pdf."""
+    return f"{v.code}-{v.slug}{'-' + lang.lower() if lang else ''}.{ext}"
+
+
+def alternates(alts: list[Alt] | None, prefix: str, url: str, code: str = "") -> list[tuple[Alt, str]]:
+    """The same page in each language of the site that has it: (language, URL)."""
+    if not alts or not url.startswith(prefix):
+        return []
+    rest = url[len(prefix):]
+    return [(a, a.prefix + rest) for a in alts if not code or a.codes is None or code in a.codes]
+
+
+def head_links(pairs: list[tuple[Alt, str]], base: str) -> str:
+    """The <link rel="alternate" hreflang> of a page; x-default is the first language (English)."""
+    if len(pairs) < 2:
+        return ""
+    out = [f'<link rel="alternate" hreflang="{a.lang}" href="{base}{u}">' for a, u in pairs]
+    out.append(f'<link rel="alternate" hreflang="x-default" href="{base}{pairs[0][1]}">')
+    return "\n".join(out)
+
+
+def switcher(alts: list[Alt] | None, pairs: list[tuple[Alt, str]], lang: str, s) -> str:
+    """The links to the other languages, each in its own name: to the same page when it has one, else to the home
+    page of the language. No script picks a language for the reader."""
+    if not alts or len(alts) < 2:
+        return ""
+    have = {a.lang: u for a, u in pairs}
+    links = [f'<a href="{have.get(a.lang, a.home)}" hreflang="{a.lang}" lang="{a.lang}">{html.escape(a.name)}</a>'
+             for a in alts if a.lang != lang]
+    return f'<nav class="langs" aria-label="{html.escape(s("site.languages"))}">{" ".join(links)}</nav>'
 
 
 def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",
-        downloads: str = "auto", base: str = SITE_URL) -> tuple[list[Web], list[str]]:
+        downloads: str = "auto", base: str = SITE_URL, home: str = "/", alts: list[Alt] | None = None,
+        splits: dict[str, dict[int, bool]] | None = None) -> tuple[list[Web], list[str]]:
+    """Write the reader of a book into `out`, for the URL path `prefix`. In a site of several languages, `alts` are
+    the languages (each page links the same page in the others), `home` is the home page of this language, and
+    `splits` the choice of the English reader for each chapter of each volume (one page or a page for each
+    section), so that a translated reader has the URLs of English."""
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
@@ -563,22 +654,30 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     with open(os.path.join(out, css), "w", encoding="utf-8") as f:
         f.write(codestyle.web_css())
     css_link = f'<link rel="stylesheet" href="{prefix}{css}">\n'
-    webs = [build_volume(book, v, prefix, split_mode, out, faults) for v in chosen]
+    webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code)) for v in chosen]
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
     sha, date = commit_of(book.root)
-    files = [stable_name(w.volume, e) for w in webs for e in ("pdf", "epub")]
+    tag = book.lang.tag if getattr(book, "lang", None) is not None else ""
+    files = [stable_name(w.volume, e, tag) for w in webs for e in ("pdf", "epub")]
     have = set(files) if downloads == "yes" else set() if downloads == "no" else released(files)
     footer_src = (f'<a href="https://github.com/tamnd/math3-handbook/tree/{sha}">{sha[:7]}</a>' if sha else "")
     lang = book.s.lang if hasattr(book.s, "lang") else "en"
     summary = []
 
-    def write(url: str, fields: dict[str, str]):
+    def write(url: str, fields: dict[str, str], code: str = ""):
         rel = url[len(prefix):]
         d = os.path.join(out, rel)
         os.makedirs(d, exist_ok=True)
+        pairs = alternates(alts, prefix, url, code)
         page = fill(tpl, {"lang": lang, "footer": s("site.built", commit=footer_src or "main", date=date),
-                          "edition": sha[:7] or "main", **fields})
+                          "edition": sha[:7] or "main", "home": home, "home_label": html.escape(s("site.home_label")),
+                          "skip": html.escape(s("site.skip")), "dark": html.escape(s("site.dark")),
+                          "breadcrumbs_label": html.escape(s("site.breadcrumbs")),
+                          "byline": html.escape(s("site.byline", author=book.series.author)),
+                          "licence": html.escape(s("site.licence")), "font": html.escape(s("site.font")),
+                          "alternates": head_links(pairs, base), "languages": switcher(alts, pairs, lang, s),
+                          **fields})
         page = page.replace("</head>", css_link + "</head>", 1)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page)
@@ -588,26 +687,28 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         vname = f"{html.escape(v.code)} {html.escape(v.title)}"
         seq: list = [(w.url, vname)] + w.pages
         for i, pg in enumerate(w.pages):
-            trail = [(s("site.home"), "/"), (s("site.read"), prefix), (vname, w.url)]
+            trail = [(s("site.home"), home), (s("site.read"), prefix), (vname, w.url)]
             if pg.chapter is not None and pg.kind != "chapter":
                 head = next(x for x in w.pages if x.chapter is pg.chapter)
                 trail.append((head.title_html, head.url))
             trail.append((pg.title_html, pg.url))
             where = (SOURCE_URL.replace("/blob/", "/tree/") if pg.source.endswith("/") else SOURCE_URL) + pg.source
             src = f'<p class="page-src"><a href="{where}">{s("site.page_source")}</a></p>' if pg.source else ""
+            note = (f'<p class="i18n-note">{html.escape(s("i18n.unreviewed"))}</p>\n'
+                    if any(x.draft for x in pg.parts) else "")
             write(pg.url, {
                 "title": html.escape(f"{pg.long_text}: {v.code} {v.title}"),
                 "description": meta(pg.html),
                 "canonical": base + pg.url,
                 "volume_code": html.escape(v.code), "volume_title": html.escape(v.title),
                 "breadcrumbs": crumbs(trail), "toc": toc(w, pg, s), "toc_label": html.escape(s("site.contents")),
-                "body": pg.html + "\n" + src,
+                "body": note + pg.html + "\n" + src,
                 "pager": pager(seq[i], seq[i + 2] if i + 2 < len(seq) else None, s),
-            })
+            }, v.code)
         # the page of the volume
         dl = []
         for ext in ("pdf", "epub"):
-            name = stable_name(v, ext)
+            name = stable_name(v, ext, tag)
             if name in have:
                 dl.append(f'<a href="{RELEASE_URL}{name}">{s(f"site.{ext}")}</a>')
         written = [ch for ch in v.chapters if ch.num in w.titles]
@@ -617,25 +718,27 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                           else f'<p class="downloads">{s("site.no_release")}</p>')
         intro = (s("site.all_written", total=len(written)) if len(written) == total_chapters(v)
                  else s("site.written", done=len(written), total=total_chapters(v)))
-        body = (f'<h1>{vname}</h1>\n<p class="vol-facts">{intro}</p>\n{downloads_html}\n'
+        body = (f'<h1>{vname}</h1>\n<p class="vol-facts">{intro}</p>\n{translation_note(v, s)}{downloads_html}\n'
                 f'<h2>{s("site.contents")}</h2>\n{toc(w, None, s, with_head=False)}')
         write(w.url, {
             "title": html.escape(f"{v.code} {v.title}"),
             "description": html.escape(f"{v.code} {v.title}: {plain(intro)}."),
             "canonical": base + w.url, "volume_code": html.escape(v.code), "volume_title": html.escape(v.title),
-            "breadcrumbs": crumbs([(s("site.home"), "/"), (s("site.read"), prefix), (vname, w.url)]),
+            "breadcrumbs": crumbs([(s("site.home"), home), (s("site.read"), prefix), (vname, w.url)]),
             "toc": toc(w, None, s), "toc_label": html.escape(s("site.contents")), "body": body,
             "pager": pager(None, w.pages[0] if w.pages else None, s),
-        })
+        }, v.code)
         summary.append({
             "code": v.code, "title": v.title, "slug": v.slug, "url": w.url, "chapters": total_chapters(v),
             "complete": complete,
             "level": v.level, "pages_planned": v.budget, "needs": list(v.prerequisites),
             "written": [{"num": ch.num, "title": plain(w.titles[ch.num]), "url": f"{w.url}{ch.slug}/"}
                         for ch in written],
-            "files": {ext: RELEASE_URL + stable_name(v, ext) for ext in ("pdf", "epub")
-                      if stable_name(v, ext) in have},
+            "files": {ext: RELEASE_URL + stable_name(v, ext, tag) for ext in ("pdf", "epub")
+                      if stable_name(v, ext, tag) in have},
             "figures": len(w.figures), "pages": len(w.pages) + 1,
+            **({"translated": [v.translation["total"] - v.translation.get("missing", 0), v.translation["total"]]}
+               if getattr(v, "translation", None) and v.translation.get("total") else {}),
         })
     # the list of volumes
     items = "\n".join(
@@ -645,12 +748,12 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     write(prefix, {
         "title": html.escape(s("site.read_title")), "description": html.escape(s("site.read_intro")),
         "canonical": base + prefix, "volume_code": "", "volume_title": "",
-        "breadcrumbs": crumbs([(s("site.home"), "/"), (s("site.read"), prefix)]),
+        "breadcrumbs": crumbs([(s("site.home"), home), (s("site.read"), prefix)]),
         "toc": "", "toc_label": html.escape(s("site.contents")),
         "body": (f'<h1>{s("site.read_title")}</h1>\n<p>{s("site.read_intro")}</p>\n'
                  f'<ul class="read-vols">\n{items}\n</ul>'),
         "pager": "",
     })
     with open(os.path.join(out, "volumes.json"), "w", encoding="utf-8") as f:
-        json.dump({"commit": sha, "date": date, "volumes": summary}, f, indent=1, ensure_ascii=False)
+        json.dump({"commit": sha, "date": date, "lang": lang, "volumes": summary}, f, indent=1, ensure_ascii=False)
     return webs, faults

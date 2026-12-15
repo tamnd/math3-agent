@@ -113,3 +113,13 @@ site.no_release: The PDF and the EPUB of this volume come with the first release
 site.written: "{done, plural, one {# chapter} other {# chapters}} of {total} written"
 site.all_written: "All {total} chapters written"
 site.built: "Built from math3-handbook {commit} on {date}."
+site.translated: "{done} of {total} files of this volume are translated. The rest is in English."
+site.skip: Skip to the content
+site.dark: Dark
+site.home_label: Math 3.0, home
+site.breadcrumbs: Breadcrumbs
+site.languages: Languages
+site.byline: "By {author}."
+site.licence: "Text and figures: CC BY-NC-SA 4.0."
+# The regular face that the pages preload, a woff2 file in /fonts/ of the site (math3 shell/fonts/).
+site.font: libertinus-serif-regular

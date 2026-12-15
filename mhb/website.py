@@ -6,9 +6,10 @@
     mhb site deploy [--site DIR] [--no-build] [--dry-run]
                                              build, check and deploy DIR/public/ with wrangler
     mhb site pages  [--site DIR] [--root HANDBOOK] [--out DIR] [--volume all] [--split auto] [--downloads auto]
-                                             write the web reader of the handbook into DIR/site/read/ (reader.py)
-    mhb site sync   [--site DIR] [--root HANDBOOK | --ref main] [--no-build]
-                                             the handbook at a ref, its figures, the reader, site/version.json,
+                    [--lang all|en]          write the web reader of the handbook into DIR/site/read/ (reader.py), and
+                                             of each active language into DIR/site/<folder>/read/
+    mhb site sync   [--site DIR] [--root HANDBOOK | --ref main] [--lang all|en] [--no-build]
+                                             the handbook at a ref, its figures, the readers, site/version.json,
                                              then build --check, with each page marked with the build (stamp.py)
 
 `mhb publish` (mhb/publish.py) runs the same functions: sync() after the fetch of gitsync.py, then deploy().
@@ -17,6 +18,15 @@ The site checkout holds only the static sources (shell/ and wrangler.jsonc). The
 this repository (in an installed wheel, mhb/assets/site/): build.sh, deploy.sh, gen.py, check_site.py, tex.mjs and
 the package files of KaTeX. Each one also runs without mhb, with the site folder as its argument. Without --site
 the folder is $MATH3_SITE, else the current folder.
+
+The languages. English is at / and /read/. Each language of i18n/languages.yaml in the state active or released has
+its reader under its `url` (/vi/read/ for Vietnamese), with the volumes that have at least one translated file. A
+file with no translation is there in English, with a note; a page from a draft says that no reviewer has read it.
+The translated pages have the URLs of English below the path of the language (the English reader decides which
+chapters are on one page), each page links the same page in the other languages (hreflang, with English as
+x-default) and in a list of the languages by their own names, and nothing sends a reader to a language by itself.
+The home page of a language is shell/<folder>/index.html of the site; build.sh fills its list of volumes from
+site/<folder>/read/volumes.json.
 """
 
 from __future__ import annotations
@@ -102,20 +112,34 @@ def handbook(arg: str, ref: str) -> str:
     return d
 
 
+def site_languages(root: str, which: str = "all") -> list:
+    """The languages of the site besides English: those in the state active or released, unless `which` is en."""
+    from . import languages
+
+    if which == "en":
+        return []
+    out = [x for x in languages.load(root)[1:] if x.state in ("active", "released")]
+    if which != "all":
+        want = {t.strip().lower() for t in which.split(",")}
+        out = [x for x in out if x.tag.lower() in want or x.folder in want]
+    return out
+
+
 def pages(args, site: str) -> int:
     from .__main__ import find_root
     root = handbook(args.root, args.ref) if args.cmd_action == "sync" else find_root(args.root)
     return write_pages(root, site, volume=getattr(args, "volume", "all"), split=getattr(args, "split", "auto"),
                        downloads=getattr(args, "downloads", "auto"), out=getattr(args, "out", ""),
-                       layout=getattr(args, "layout", ""), draw=args.cmd_action == "sync")
+                       layout=getattr(args, "layout", ""), draw=args.cmd_action == "sync",
+                       lang=getattr(args, "lang", "all"))
 
 
 def sync(site: str, root: str, volume: str = "all", split: str = "auto", downloads: str = "auto",
-         build_site: bool = True, data: dict | None = None) -> int:
+         build_site: bool = True, data: dict | None = None, lang: str = "all") -> int:
     """The steps of `mhb site sync` after the fetch, which `mhb publish` runs too: the figures and the reader of
     the handbook in `root`, site/version.json, then the build of public/ with the pages marked, and its checks."""
     from . import stamp
-    rc = write_pages(root, site, volume=volume, split=split, downloads=downloads, draw=True)
+    rc = write_pages(root, site, volume=volume, split=split, downloads=downloads, draw=True, lang=lang)
     if rc or not build_site:
         return rc
     data = data or stamp.info(_head(root), _head(site))
@@ -129,34 +153,64 @@ def _head(folder: str) -> str:
 
 
 def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", downloads: str = "auto",
-                out: str = "", layout: str = "", draw: bool = False) -> int:
-    """Write the web reader of the handbook in `root` into <site>/site/read/ (or `out`). With draw, first draw the
-    figures of all volumes (the cache keeps those that did not change)."""
-    from . import reader
+                out: str = "", layout: str = "", draw: bool = False, lang: str = "all") -> int:
+    """Write the web reader of the handbook in `root` into <site>/site/read/ (or `out`), and the reader of each other
+    language of the site into <site>/site/<folder>/read/. With draw, first draw the figures of all volumes, in English
+    and with the labels of each language (the cache keeps those that did not change)."""
+    from . import languages, reader
     from .book import Book
     if not os.path.isdir(os.path.join(root, "content")):
         raise SystemExit(f"mhb: {root} has no content/ folder; give the handbook with --root")
+    langs = site_languages(root, lang)
     if draw:
         from . import figs
         drawn, failed = figs.run(root, "all")
         print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
+        for x in langs:
+            drawn, failed = figs.run(root, "all", lang=x.tag)
+            print(f"{drawn} figures drawn with the labels of {x.tag}, {len(failed)} failed", file=sys.stderr)
     out = os.path.abspath(out) if out else os.path.join(site, "site", "read")
     layout = layout or os.path.join(site, "shell", "layout", "page.html")
+    want = None if volume == "all" else {c.strip() for c in volume.split(",")}
     book = Book(root)
+    others = []
+    for x in langs:
+        tb = Book(root, x.tag)
+        codes = {v.code for v in tb.volumes if v.chapters and (want is None or v.code in want)
+                 and v.translation.get("total", 0) > v.translation.get("missing", 0)}
+        if codes:
+            others.append((x, tb, codes))
+    english = languages.load(root)[0]
+    alts = [reader.Alt(english.tag, english.name, "/read/", "/")] + [
+        reader.Alt(x.tag, x.name, f"{x.url}read/", x.url, codes) for x, _, codes in others]
+    kw = {"split_mode": split, "downloads": downloads, "alts": alts if others else None}
+    bad = False
     try:
-        webs, faults = reader.run(book, out, layout, volumes=volume, split_mode=split, downloads=downloads)
+        webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
+        bad = report(webs, faults) or bad
+        splits = {w.volume.code: w.splits for w in webs}
+        for x, tb, codes in others:
+            lout = os.path.join(os.path.dirname(out), x.url.strip("/"), "read")
+            webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
+                                      home=x.url, splits=splits, **kw)
+            bad = report(webs, faults, x.tag) or bad
     except reader.Fault as e:
         print(f"mhb: {e}", file=sys.stderr)
         return 1
+    return 1 if bad else 0
+
+
+def report(webs, faults, tag: str = "") -> bool:
+    """Print what the reader wrote; give back True when it has faults (warnings are not faults)."""
+    who = f"{tag}: " if tag else ""
     for w in webs:
-        print(f"{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures, {w.url}",
+        print(f"{who}{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures, {w.url}",
               file=sys.stderr)
     if not webs:
-        print("no volume has a written chapter; the reader lists none", file=sys.stderr)
+        print(f"{who}no volume has a written chapter; the reader lists none", file=sys.stderr)
     for f in faults:
-        print(f, file=sys.stderr)
-    bad = [f for f in faults if not f.startswith("warning:")]
-    return 1 if bad else 0
+        print(f"{who}{f}", file=sys.stderr)
+    return any(not f.startswith("warning:") for f in faults)
 
 
 def add_parser(sub, common) -> None:
@@ -184,12 +238,16 @@ def add_parser(sub, common) -> None:
                    help="a page for each section, for each chapter, or by the length of the sections")
     p.add_argument("--downloads", choices=("auto", "yes", "no"), default="auto",
                    help="link the PDF and EPUB of the latest release: when it has them, always, or never")
+    p.add_argument("--lang", default="all",
+                   help="all: English and each active language (default); en: English only; or a list of tags")
     y = acts.add_parser("sync", parents=[common], help="the handbook at a ref, its figures and the reader, then build")
     y.add_argument("--site", **site)
     y.add_argument("--ref", default="main", help="the branch, tag or commit of math3-handbook (default main)")
     y.add_argument("--volume", default="all")
     y.add_argument("--split", choices=("auto", "section", "chapter"), default="auto")
     y.add_argument("--downloads", choices=("auto", "yes", "no"), default="auto")
+    y.add_argument("--lang", default="all",
+                   help="all: English and each active language (default); en: English only; or a list of tags")
     y.add_argument("--no-build", action="store_true", help="write the pages only")
 
 
@@ -202,7 +260,7 @@ def cmd_site(args) -> int:
     if args.action == "sync":
         root = handbook(args.root, args.ref)
         return sync(site, root, volume=args.volume, split=args.split, downloads=args.downloads,
-                    build_site=not args.no_build)
+                    build_site=not args.no_build, lang=args.lang)
     if args.action == "build":
         return build(site, args.check)
     if args.action == "check":

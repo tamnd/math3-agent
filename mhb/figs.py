@@ -25,6 +25,7 @@ F003 of `mhb check` compares the sha256 of the picture with the source.
 from __future__ import annotations
 
 import ast
+import contextlib
 import glob
 import hashlib
 import importlib.util
@@ -437,9 +438,57 @@ def stale(root: str, p: Program) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- the run
-def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool = False) -> tuple[int, list[str]]:
+def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: dict[str, str] | None = None,
+             found: list[str] | None = None) -> str | None:
+    """Draw the figure of a program into base.pdf and base.svg (or base.png), or give back its TikZ picture for
+    compile_tikz. With `words` (a translation map), each label of the map is in its translation, and `found` gets the
+    labels that need one."""
+    from .figlib import i18n
+
+    capture = words is not None or found is not None
+    found = [] if found is None else found
+    if p.path not in loaded:
+        loaded[p.path] = _load(p.path, p.code)
+    mod, figs = loaded[p.path]
+    words = words or {}
+
+    def tikz(t: str) -> str:
+        if capture:
+            found.extend(x for x in i18n.labels(t) if x not in found)
+        return i18n.translate(t, words) if words else t
+
+    def labels():
+        return i18n.matplotlib_labels(words, found) if capture else contextlib.nullcontext()
+
+    if p.function:
+        f = figs.get(p.name)
+        if f is None:
+            raise ValueError(f"the module registers no figure {p.name}")
+        alts[p.name] = f.alt
+        if f.backend != "mpl":
+            from .figlib import make
+            return tikz(make(f))
+        with labels():
+            _draw_mpl(f, p.code, base)
+        return None
+    if hasattr(mod, "tikz"):
+        return tikz(str(mod.tikz()))
+    if hasattr(mod, "draw"):
+        for e in (".pdf", ".svg", ".png"):
+            if os.path.exists(base + e):
+                os.remove(base + e)
+        with labels():
+            mod.draw(base)
+        return None
+    raise ValueError("the program has no function tikz() or draw(base), and no @figure")
+
+
+def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool = False,
+        lang: str = "") -> tuple[int, list[str]]:
     """Draw the figures that are not current in the cache, and write the pictures beside the programs. Give back the
-    number drawn and the names that failed."""
+    number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang)."""
+    if lang:
+        return run_lang(root, lang, code, only, jobs, force)
     tikz: dict[str, list[tuple[Program, str]]] = {}
     drawn, failed = 0, []
     used = uses(root, code)
@@ -452,34 +501,13 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
         out = cache_dir(root, p.code)
         os.makedirs(out, exist_ok=True)
         try:
-            if p.path not in loaded:
-                loaded[p.path] = _load(p.path, p.code)
-            mod, figs = loaded[p.path]
-            base = os.path.join(out, p.name)
-            if p.function:
-                f = figs.get(p.name)
-                if f is None:
-                    raise ValueError(f"the module registers no figure {p.name}")
-                alts[p.name] = f.alt
-                if f.backend == "mpl":
-                    _draw_mpl(f, p.code, base)
-                else:
-                    from .figlib import make
-                    tikz.setdefault(p.code, []).append((p, make(f)))
-                    continue
-            elif hasattr(mod, "tikz"):
-                tikz.setdefault(p.code, []).append((p, str(mod.tikz())))
-                continue
-            elif hasattr(mod, "draw"):
-                for e in (".pdf", ".svg", ".png"):
-                    if os.path.exists(base + e):
-                        os.remove(base + e)
-                mod.draw(base)
-            else:
-                raise ValueError("the program has no function tikz() or draw(base), and no @figure")
+            t = _produce(p, loaded, os.path.join(out, p.name), alts)
         except Exception as e:   # a broken program: report it and go on
             print(f"figure {p.code}/{p.name}: {type(e).__name__}: {e}", file=sys.stderr)
             failed.append(f"{p.code}/{p.name}")
+            continue
+        if t is not None:
+            tikz.setdefault(p.code, []).append((p, t))
             continue
         _done(root, p, used, alts)
         drawn += 1
@@ -498,6 +526,106 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = 4, force: bool
         if f"{p.code}/{p.name}" not in bad and current(root, p):
             beside(root, p, record(root, p, used, alts.get(p.name, _old_alt(p))))
     return drawn, failed
+
+
+# ---------------------------------------------------------------------------------------------- other languages
+def lang_folder(root: str, lang: str) -> str:
+    from . import languages
+
+    tr = languages.language(lang, root)
+    if tr is None:
+        raise ValueError(f"no language {lang} in i18n/languages.yaml")
+    return tr.folder
+
+
+def lang_stamp(p: Program, side: str) -> str:
+    """What a translated picture is from: what the English one is from, and its sidecar."""
+    return hashlib.sha256((stamp(p) + "\0").encode() + open(side, "rb").read()).hexdigest()
+
+
+def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = 4,
+             force: bool = False) -> tuple[int, list[str]]:
+    """Draw <name>.<folder>.pdf and .svg (or .png) in the cache for each figure whose program has a sidecar in
+    i18n/<folder>/figs/ (see mhb/figlib/i18n.py). A picture whose sidecar went away is removed. Give back the number
+    drawn and the names that failed."""
+    from .figlib import i18n
+
+    folder = lang_folder(root, lang)
+    tikz: dict[str, list[tuple[Program, str]]] = {}
+    drawn, failed = 0, []
+    loaded: dict[str, tuple] = {}
+    for p in programs(root, code):
+        if only and only not in p.name:
+            continue
+        side = i18n.sidecar(root, folder, p.path)
+        base = os.path.join(cache_dir(root, p.code), f"{p.name}.{folder}")
+        if not os.path.exists(side):
+            for e in (".pdf", ".svg", ".png", ".hash"):
+                if os.path.exists(base + e):
+                    os.remove(base + e)
+            continue
+        h = lang_stamp(p, side)
+        if not force and os.path.exists(base + ".hash") and open(base + ".hash").read() == h and any(
+                os.path.exists(base + e) for e in (".pdf", ".png")):
+            continue
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+        try:
+            t = _produce(p, loaded, base, {}, i18n.load(side))
+        except Exception as e:
+            print(f"figure {p.code}/{p.name} ({folder}): {type(e).__name__}: {e}", file=sys.stderr)
+            failed.append(f"{p.code}/{p.name}")
+            continue
+        if t is not None:
+            tikz.setdefault(p.code, []).append((p, t))
+            continue
+        open(base + ".hash", "w").write(h)
+        drawn += 1
+    for c, items in tikz.items():
+        out = cache_dir(root, c)
+        bad = set(compile_tikz(c, [(f"{p.name}.{folder}", t) for p, t in items], out, jobs))
+        for p, _ in items:
+            if f"{p.name}.{folder}" in bad:
+                failed.append(f"{c}/{p.name}")
+                continue
+            side = i18n.sidecar(root, folder, p.path)
+            open(os.path.join(out, f"{p.name}.{folder}.hash"), "w").write(lang_stamp(p, side))
+            drawn += 1
+    return drawn, failed
+
+
+def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program, str, list[str], list[str]]]:
+    """For each figure of the volumes: its program, its sidecar (from the root), the labels that the sidecar does not
+    translate, and the entries of the sidecar that match no label. The programs run, but nothing is drawn (a draw()
+    program draws into a temporary folder). A program that fails is left out; `mhb figs` reports it."""
+    from .figlib import i18n
+
+    folder = lang_folder(root, lang)
+    out = []
+    loaded: dict[str, tuple] = {}
+    by_file: dict[str, list[str]] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for p in programs(root, code):
+            side = i18n.sidecar(root, folder, p.path)
+            found: list[str] = []
+            try:
+                t = _produce(p, loaded, os.path.join(tmp, p.name), {}, {}, found)
+                if t is not None:
+                    found = i18n.labels(t)
+                words = i18n.load(side)
+            except Exception:
+                continue
+            by_file.setdefault(side, []).extend(found)
+            rel = os.path.relpath(side, root).replace(os.sep, "/")
+            out.append((p, rel, [x for x in found if not words.get(x)], []))
+    # an entry is stale when no figure of its program has the label
+    for i, (p, rel, missing, _) in enumerate(out):
+        side = os.path.join(root, rel)
+        words = i18n.load(side) if os.path.exists(side) else {}
+        last = max(j for j, x in enumerate(out) if x[1] == rel)
+        if i == last:
+            have = set(by_file.get(side, []))
+            out[i] = (p, rel, missing, [w for w in words if w not in have])
+    return out
 
 
 def _old_alt(p: Program) -> str:

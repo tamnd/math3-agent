@@ -42,6 +42,14 @@ fi
 if [[ -f "$root/site/read/volumes.json" ]]; then
   "$py" "$tools/home.py" "$out/index.html" "$root/site/read/volumes.json"
 fi
+# The same for the home page of each other language, for example /vi/ from site/vi/read/volumes.json.
+for data in "$root"/site/*/read/volumes.json; do
+  [[ -f "$data" ]] || continue
+  lang="$(basename "$(dirname "$(dirname "$data")")")"
+  if [[ -f "$out/$lang/index.html" ]]; then
+    "$py" "$tools/home.py" "$out/$lang/index.html" "$data"
+  fi
+done
 
 # The math, rendered at build time, so the reader runs no math script.
 node_dir="${MHB_NODE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/mhb/node}"

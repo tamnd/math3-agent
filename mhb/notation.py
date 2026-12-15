@@ -53,6 +53,7 @@ import yaml
 from .md import _FENCE, _flip, label_id
 
 _HEADER = re.compile(r"^\|\s*Symbol\s*\|\s*Meaning\s*\|\s*Section\s*\|\s*$")
+_HEADER3 = re.compile(r"^\|(?:[^|\n]*\|){3}\s*$")
 _RULE = re.compile(r"^\|(\s*:?-{3,}:?\s*\|)+\s*$")
 _SECREF = re.compile(r"@(sec:[A-Za-z0-9_-]*[A-Za-z0-9])")
 
@@ -85,8 +86,10 @@ def _cells(ln: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
 
 
-def tables(md: str) -> list[tuple[int, str, str, list[str]]]:
-    """The rows of the symbol tables of a text: (line number from 1, symbol cell, meaning, section keys)."""
+def tables(md: str, translated: bool = False) -> list[tuple[int, str, str, list[str]]]:
+    """The rows of the symbol tables of a text: (line number from 1, symbol cell, meaning, section keys). The header
+    of a symbol table is | Symbol | Meaning | Section |; in a translated file (`translated`) it is in the language,
+    so a table of three columns whose third column refers to sections is one too."""
     out = []
     lines = md.split("\n")
     fence = None
@@ -95,7 +98,8 @@ def tables(md: str) -> list[tuple[int, str, str, list[str]]]:
         ln = lines[i]
         if _FENCE.match(ln):
             fence = _flip(fence, ln)
-        elif not fence and _HEADER.match(ln) and i + 1 < len(lines) and _RULE.match(lines[i + 1]):
+        elif not fence and (_HEADER.match(ln) or (translated and _HEADER3.match(ln) and _refers(lines, i + 2))) \
+                and i + 1 < len(lines) and _RULE.match(lines[i + 1]):
             j = i + 2
             while j < len(lines) and lines[j].lstrip().startswith("|"):
                 c = _cells(lines[j])
@@ -106,6 +110,16 @@ def tables(md: str) -> list[tuple[int, str, str, list[str]]]:
             continue
         i += 1
     return out
+
+
+def _refers(lines: list[str], j: int) -> bool:
+    """The rows of the table from line j refer to a section in their third column."""
+    while j < len(lines) and lines[j].lstrip().startswith("|"):
+        c = _cells(lines[j])
+        if len(c) >= 3 and _SECREF.search(c[2]):
+            return True
+        j += 1
+    return False
 
 
 # ------------------------------------------------------------------ symbols
@@ -270,7 +284,7 @@ def collect(volume) -> list[Row]:
         f = ch.summary
         if f is None:
             continue
-        for line, cell, meaning, refs in tables(f.body):
+        for line, cell, meaning, refs in tables(f.body, bool(f.source)):
             rows.append(Row(cell, meaning, refs, str(ch.num), label_id(f"sec:{ch.slug}"), len(rows), f.rel,
                             line + f.line0 - 1, symbols(cell)))
     return rows

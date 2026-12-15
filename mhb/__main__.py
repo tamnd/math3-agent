@@ -2,7 +2,7 @@
 
     mhb check  [--volume A1,A2|all] [--lang vi] [--format text|json|github] [--allowed]
     mhb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
-    mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL]
+    mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL] [--lang vi]
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
     mhb site build|check|gen|deploy|pages|sync [--site DIR]   (the website, see mhb/website.py)
@@ -129,6 +129,14 @@ def cmd_figs(args) -> int:
         return 0 if lines else 1
     drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
     print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
+    if args.lang != "en":
+        try:
+            n, bad = figs.run(root, args.volume, only=args.only, force=args.force, lang=args.lang)
+        except ValueError as e:
+            raise SystemExit(f"mhb: {e}") from None
+        print(f"{n} figures drawn with the labels of {args.lang} (the sidecars of i18n/), {len(bad)} failed",
+              file=sys.stderr)
+        failed += bad
     for f in failed:
         print(f"failed: {f}")
     if args.index:
@@ -216,6 +224,8 @@ def cmd_build(args) -> int:
             print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
             continue
         drawn, failed = figs.run(book.root, v.code)
+        if book.lang is not None:        # the pictures with translated labels, where a sidecar gives them
+            failed += figs.run(book.root, v.code, lang=book.lang.tag)[1]
         if failed:
             print(f"{v.code}: figures that failed: {', '.join(failed)}", file=sys.stderr)
         md, info, _ = book.markdown(v)
@@ -292,6 +302,8 @@ def main(argv=None) -> int:
     f.add_argument("--only", default="", help="draw only the figures whose names contain this text")
     f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
     f.add_argument("--index", action="store_true", help="also write figs/<code>/README.md, the map of the figures")
+    f.add_argument("--lang", default="en", help="also draw the pictures with the labels of this language (as vi), "
+                   "for the programs with a sidecar i18n/<folder>/figs/<code>/<program>.yaml")
     f.add_argument("--where", default="", metavar="NAME", help="print the program of a figure (name or fig: label) "
                    "and the places that use it, and draw nothing")
     n = sub.add_parser("number", parents=[common], help="print the labels with their numbers")

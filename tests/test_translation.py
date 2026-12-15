@@ -91,6 +91,14 @@ def test_i001_a_changed_structure(copy):
     assert ("I001", HOME) in faults(copy)
 
 
+def test_i001_says_when_english_changed(copy):
+    en = "content/Z0-even-and-odd/01-parity/01-even-and-odd.md"
+    edit(copy, en, "::: pitfall pit:zero-even", "::: pitfall pit:zero")
+    d = [x for x in check(Book(copy, "vi")) if x.code == "I001" and x.path == HOME]
+    assert d and "the English file changed since the translation (source_hash 2fbb6f33, now " in d[0].hint
+    assert f"git log -p {en}" in d[0].hint
+
+
 def test_i001_a_dropped_block(copy):
     edit(copy, HOME, "::: note {for=parents}\nHãy đưa cho con một nắm cúc áo và bảo con xếp thành cặp. Hãy nói về "
          "chiếc cúc còn thừa, hoặc về lý do không có chiếc nào thừa.\n:::\n", "")

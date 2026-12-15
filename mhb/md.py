@@ -272,6 +272,7 @@ class Converter:
         self.volume = volume            # content.Volume
         self.s = strings
         self.text_lang = strings.lang    # the language of the file being converted
+        self.fig_variant = ""            # in a translated book: ".vi", the translated pictures <name>.vi.pdf
         self.state = state
         self.labels = state.labels
         self.refs = refs
@@ -923,6 +924,9 @@ class Converter:
             if not _figure_exists(self.root, self.volume.code, prog):
                 self.fault(i, "F001", f"the figure program figs/{self.volume.code}/{prog}.py does not exist")
         base = os.path.join(self.figdir, prog)
+        if self.fig_variant and self.text_lang != "en" and any(
+                os.path.exists(base + self.fig_variant + e) for e in (".pdf", ".png")):
+            base += self.fig_variant     # the picture with the labels of the language (mhb figs --lang)
         pdf = next((base + e for e in (".pdf", ".png") if os.path.exists(base + e)), base + ".pdf")
         svg = next((base + e for e in (".svg", ".png") if os.path.exists(base + e)), base + ".svg")
         width = o.attrs.get("width", "")

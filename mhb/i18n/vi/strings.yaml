@@ -111,3 +111,13 @@ site.no_release: Bản PDF và EPUB của tập này sẽ có trong lần phát 
 site.written: "Đã viết {done, plural, other {# chương}} trên {total}"
 site.all_written: Đã viết đủ {total} chương
 site.built: "Được tạo từ math3-handbook {commit} ngày {date}."
+site.translated: "Đã dịch {done} trong {total} tệp của tập này. Phần còn lại vẫn bằng tiếng Anh."
+site.skip: Chuyển đến nội dung
+site.dark: Tối
+site.home_label: Math 3.0, trang chủ
+site.breadcrumbs: Đường dẫn
+site.languages: Ngôn ngữ
+site.byline: "Tác giả {author}."
+site.licence: "Văn bản và hình vẽ: CC BY-NC-SA 4.0."
+# The face with the Vietnamese letters (math3 shell/fonts/).
+site.font: libertinus-serif-vi-regular

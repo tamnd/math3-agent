@@ -28,7 +28,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
 and the text rules W001 and S005), the faults that the converter finds in them (R002), the terms of the concept
-registry (I002, a warning), and the strings (I003).
+registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), and the
+strings (I003).
 
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
@@ -273,6 +274,34 @@ def counts(diags: Diags) -> tuple[int, int]:
     return sum(d.level == FAULT for d in diags), sum(d.level == WARNING for d in diags)
 
 
+def figure_labels(book: Book, v, diags: Diags) -> None:
+    """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, and
+    the entries of a sidecar that are no label of its figures (mhb/figlib/i18n.py)."""
+    from . import figs
+
+    lang = book.lang
+    for p, rel, missing, extra in figs.label_report(book.root, lang.tag, v.code):
+        if missing:
+            shown = ", ".join(f"“{x}”" for x in missing[:8]) + (", ..." if len(missing) > 8 else "")
+            n = len(missing)
+            diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {n} label{'s' if n != 1 else ''} with no {lang.tag} "
+                       f"entry: {shown}", f"map each English label to its translation in {rel}")
+        for w in extra:
+            diags.warn(rel, _line_of_key(book.root, rel, w), 1, "I006",
+                       f"“{w}” is no label of the figures of {os.path.relpath(p.path, book.root)}",
+                       "the program changed its labels, or the entry has a typo")
+
+
+def _line_of_key(root: str, rel: str, key: str) -> int:
+    try:
+        for i, ln in enumerate(open(os.path.join(root, rel), encoding="utf-8"), 1):
+            if ln.lstrip("\"'").startswith(key):
+                return i
+    except OSError:
+        pass
+    return 0
+
+
 def check_lang(book: Book, codes: list[str] | None = None) -> Diags:
     """The checks of a translation (`mhb check --lang vi`): the checks of translation.py on the translated files, the
     faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), and the strings
@@ -287,6 +316,8 @@ def check_lang(book: Book, codes: list[str] | None = None) -> Diags:
             continue
         _, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
+        if v.translation.get("total", 0) > v.translation.get("missing", 0):
+            figure_labels(book, v, book.diags)
     languages.check_strings(book.root, book.diags)
     mine = (f"i18n/{lang.folder}/", "mhb/i18n/")
     found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
