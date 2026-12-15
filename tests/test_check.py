@@ -200,6 +200,24 @@ def test_the_registry_as_a_map_with_dots(handbook):
     assert "So ${\\operatorname{rank} A} \\le {\\operatorname{rank} B}$ and $\\{3\\}$." in md_of(root, "Y1")
 
 
+def test_the_most_fixed_form_wins(tmp_path):
+    from mhb.diag import Diags
+    from mhb.notation import load_registry
+    reg = "symbols:\n  - {latex: '-.', meaning: the opposite of a number, volume: Y1}\n" \
+          "  - {latex: '-\\mathbf{.}', meaning: the opposite of a vector, volume: Y1}\n"
+    reg += "  - {latex: '\\mathbf{.}', meaning: a vector, volume: Y1}\n" \
+           "  - {latex: '. \\times .', meaning: the cross product, volume: Y1}\n"
+    (tmp_path / "notation").mkdir()
+    (tmp_path / "notation" / "registry.yaml").write_text(reg)
+    notation = load_registry(str(tmp_path), {"Y1"}, None, Diags())
+    assert notation.find_form("-\\mathbf{v}").meaning == "the opposite of a vector"
+    assert notation.find_form("-a").meaning == "the opposite of a number"
+    # each argument has its braces in pairs: this is not \mathbf of "u}\times\mathbf{v"
+    assert notation.find_form("\\mathbf{u}\\times\\mathbf{v}").meaning == "the cross product"
+    assert notation.find_form("\\mathbf{v}").meaning == "a vector"
+    assert notation.find_form("\\mathbf{u}\\times") is None
+
+
 def test_the_registry_entries(handbook):
     reg = REGISTRY + "- latex: '\\mathbb{N}'\n  meaning: the counting numbers\n  volume: Y1\n" \
                      "- latex: '\\mathcal{F}'\n  meaning: a family\n  volume: Y7\n  macro: 'F1'\n"

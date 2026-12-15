@@ -603,6 +603,31 @@ def appendix(rows: list[Row], shared: list[Row] | None, inline, link, s) -> str:
 REG_FIELDS = {"latex", "macro", "args", "meaning", "concept", "volume", "local"}
 _MACRO = re.compile(r"^\\[A-Za-z]+$")
 _DOT = re.compile(r"(\{\.\}|(?<![0-9\\])\.(?![0-9]))")   # a dot that stands for an argument: \mathbf{.}, |.|
+
+
+def _paired(text: str, group: bool = False) -> bool:
+    """The braces of a text come in pairs, and none closes before it opens. With `group`, a text that opens with a
+    brace is one group `{...}`: its first brace closes at its end."""
+    text = text.replace("\\{", "").replace("\\}", "")
+    group = group and text.startswith("{")
+    depth = 0
+    for k, c in enumerate(text):
+        depth += (c == "{") - (c == "}")
+        if depth < 0 or (group and depth == 0 and k < len(text) - 1):
+            return False
+    return depth == 0
+
+
+def _fits(parts: list[str], sym: str) -> bool:
+    """`sym` is the form of `parts`, fixed texts and dots in turn, with braces in pairs in each argument."""
+    if len(parts) == 1:
+        return sym == parts[0]
+    if not sym.startswith(parts[0]):
+        return False
+    rest, dot = sym[len(parts[0]):], parts[1]
+    return any(_paired(rest[:k], dot == "{.}") and _fits(parts[2:], rest[k:]) for k in range(1, len(rest) + 1))
+
+
 _SCOPE = re.compile(r"^[A-Z][0-9]+(?:/[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)?$")
 
 
@@ -646,7 +671,7 @@ class Symbol:
 class Notation:
     symbols: list[Symbol] = field(default_factory=list)
     keys: dict[str, Symbol] = field(default_factory=dict)
-    forms: list[tuple[re.Pattern, Symbol]] = field(default_factory=list)   # the symbols with a dot for an argument
+    forms: list[tuple[list[str], Symbol]] = field(default_factory=list)   # the symbols with a dot for an argument
 
     def find(self, sym: str) -> Symbol | None:
         """The entry of a symbol in normal form; a macro with an argument, as `\\abs{x}`, finds `\\abs`."""
@@ -661,8 +686,11 @@ class Notation:
 
     def find_form(self, sym: str) -> Symbol | None:
         """The entry whose LaTeX has a dot for each argument and matches the symbol: `\\operatorname{rank} .` for
-        `\\operatorname{rank} A`."""
-        return next((s for rx, s in self.forms if rx.fullmatch(sym)), None)
+        `\\operatorname{rank} A`. Each argument has its braces in pairs, so `\\mathbf{u}\\times\\mathbf{v}` is not
+        a case of `\\mathbf{.}`. When more forms match, the one with the most fixed text wins, so `-\\mathbf{v}` finds
+        `-\\mathbf{.}` and not `-.`."""
+        hits = [s for parts, s in self.forms if _fits(parts, sym)]
+        return max(hits, key=lambda s: len(_DOT.sub("", norm_math(s.latex))), default=None)
 
     def expand(self, md: str) -> str:
         """Replace each macro of the registry in the mathematics of a Markdown text by its LaTeX, so that the PDF and
@@ -786,8 +814,7 @@ def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diag
             bad("a symbol with arguments needs a macro")
         if _DOT.search(s.latex):
             parts = _DOT.split(norm_math(s.latex))
-            reg.forms.append((re.compile("".join(re.escape(x) if k % 2 == 0 else r"(?:\{.+?\}|.+?)" if x == "{.}"
-                                                 else ".+?" for k, x in enumerate(parts))), s))
+            reg.forms.append((parts, s))
             if s.defines and not args:
                 n = iter(range(1, 10))
                 s.body = _DOT.sub(lambda m, n=n: f"{{#{next(n)}}}" if m[1] == "{.}" else f"#{next(n)}", s.latex)

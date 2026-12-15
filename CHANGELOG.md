@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-15
+
+### Fixed
+
+- A symbol of a table can match more than one form of the registry. The form `-.` of S10 matched `-\mathbf{v}` before the form `-\mathbf{.}` of S23 did, so C007 said that the table of S23 chapter 1 did not list `-\mathbf{.}`, and the deploy stopped. Now the form with the most fixed text wins. Each argument of a form must also have its braces in pairs, so `\mathbf{u} \times \mathbf{v}` is a case of `. \times .` and not of `\mathbf{.}`.
+
 ## [0.2.12] - 2026-12-15
 
 ### Fixed
