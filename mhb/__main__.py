@@ -30,7 +30,7 @@ import sys
 
 import yaml
 
-from . import __version__, publish, release, website
+from . import __version__, publish, release, rules, website
 from .paths import ASSETS, HERE
 
 
@@ -395,6 +395,7 @@ def main(argv=None) -> int:
     website.add_parser(sub, common)
     release.add_parser(sub, common)
     publish.add_parser(sub, common)
+    rules.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -402,7 +403,7 @@ def main(argv=None) -> int:
     args.root = getattr(args, "root", "")
     cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
             "site": website.cmd_site, "release": release.cmd_release,
-            "publish": publish.cmd_publish}
+            "publish": publish.cmd_publish, "rules": rules.cmd_rules}
     return cmds[args.cmd](args)
 
 

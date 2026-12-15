@@ -35,6 +35,7 @@ mhb i18n status --lang vi --files                  # the state of the Vietnamese
 mhb check --lang vi --volume S1                    # the checks of the Vietnamese files of S1
 mhb build --volume S1 --lang vi                    # build/S1-numbers-<version>-vi.pdf and .epub
 mhb figs --volume S23 --lang vi                    # draw the figures of S23 with the Vietnamese labels of i18n/vi/figs/
+mhb rules --check docs/quality.md                  # the table of the rules in docs/quality.md is the list of mhb
 ```
 
 `mhb check` prints one line for each problem, in the form that editors read:
@@ -76,9 +77,11 @@ The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture
 
 Each problem has a code, a file and a line. A fault makes the check fail; a warning does not.
 
+The list of the rules, with the code, the level and one line for each, is `mhb/rules.py`. `mhb rules` prints it as the tables of `docs/quality.md` of the handbook, `mhb rules --write docs/quality.md` writes the tables into that file, and `mhb rules --check docs/quality.md` exits with 1 when they differ; `mhb check` gives the warning S010 then. A test keeps the list and the codes of the checks the same.
+
 | Codes | What they check |
 | --- | --- |
-| S001 to S006 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules. S006 is a `$` that pandoc does not read as inline math, so the page prints the dollar sign: an opening `$` must have no space after it, a closing `$` no space before it and no digit after it. Code, display math and `\$` are not checked |
+| S001 to S008 | The folders, the YAML fields, the anatomy of a chapter (index with a figure and goals, sections, notes, summary, exercises), and the text rules. S006 is a `$` that pandoc does not read as inline math, so the page prints the dollar sign: an opening `$` must have no space after it, a closing `$` no space before it and no digit after it. Code, display math and `\$` are not checked. S007 is a curly quote in the braces of pandoc attributes, as `{.idx sub=“...”}`, which pandoc prints as text. S008 is a line of solutions.md outside its solution, hint and answer blocks, which the build drops |
 | W001 to W006 | Dashes and the ellipsis character, words on the banned list (the handbook's `style/banned.yaml` with `entries:`, else the list of mhb), sentences of more than 35 words, too many passive sentences, informal words, and words banned only in one sense (a warning) |
 | B001, B002 | The page budget of each chapter and volume: a warning at more than 10% over, a fault at more than 25% over in pages that come from a build (counted, or scaled from the last count) |
 | C001 to C009 | The concepts: bold terms, their homes, `[[...]]` references, the order of the homes, prerequisites and Link sections, the symbols of the notation tables |

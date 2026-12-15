@@ -174,6 +174,21 @@ def _released(book: Book, diags: Diags):
                         "a released label stays: put it back, or keep it on the block that took its place")
 
 
+def _rules_doc(book: Book, diags: Diags):
+    """S010 (warning): the tables of the rules in docs/quality.md, between the marks of rules.py, are the list of the
+    rules of mhb. A file with no marks is not checked."""
+    from . import rules
+
+    p = os.path.join(book.root, rules.DOC)
+    if not os.path.exists(p):
+        return
+    text = open(p, encoding="utf-8").read()
+    have = rules.part(text)
+    if have is not None and have != rules.markdown():
+        diags.warn(rules.DOC, text[:text.find(rules.BEGIN)].count("\n") + 1, 1, "S010",
+                   "the tables of the rules differ from the rules of mhb", f"run mhb rules --write {rules.DOC}")
+
+
 def _uncited(book: Book, cited: set[str], diags: Diags):
     """R005 (warning): each record of refs/ is cited by the text, an exercise or a chapter.yaml."""
     for v in book.volumes:
@@ -275,6 +290,7 @@ def check(book: Book, codes: list[str] | None = None, web_pages: bool = True) ->
     if codes is None:
         _uncited(book, cited, book.diags)
         _records(book, book.diags)
+        _rules_doc(book, book.diags)
     kept, allowed = allowances(book, Diags(dict.fromkeys(book.diags)))
     out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
     out.allowed = allowed
