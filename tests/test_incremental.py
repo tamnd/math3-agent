@@ -305,3 +305,26 @@ def test_the_book_key_leaves_out_the_version(handbook):
     assert volume_key(book, v, md, {"pdf"}) == volume_key(Book(root), v, md, {"pdf"})
     assert volume_key(book, v, md, {"pdf"}) != volume_key(book, v, md + "x", {"pdf"})
     assert volume_key(book, v, md, {"pdf"}) != volume_key(book, v, md, {"pdf", "epub"})
+
+
+def test_a_new_volume_in_the_edition_changes_no_other_key(handbook):
+    """content/series.yaml lists the volumes of the edition; no book prints that list, so a new volume there does not
+    build the other books again. Its title does go into every book."""
+    from mhb.__main__ import volume_key
+    from mhb.book import Book
+    root = handbook()
+    p = os.path.join(root, "content", "series.yaml")
+
+    def key():
+        book = Book(root)
+        book.collect()
+        v = book.volume("Y1")
+        return volume_key(book, v, book.markdown(v)[0], {"pdf"})
+
+    k = key()
+    text = open(p).read()
+    assert "volumes:" in text
+    open(p, "w").write(text.replace("volumes: [", "volumes: [Y9, "))
+    assert key() == k
+    open(p, "w").write(text.replace("title: ", "title: New ", 1))
+    assert key() != k

@@ -290,8 +290,11 @@ def volume_key(book, v, md: str, fmts: set[str]) -> str:
         h.update(b"\0")
     for f in bookstore.figures(book.figdir(v), None if book.lang is None else book.lang.folder):
         h.update(os.path.relpath(f, book.root).encode() + b"\0" + bookstore.figure_bytes(f))
-    # the words of the title page, the cover and the running heads, as the handbook gives them
-    files = [os.path.join(book.root, "content", "series.yaml"), os.path.join(book.root, "i18n", "languages.yaml")]
+    # the words of the title page, the cover and the running heads, as the handbook gives them. Of series.yaml only
+    # the title, the author and the license: a new volume in the list of the edition changes no other book
+    se = book.series
+    h.update(f"series\0{se.title}\0{se.author}\0{se.license}\0".encode())
+    files = [os.path.join(book.root, "i18n", "languages.yaml")]
     files += sorted(glob.glob(os.path.join(book.root, "i18n", "*", "strings.yaml")))
     for f in files:
         if os.path.isfile(f):
