@@ -472,3 +472,26 @@ def test_a_new_clone_takes_the_figures_from_the_store(tmp_path):
     write(b, {"figs/T3/header.py": "SIDE = 1\n"})
     assert figs.run(b, "T3") == (0, [])                         # the old drawing, from the store
     assert figs.prune_store(days=0) >= 2 and figs.run(a, "T3") == (0, [])    # the cache of the clone stays
+
+
+def test_a_current_picture_beside_its_program_is_not_written_again(tmp_path, monkeypatch):
+    """The picture beside a program is made smaller (small_svg) and stamped only when the drawing is newer or the
+    record changed: on server1 this work took 2.6 s of the 4.4 s of a `mhb figs` of A1 with nothing to draw."""
+    root = str(tmp_path)
+    write(root, {"figs/T3/t3-square.py": 'def tikz():\n    return r"\\draw (0,0) rectangle (1,1);"\n'})
+    assert figs.run(root, "T3") == (1, [])
+    sq = figs.programs(root, "T3")[0]
+    pic = os.path.join(sq.folder, "t3-square.svg")
+    before = open(pic).read()
+    calls = []
+    real = figs.small_svg
+    monkeypatch.setattr(figs, "small_svg", lambda s: calls.append(1) or real(s))
+    assert figs.run(root, "T3") == (0, []) and not calls and open(pic).read() == before
+    base = os.path.join(figs.cache_dir(root, "T3"), "t3-square.svg")
+    os.utime(base, (os.path.getmtime(pic) + 5,) * 2)          # a drawing newer than the picture
+    assert figs.run(root, "T3") == (0, []) and calls and open(pic).read() == before
+    calls.clear()
+    with open(pic, "w") as f:                                  # a picture with an old record
+        f.write(before.replace('"sha256": "', '"sha256": "0'))
+    assert figs.run(root, "T3") == (0, []) and calls and open(pic).read() == before
+    assert not figs.stale(root, sq)

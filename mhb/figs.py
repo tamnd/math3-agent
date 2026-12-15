@@ -531,6 +531,11 @@ def beside(root: str, p: Program, rec: Record, suffix: str = "") -> bool:
     With a suffix such as ".vi", the picture of a language: <name>.vi.svg from the cache <name>.vi.svg."""
     base = os.path.join(cache_dir(root, p.code), p.name + suffix)
     out = os.path.join(p.folder, p.name + suffix)
+    ext = next((e for e in (".svg", ".png") if os.path.exists(base + e)), "")
+    with contextlib.suppress(OSError, ValueError):   # newer than the drawing, with the same record: nothing to do
+        if ext and os.path.getmtime(out + ext) >= os.path.getmtime(base + ext) \
+                and read_record(out + ext) == json.loads(rec.json()):
+            return False
     if os.path.exists(base + ".svg"):
         new = stamp_svg(small_svg(open(base + ".svg", encoding="utf-8").read()), rec).encode()
         target = out + ".svg"
