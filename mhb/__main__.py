@@ -108,7 +108,8 @@ def print_diags(diags, fmt: str):
 def cmd_check(args) -> int:
     from .check import check, counts
     book = load(args)
-    diags = check(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)])
+    diags = check(book, None if args.volume == "all" else [v.code for v in pick(book, args.volume)],
+                  web_pages=not args.no_web)
     print_diags(diags, args.format)
     allowed = getattr(diags, "allowed", [])
     if args.allowed:
@@ -287,6 +288,8 @@ def main(argv=None) -> int:
     c.add_argument("--format", choices=("text", "json", "github"), default="text")
     c.add_argument("--allowed", action="store_true", help="list the mhb:allow comments and what each allows")
     c.add_argument("--lang", default="en", help="check the translation into this language (as vi) instead of English")
+    c.add_argument("--no-web", action="store_true", help="skip the dry run of the web reader (P001), which takes "
+                   "pandoc and about 5 seconds a volume")
     b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
     b.add_argument("--volume", default="all")
     b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")

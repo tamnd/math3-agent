@@ -277,3 +277,4 @@ def handbook(tmp_path):
 def _pages_store(tmp_path_factory, monkeypatch):
     """A store of page counts for each test, never the store of the user (mhb/budget.py)."""
     monkeypatch.setenv("MHB_PAGES_DIR", str(tmp_path_factory.mktemp("pages")))
+    monkeypatch.setenv("MHB_NO_WEB", "1")      # the dry run of the reader (P001) only in the tests that ask for it

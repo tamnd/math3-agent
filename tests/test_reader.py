@@ -147,3 +147,115 @@ def test_a_raster_figure(tmp_path):
     assert (read / "z0" / "figs" / "z0-pairs.png").read_bytes() == open(os.path.join(figs, "z0-pairs.png"),
                                                                          "rb").read()
     assert not (read / "z0" / "figs" / "z0-pairs.svg").exists()
+
+
+# ---------------------------------------------------------------------------------------------- P001 in mhb check
+def _copy(tmp_path, vi: bool = False) -> str:
+    root = str(tmp_path / "handbook")
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    if vi:
+        from mhb import languages
+        own = open(languages.path(), encoding="utf-8").read()
+        with open(os.path.join(root, "i18n", "languages.yaml"), "w", encoding="utf-8") as f:
+            f.write(own.replace("state: planned", "state: active", 1))
+    return root
+
+
+def _p001(root: str, web: bool = True) -> list:
+    from mhb.book import Book
+    from mhb.check import check
+    return [d for d in check(Book(root), None, web_pages=web) if d.code == "P001"]
+
+
+@pytest.fixture
+def web(monkeypatch, tmp_path):
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    monkeypatch.delenv("MHB_NO_WEB", raising=False)
+    monkeypatch.setenv("MHB_WEB_DIR", str(tmp_path / "web-store"))
+
+
+def test_check_runs_the_reader(tmp_path, web, monkeypatch):
+    """A figure that the reader cannot use is a fault of mhb check (P001), not of the next deploy. The PNG picture of
+    v0.1.6: F003 found the picture beside its program, and only `mhb site pages` stopped. Here the reader takes only
+    SVG, as before 0.2.6, and the check gives the fault at the program of the figure."""
+    from PIL import Image
+
+    from mhb import reader
+    root = _copy(tmp_path)
+    figs = os.path.join(root, "figs", "Z0")
+    for f in os.listdir(figs):
+        if f.startswith("z0-pairs.") and not f.endswith((".py", ".yaml")):
+            os.remove(os.path.join(figs, f))
+    Image.new("RGB", (600, 300), (200, 30, 30)).save(os.path.join(figs, "z0-pairs.png"), dpi=(300, 300))
+    real = reader.figure_file
+    monkeypatch.setattr(reader, "figure_file", lambda *a, **k: p if (p := real(*a, **k)) and p.endswith(".svg")
+                        else None)
+    found = _p001(root)
+    assert [(d.path, d.level) for d in found] == [("figs/Z0/z0-pairs.py", "fault")]
+    assert "the figure z0-pairs is not drawn" in found[0].msg and "figs/Z0/z0-pairs.svg" in found[0].hint
+    assert _p001(root, web=False) == []
+    monkeypatch.setenv("MHB_NO_WEB", "1")
+    assert _p001(root) == []
+
+
+def test_an_error_of_the_reader_is_a_fault(tmp_path, web, monkeypatch):
+    from mhb import reader
+
+    def broken(md):
+        raise reader.Fault("pandoc failed: no such filter")
+    monkeypatch.setattr(reader, "pandoc", broken)
+    found = _p001(_copy(tmp_path))
+    assert len(found) == 1 and found[0].path.endswith("volume.yaml") and found[0].level == "fault"
+    assert "the reader stops: Fault: pandoc failed: no such filter" in found[0].msg
+
+
+def test_a_clean_book_has_no_p001_and_no_double(tmp_path, web):
+    """The dry run converts the volumes again; the diagnostics of the check stay the same, with no copies, and the
+    temporary pages are gone."""
+    import tempfile
+
+    from mhb.book import Book
+    from mhb.check import check
+    root = _copy(tmp_path)
+    before = set(os.listdir(tempfile.gettempdir()))
+    with_web = check(Book(root), None)
+    assert [str(d) for d in with_web] == [str(d) for d in check(Book(root), None, web_pages=False)]
+    assert not any(n.startswith("mhb-web-") for n in set(os.listdir(tempfile.gettempdir())) - before)
+
+
+def test_check_runs_the_reader_of_each_language(tmp_path, web, monkeypatch):
+    """The deploy writes /vi/read/ too, so the check of English runs the reader of each active language on its
+    translated volumes, and `mhb check --lang vi` the reader of Vietnamese."""
+    from mhb import reader
+    from mhb.book import Book
+    from mhb.check import check
+    real = reader.run
+
+    def only_english(book, *a, **k):
+        if book.lang is not None:
+            raise KeyError("site.vi_only")
+        return real(book, *a, **k)
+    monkeypatch.setattr(reader, "run", only_english)
+    root = _copy(tmp_path, vi=True)
+    found = _p001(root)
+    assert len(found) == 1 and found[0].msg.startswith("vi: the web reader cannot make the pages: Z0: the reader "
+                                                       "stops: KeyError")
+    assert [d.code for d in check(Book(root, "vi"), None) if d.code == "P001"] == ["P001"]
+    assert _p001(_copy(tmp_path / "en")) == []
+
+
+def test_the_dry_run_runs_only_for_a_changed_volume(tmp_path, web, monkeypatch):
+    """A dry run that passed keeps its key; the next check runs the reader again only when the volume changed."""
+    import glob
+
+    from mhb import reader
+    root = _copy(tmp_path)
+    assert _p001(root) == [] and len(os.listdir(tmp_path / "web-store")) == 1
+    calls = []
+    monkeypatch.setattr(reader, "run", lambda *a, **k: calls.append(1) or ([], ["Z0: a fault"]))
+    assert _p001(root) == [] and calls == []
+    md = sorted(glob.glob(os.path.join(root, "content", "Z0-*", "*", "*.md")))[0]
+    with open(md, "a", encoding="utf-8") as f:
+        f.write("\nOne more sentence.\n")
+    assert [d.msg for d in _p001(root)] == ["the web reader cannot make the pages: Z0: a fault"] and calls == [1]

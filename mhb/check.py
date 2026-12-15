@@ -21,7 +21,10 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    has its picture figs/<code>/<name>.svg beside it, drawn from the program as it is now (F003); and the Lean checks
    of lean.py: each formal statement has a tie or a reason (L001), each tie has a proof at the levels that need one
    (L003, L004), and the Lean boxes agree with the ties (L006).
-5. For the whole series: each entry of lean/book.json names a label of a matching kind (L002), book.json is clean
+5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
+   the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
+   runs again only for a volume that changed after its last dry run that passed.
+6. For the whole series: each entry of lean/book.json names a label of a matching kind (L002), book.json is clean
    and comes from the pin of EDITION (L005), each released label still exists (R003), each record of refs/ is cited
    (R005, a warning) and keeps to the schema of refs.py (R006), the list of languages is well formed (S003), and the
    strings of each language agree with English (I003, in languages.py).
@@ -30,7 +33,7 @@ With `--lang` (a book of another language), `check_lang` runs instead: the check
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
 and the text rules W001 and S005), the faults that the converter finds in them (R002), the terms of the concept
 registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), and the
-strings (I003).
+strings (I003), and the dry run of the reader of the language (P001).
 
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
@@ -233,12 +236,13 @@ def allowances(book: Book, diags: Diags, files=None) -> tuple[Diags, list[Allowa
     return keep, sorted(found.values(), key=lambda a: (a.path, a.line))
 
 
-def check(book: Book, codes: list[str] | None = None) -> Diags:
+def check(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
     """All diagnostics of the volumes `codes` (all volumes when None). The loader and the first pass always read the
     whole series, because references cross volumes. The allowances are in the attribute `allowed` of the result.
-    A translated book gives the checks of its language instead."""
+    A translated book gives the checks of its language instead. With `web_pages` (the default), a dry run of the
+    web reader on the volumes (P001)."""
     if book.lang is not None:
-        return check_lang(book, codes)
+        return check_lang(book, codes, web_pages)
     _style(book, book.diags)
     book.collect()
     cited: set[str] = set()
@@ -260,6 +264,8 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
         lean.check_volume(book, v, conv, book.diags)
     lean.check_ties(book, codes, book.diags)
     lean.check_pin(book, book.diags)
+    if web_pages:
+        web(book, codes, book.diags)
     _released(book, book.diags)
     languages.check_strings(book.root, book.diags)
     if codes is None:
@@ -269,6 +275,108 @@ def check(book: Book, codes: list[str] | None = None) -> Diags:
     out = Diags(sorted(kept, key=lambda d: (d.path, d.line, d.col, d.code, d.msg)))
     out.allowed = allowed
     return out
+
+
+FIGURE = re.compile(r"^(\w+): the figure (\S+) is not drawn")
+
+
+def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True) -> None:
+    """P001: a dry run of the web reader (reader.py, the step `mhb site pages` of a deploy) on the volumes `codes`
+    with written chapters, into a temporary folder that it removes. A fault of the reader, as a figure with no
+    picture that the reader can use, or an error, is a fault of the check, so that a pull request shows it and not
+    the next deploy. The check of English also runs the reader of each language of the site (active or released)
+    on its translated volumes, because the deploy writes those pages too; `mhb check --lang` runs only its own.
+    A dry run that passed leaves its key in web_store(), so the next check runs the reader only on the volumes whose
+    Markdown, pictures or strings changed, or on all after a change of mhb. With no pandoc on PATH there is no reader
+    and no dry run; MHB_NO_WEB=1 (or `mhb check --no-web`) skips it too."""
+    import shutil
+    import tempfile
+
+    from . import reader, website
+
+    if os.environ.get("MHB_NO_WEB", "") not in ("", "0") or shutil.which("pandoc") is None:
+        return
+    books = [book]
+    if english:
+        books += [Book(book.root, x.tag) for x in website.site_languages(book.root)]
+    for b in books:
+        who = f"{b.lang.tag}: " if b.lang is not None else ""
+        prefix = f"{b.lang.url}read/" if b.lang is not None else "/read/"
+        b.collect()
+        for v in b.volumes:
+            if not v.chapters or (codes is not None and v.code not in codes):
+                continue
+            if b.lang is not None and v.translation.get("total", 0) <= v.translation.get("missing", 0):
+                continue
+            mark = len(b.diags)
+            key = _web_key(b, v, prefix)
+            done = os.path.join(web_store(), key)
+            faults = []
+            if not os.path.exists(done):
+                out = tempfile.mkdtemp(prefix="mhb-web-")
+                try:
+                    _, faults = reader.run(b, os.path.join(out, "read"), volumes=v.code, prefix=prefix,
+                                           downloads="no")
+                except Exception as e:      # noqa: BLE001 - any error stops `mhb site pages`, so it is a fault here
+                    faults = [f"{v.code}: the reader stops: {type(e).__name__}: {str(e).strip()[:500]}"]
+                finally:
+                    shutil.rmtree(out, ignore_errors=True)
+                if not any(not f.startswith("warning:") for f in faults):
+                    _touch(done)
+            if b is book:
+                del b.diags[mark:]      # the converter ran again: its diagnostics are in the list already
+            for f in faults:
+                if f.startswith("warning:"):
+                    continue
+                path = (v.yaml_rel if b.lang is None else
+                        f"i18n/{b.lang.folder}/" + v.yaml_rel.removeprefix("content/"))     # the files of check_lang
+                hint = f"run mhb site pages --volume {v.code} to see the fault"
+                m = FIGURE.match(f)
+                if m:
+                    prog = f"figs/{v.code}/{m.group(2)}.py"
+                    if b.lang is None and os.path.exists(os.path.join(book.root, prog)):
+                        path = prog
+                    hint = (f"commit the picture figs/{v.code}/{m.group(2)}.svg (or .png) beside the program, "
+                            f"drawn with mhb figs --volume {v.code}")
+                diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
+
+
+def web_store() -> str:
+    """The folder of the dry runs of the reader that passed, which all the clones on the computer share:
+    $MHB_WEB_DIR, else $XDG_CACHE_HOME/mhb/web, else ~/.cache/mhb/web."""
+    if os.environ.get("MHB_WEB_DIR"):
+        return os.environ["MHB_WEB_DIR"]
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "mhb", "web")
+
+
+def _web_key(b: Book, v, prefix: str) -> str:
+    """What the pages of a volume come from: mhb, the Markdown of the volume (with the numbers and the references),
+    its pictures, and the strings of the language. A dry run with the same key passed before, so it runs only for
+    the volumes that changed."""
+    import glob
+    import hashlib
+
+    from .__main__ import builder_hash
+    h = hashlib.sha256()
+    for part in (builder_hash(), prefix, v.code, b.markdown(v)[0]):
+        h.update(part.encode() + b"\0")
+    files = glob.glob(os.path.join(b.root, "figs", v.code, "*")) + glob.glob(os.path.join(b.figdir(v), "*"))
+    files += [os.path.join(b.root, "i18n", "languages.yaml")]
+    if b.lang is not None:
+        files += [os.path.join(b.root, "i18n", b.lang.folder, "strings.yaml")]
+    for f in sorted(files):
+        if os.path.isfile(f):
+            h.update(f.encode() + b"\0" + open(f, "rb").read())
+    return h.hexdigest()[:32]
+
+
+def _touch(p: str) -> None:
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+    except OSError:
+        pass
 
 
 def counts(diags: Diags) -> tuple[int, int]:
@@ -309,7 +417,7 @@ def _line_of_key(root: str, rel: str, key: str) -> int:
     return 0
 
 
-def check_lang(book: Book, codes: list[str] | None = None) -> Diags:
+def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = True) -> Diags:
     """The checks of a translation (`mhb check --lang vi`): the checks of translation.py on the translated files, the
     faults that the converter finds in them (as R002 for a reference to no label), the terms (I002), and the strings
     of the languages (I003). The diagnostics of the English files are the business of `mhb check`."""
@@ -326,6 +434,8 @@ def check_lang(book: Book, codes: list[str] | None = None) -> Diags:
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels(book, v, book.diags)
     languages.check_strings(book.root, book.diags)
+    if web_pages:
+        web(book, codes, book.diags, english=False)
     mine = (f"i18n/{lang.folder}/", "mhb/i18n/")
     found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
     kept, allowed = allowances(book, found, list(translation.files(book.root, lang)))

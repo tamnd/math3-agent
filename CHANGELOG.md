@@ -4,6 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-15
+
+### Added
+
+- P001: `mhb check` now runs the web reader (the step `mhb site pages` of a deploy) on the checked volumes as a dry run, in a temporary folder. A fault of the reader, as a figure with no picture that the reader can use, or an error of the reader, is a fault of the check. Before, such a fault showed only at the deploy: v0.1.6 of the handbook had its release and then stopped at `mhb site pages` with "the figure a1-compression-ranks is not drawn". The check of English also runs the reader of each language of the site (active or released) on its translated volumes, because the deploy writes those pages too, and `mhb check --lang vi` runs the reader of Vietnamese. `mhb publish` runs the check before it makes a release, so the fault now stops a publish before the release.
+- A dry run that passed keeps a key (mhb, the Markdown of the volume, its pictures and the strings of the language) in `$MHB_WEB_DIR`, else `$XDG_CACHE_HOME/mhb/web`, else `~/.cache/mhb/web`, so the next check runs the reader only on the volumes that changed. On the handbook a check with no keys takes about 130 seconds in place of 27, and a check of the same text again about 36. `mhb check --no-web` or `MHB_NO_WEB=1` skips the dry run, and with no pandoc on PATH there is none.
+
 ## [0.2.7] - 2026-12-15
 
 ### Changed
