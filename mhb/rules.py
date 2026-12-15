@@ -116,6 +116,8 @@ RULES = (
     Rule("W005", WARNING, "No word of the list of informal words (\"a lot\", \"kind of\", \"stuff\")"),
     Rule("W006", WARNING, "No word that the banned list bans in one sense only, used in that sense"),
     Rule("W007", PLANNED, "Spelling against a word list of US English plus the words of the registries"),
+    Rule("W008", WARNING, "No subscript such as `S_4` in a box title outside `$...$` and backticks, because the PDF "
+         "prints the underscore"),
 
     Rule("B001", "fault, warning", "Pages of a chapter against its budget: a warning at 10 percent over; a fault at 25 "
          "percent over, from the pages of a build"),
