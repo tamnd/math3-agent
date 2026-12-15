@@ -254,6 +254,7 @@ mhb publish                        # deploy the site of handbook main
 mhb publish --release patch        # also release the books as the next patch version (v0.1.3 gives v0.1.4)
 mhb publish --release v0.2.0       # or as a version you name
 bash site/publish.sh --dry-run     # the same from any folder, with the locked environment of a copy of this checkout
+bash site/publish.sh --remote server3   # build on server3, then deploy and verify from here (see below)
 ```
 
 The run never uses a working copy that a person or an agent edits. It fetches handbook main and tamnd/math3 main into two clones of its own, with a forced checkout and a clean, so a figure that a build redrew never blocks the next run. Then it runs `mhb check` on that commit and stops with the list of faults. It builds the PDF and the EPUB of each volume with written chapters, in English and in each language of `i18n/languages.yaml` in the state `active` or `released` (`--lang en,vi` chooses the languages). A language other than English goes through the same `translations()` as `mhb release`: only the volumes that are whole in the language and have no fault of `mhb check --lang`, as `<code>-<slug>-<lang>.pdf` and `.epub`. The cache of `mhb build` keeps a volume that did not change. Without `--release`, the version in the files is the next patch, so a release later on the same day finds its files in the cache.
@@ -282,6 +283,24 @@ To publish each hour, add a line such as this one to the crontab of the Mac. A r
 ```
 
 `mhb site sync` and `mhb release` use the same functions for their steps: the fetch of `mhb/gitsync.py`, `faults()`, `build_files()` and `publish()` of `mhb/release.py`, and `sync()`, `check()` and `deploy()` of `mhb/website.py`.
+
+### The build on a server
+
+With `--remote HOST` (or `MHB_PUBLISH_REMOTE=HOST`), the heavy part of the run goes to HOST over ssh: the check, the PDF and the EPUB, the notes of a release, the site build and its checks. The Mac keeps the lock, the release, the deploy and the verify step. It needs only some megabytes of free disk.
+
+```sh
+bash site/publish.sh --remote server3 --dry-run
+bash site/publish.sh --remote server3 --release patch
+```
+
+1. The Mac takes its lock and checks its own tools and secrets: ssh, rsync, npx, `gh auth status` for a release, and the Cloudflare secrets unless it is a dry run.
+2. rsync copies the code of this mhb (no `.git`, `.venv`, tests or caches) to `<dir>/agent` on HOST. `<dir>` is `--remote-dir`, default `~/math3/publish/mhb`.
+3. ssh runs `nice -n 10 uv run --locked mhb publish --stage build` there, with the state folder `<dir>/state` and the options of the run (`--release`, `--lang`, `--volume`, `--no-books`, `--ref`, `--site-ref`, `--repo`). It first reads `--remote-env` (default `~/math3/publish/env.sh`) when that file is there, so that PATH finds pandoc, tectonic and uv. The caches of mhb on HOST (`XDG_CACHE_HOME`) are in `<dir>/cache`. The build on HOST has its own lock, and it writes `<dir>/state/stage.json` with the commits, the build id, the tag and the paths of the files.
+4. The Mac fetches tamnd/math3 at the same commit into its state folder, and rsync copies only `public/` of HOST into it.
+5. For a release, rsync copies the files of the release and NOTES.md to `<state>/assets` just before the upload with `gh`, because gh is not logged in on the servers. The Mac deletes them right after the upload, also when it fails.
+6. The Mac deploys with `npx wrangler@4 deploy` and verifies the live site as above. Then it deletes `public/`.
+
+No secret goes to HOST: the Cloudflare secrets and the gh login stay on the Mac, and the command line of the build on HOST has no secret. HOST keeps its clones and its build cache, so the next run builds only the volumes that changed. The exit codes are the same. An exit 1 to 4 of the build on HOST is the exit of the run, and when ssh fails (exit 255) the exit is 4.
 
 ## Layout
 

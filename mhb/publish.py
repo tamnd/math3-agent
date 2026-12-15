@@ -2,6 +2,7 @@
 
     mhb publish [--dry-run] [--release vX.Y.Z|patch|minor] [--lang active|en,vi] [--no-books]
                 [--ref main] [--site-ref main] [--url https://math3.tamnd.com] [--state DIR]
+                [--remote HOST [--remote-dir DIR] [--remote-env FILE]]
 
 The steps, each one in the log of the run:
 
@@ -26,6 +27,11 @@ the verify step only reports what the live site serves.
 
 Exit codes: 0 done, 1 a check or a build fails, 2 a wrong command line, 3 another publish holds the lock, 4 the
 fetch or a tool or a secret is missing, 5 the release fails, 6 the deploy fails, 7 the verify fails.
+
+With --remote HOST (or $MHB_PUBLISH_REMOTE), steps 2 to 4 and 6 run on HOST over ssh with nice -n 10: rsync copies
+this mhb to <remote-dir>/agent, and `mhb publish --stage build` builds in <remote-dir>/state and writes stage.json.
+This computer keeps the lock, takes back only public/ with rsync, makes the release with the files that it copies just
+before the upload and deletes right after, and deploys and verifies. No secret goes to HOST.
 
 The state folder is $MHB_PUBLISH_DIR, else $XDG_CACHE_HOME/mhb/publish, else ~/.cache/mhb/publish. It keeps the
 lock, the two clones (the handbook keeps its build cache in .cache/), logs/<run>.log, last.json (the summary of the
@@ -57,6 +63,8 @@ SITE_URL = "https://math3.tamnd.com"
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 "
       "Safari/537.36")
 KEEP_LOGS = 300
+REMOTE_DIR = "~/math3/publish/mhb"
+REMOTE_ENV = "~/math3/publish/env.sh"
 
 
 class Stop(Exception):
@@ -484,12 +492,21 @@ class Run:
 
 
 def preflight(args) -> None:
-    need = ["git", "pandoc", "tectonic", "node", "npm", "npx", "rsync"] + (["gh"] if args.release else [])
+    stage = getattr(args, "stage", "") == "build"
+    need = ["git", "pandoc", "tectonic", "node", "npm", "npx"] + ([] if stage else ["rsync"])
+    need += ["gh"] if args.release and not stage else []
     missing = [t for t in need if not shutil.which(t)]
     if missing:
         raise Stop(SETUP, f"these tools are not on PATH: {', '.join(missing)}")
     if args.no_books and args.release:
         raise Stop(USAGE, "--release needs the books; leave out --no-books")
+    if stage:
+        return                  # the build on a server needs no secret: the computer that ships has them
+    ship_preflight(args)
+
+
+def ship_preflight(args) -> None:
+    """The secrets and the logins of the computer that releases and deploys."""
     if not args.dry_run and not cloudflare_ready():
         raise Stop(SETUP, f"CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are neither in the environment nor in "
                           f"{env_file()}")
@@ -500,11 +517,32 @@ def preflight(args) -> None:
 
 
 def steps(args, run: Run) -> None:
-    from . import __version__, gitsync, release, stamp, website
+    if getattr(args, "remote", "") and getattr(args, "stage", "") != "build":
+        remote_steps(args, run)
+        return
+    preflight(args)
+    ctx = books_step(args, run)
+    stage = getattr(args, "stage", "") == "build"
+    if stage:
+        if args.release:
+            run.data["release"] = ctx["tag"]
+            run.note("release", f"{ctx['tag']}: the files and the notes are ready in {ctx['out']}; the computer "
+                                "that ships makes the release")
+    else:
+        release_step(args, run, ctx, ctx["files"], ctx["notes"])
+    site_step(args, run, ctx)
+    if stage:
+        write_stage(run, ctx)
+        return
+    ship_step(args, run, ctx["site_dir"], ctx, reader_paths(ctx["site_dir"]))
+
+
+def books_step(args, run: Run) -> dict:
+    """Fetch the two clones, check the handbook, and build the books (and the notes of a release)."""
+    from . import __version__, gitsync, release
     from .__main__ import edition_warning
     from .book import Book
 
-    preflight(args)
     hb_dir, site_dir = os.path.join(run.state, "handbook"), os.path.join(run.state, "site")
     try:
         hb = gitsync.fetch_clean(args.handbook_git, hb_dir, args.ref)
@@ -541,6 +579,7 @@ def steps(args, run: Run) -> None:
         run.note("books", "not built (--no-books)")
     else:
         shutil.rmtree(out, ignore_errors=True)
+        prune_releases(os.path.dirname(out), keep=version)
         try:
             if any(x.state == "source" for x in langs):
                 rows, files = release.build_files(book, vols, version, out)
@@ -558,27 +597,54 @@ def steps(args, run: Run) -> None:
                      f"{g['state']}, not built"))
         if not args.release:
             run.note("books", f"in {out} (not released; the version is the next patch)")
+    notes = release.write_notes(tag, hb, rows, args.repo, out, lang_rows) if args.release else ""
+    return {"hb": hb, "site": site, "hb_dir": hb_dir, "site_dir": site_dir, "tag": tag, "version": version,
+            "files": files, "notes": notes, "out": out, "langs": [x.tag for x in langs]}
 
-    if args.release:
-        nf = release.write_notes(tag, hb, rows, args.repo, out, lang_rows)
-        if args.dry_run:
-            run.note("release", f"{tag} not made (dry run); the notes are in {nf}")
-        else:
-            try:
-                url = release.publish(tag, hb, files, nf, args.repo)
-            except SystemExit as e:
-                raise Stop(RELEASE, str(e)) from e
-            run.note("release", f"{tag} {url}")
-        run.data["release"] = tag
 
-    data = stamp.info(hb, site, args.ref, run=run.id, release=run.data.get("release", ""),
-                      languages=[x.tag for x in langs])
-    run.data["build"] = data["build"]
-    if website.sync(site_dir, hb_dir, data=data) != 0:
+def prune_releases(folder: str, keep: str) -> None:
+    """Remove the books of the other versions in .cache/release/: a run builds its own version again, and the
+    files of a release are on GitHub once it is made."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for n in names:
+        if n != keep:
+            shutil.rmtree(os.path.join(folder, n), ignore_errors=True)
+
+
+def release_step(args, run: Run, ctx: dict, files: list[str], notes: str) -> None:
+    from . import release
+    if not args.release:
+        return
+    tag = ctx["tag"]
+    if args.dry_run:
+        run.note("release", f"{tag} not made (dry run); the notes are in {notes}")
+    else:
+        try:
+            url = release.publish(tag, ctx["hb"], files, notes, args.repo)
+        except SystemExit as e:
+            raise Stop(RELEASE, str(e)) from e
+        run.note("release", f"{tag} {url}")
+    run.data["release"] = tag
+
+
+def site_step(args, run: Run, ctx: dict) -> None:
+    from . import stamp, website
+    data = stamp.info(ctx["hb"], ctx["site"], args.ref, run=run.id, release=run.data.get("release", ""),
+                      languages=ctx["langs"])
+    run.data["build"] = ctx["build"] = data["build"]
+    site_dir = ctx["site_dir"]
+    if website.sync(site_dir, ctx["hb_dir"], data=data) != 0:
         raise Stop(FAULT, "the site build or its checks fail (the lines above and the log give the faults)")
     pages = sum(1 for _, _, names in os.walk(os.path.join(site_dir, "public")) for n in names if n.endswith(".html"))
     run.note("site", f"{pages} pages, build {data['build']}, the checks pass")
 
+
+def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> None:
+    """Deploy public/ of `site_dir` and verify the live site (and the files of the release)."""
+    from . import website
     if website.deploy(site_dir, no_build=True, dry_run=args.dry_run) != 0:
         raise Stop(DEPLOY, "wrangler failed" + (" its dry run" if args.dry_run else ""))
     run.note("deploy", "wrangler checked the settings, nothing uploaded (dry run)" if args.dry_run
@@ -587,9 +653,8 @@ def steps(args, run: Run) -> None:
     if args.no_verify:
         run.note("verify", "skipped (--no-verify)")
         return
-    assets = [os.path.basename(f) for f in files] if args.release and not args.dry_run else []
-    problems = verify(args.url, data["build"], reader_paths(site_dir), assets, args.repo, tag,
-                      live_only=args.dry_run)
+    assets = [os.path.basename(f) for f in ctx["files"]] if args.release and not args.dry_run else []
+    problems = verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], live_only=args.dry_run)
     if args.dry_run:
         run.warnings += [f"live site: {p}" for p in problems]
         run.note("verify", "read the live site only (dry run)")
@@ -597,7 +662,127 @@ def steps(args, run: Run) -> None:
         raise Stop(VERIFY, f"{len(problems)} problems: " + "; ".join(problems[:3]))
     else:
         extra = f", {len(assets)} release files download" if assets else ""
-        run.note("verify", f"{args.url} serves build {data['build']}{extra}")
+        run.note("verify", f"{args.url} serves build {ctx['build']}{extra}")
+
+
+# ---------------------------------------------------------------- the build on a server
+
+STAGE = "stage.json"
+
+
+def write_stage(run: Run, ctx: dict) -> None:
+    """What the computer that ships needs from a build on a server (--stage build): <state>/stage.json."""
+    data = {k: ctx[k] for k in ("hb", "site", "tag", "version", "files", "notes", "out", "build")}
+    data.update(run=run.id, release=run.data.get("release", ""), public=os.path.join(ctx["site_dir"], "public"),
+                pages=reader_paths(ctx["site_dir"]))
+    with open(os.path.join(run.state, STAGE), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    run.note("stage", f"ready in {run.state}: the site in {data['public']}"
+             + (f", {len(data['files'])} files of {data['tag']}" if data["release"] else ""))
+
+
+def remote_args(args) -> list[str]:
+    """The options of this run that the build on the server takes."""
+    out = ["--lang", args.lang, "--volume", args.volume, "--ref", args.ref, "--site-ref", args.site_ref,
+           "--handbook-git", args.handbook_git, "--site-git", args.site_git, "--repo", args.repo]
+    if args.release:
+        out += ["--release", args.release]
+    if args.no_books:
+        out.append("--no-books")
+    return out
+
+
+def agent_root() -> str:
+    """The folder of math3-agent that this mhb runs from (the copy of publish.sh, or a checkout)."""
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def home_relative(path: str) -> str:
+    """A path on the server for ssh and rsync, which start in the home folder: ~/a/b gives a/b."""
+    path = path.rstrip("/") or "."
+    return path[2:] if path.startswith("~/") else "." if path == "~" else path
+
+
+def ssh(host: str, command: str, capture: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=60", host, command],
+                          capture_output=capture, text=True)
+
+
+def rsync(*argv: str) -> None:
+    r = subprocess.run(["rsync", "-a", *argv])
+    if r.returncode != 0:
+        raise Stop(SETUP, f"rsync {' '.join(argv[-2:])} fails with exit {r.returncode}")
+
+
+def remote_steps(args, run: Run) -> None:
+    """--remote HOST: the heavy part (check, books, site build and its checks) runs on HOST with nice -n 10, in
+    --remote-dir; this computer takes back only public/ (and the files of a release, for gh), deploys with its
+    own secrets and verifies. No secret goes to HOST."""
+    import shlex
+
+    from . import gitsync
+    missing = [t for t in ["ssh", "rsync", "git", "node", "npm", "npx"] + (["gh"] if args.release else [])
+               if not shutil.which(t)]
+    if missing:
+        raise Stop(SETUP, f"these tools are not on PATH: {', '.join(missing)}")
+    if args.no_books and args.release:
+        raise Stop(USAGE, "--release needs the books; leave out --no-books")
+    ship_preflight(args)
+    src = agent_root()
+    if not os.path.isfile(os.path.join(src, "pyproject.toml")):
+        raise Stop(SETUP, f"{src} is not a copy of math3-agent, so it cannot go to {args.remote}")
+    host, rdir = args.remote, home_relative(args.remote_dir)
+    q = shlex.quote
+    if ssh(host, f"mkdir -p {q(rdir)}/agent {q(rdir)}/state && rm -f {q(rdir)}/state/{STAGE}").returncode != 0:
+        raise Stop(SETUP, f"ssh {host} fails")
+    rsync("--delete", "--exclude=.venv", "--exclude=.git", "--exclude=__pycache__", "--exclude=build",
+          "--exclude=.cache", "--exclude=tests", "--exclude=testdata", f"{src}/", f"{host}:{rdir}/agent/")
+    run.note("remote", f"math3-agent from {src} copied to {host}:{rdir}/agent")
+    renv = home_relative(args.remote_env) if args.remote_env else ""
+    env = f"if [ -f {q(renv)} ]; then . {q(renv)}; fi; " if renv else ""
+    home = "" if rdir.startswith("/") else '"$HOME"/'      # the build runs in agent/: give it a full path
+    # the caches of mhb (the web dry run, the pages) stay in the folder of the build too
+    cmd = (f"{env}export XDG_CACHE_HOME={home}{q(rdir)}/cache; cd {home}{q(rdir)}/agent && "
+           f"nice -n 10 uv run --quiet --locked mhb publish --stage build "
+           f"--state {home}{q(rdir)}/state " + " ".join(q(a) for a in remote_args(args)))
+    rc = ssh(host, cmd).returncode
+    if rc == 255:
+        raise Stop(SETUP, f"ssh {host} fails")
+    if rc != 0:
+        raise Stop(rc if rc in (FAULT, USAGE, LOCKED, SETUP) else FAULT,
+                   f"the build on {host} stopped with exit {rc} (its lines are above)")
+    r = ssh(host, f"cat {q(rdir)}/state/{STAGE}", capture=True)
+    try:
+        st = json.loads(r.stdout)
+    except ValueError:
+        raise Stop(SETUP, f"no {STAGE} on {host} after the build") from None
+    run.data.update(handbook=st["hb"], site=st["site"], build=st["build"], remote=host)
+    run.note("remote", f"{host} built {st['build']} of handbook {st['hb'][:12]}")
+
+    site_dir, assets = os.path.join(run.state, "site"), os.path.join(run.state, "assets")
+    try:
+        try:
+            gitsync.fetch_clean(args.site_git, site_dir, st["site"], keep_ignored=False)
+        except gitsync.GitError as e:
+            raise Stop(SETUP, str(e)) from e
+        rsync("--delete", f"{host}:{st['public']}/", os.path.join(site_dir, "public") + "/")
+        run.note("site", f"public/ of {host} in {site_dir}")
+        ctx = {"hb": st["hb"], "tag": st["tag"], "files": st["files"], "build": st["build"]}
+        if st["release"] and not args.dry_run:
+            # gh is logged in here only: the files come here just before the upload and go right after it
+            try:
+                os.makedirs(assets, exist_ok=True)
+                rsync(*[f"{host}:{f}" for f in [*st["files"], st["notes"]]], assets + "/")
+                release_step(args, run, ctx, [os.path.join(assets, os.path.basename(f)) for f in st["files"]],
+                             os.path.join(assets, os.path.basename(st["notes"])))
+            finally:
+                shutil.rmtree(assets, ignore_errors=True)
+        else:
+            release_step(args, run, ctx, [], st["notes"])
+        ship_step(args, run, site_dir, ctx, st["pages"])
+    finally:
+        # this computer keeps nothing heavy: the server keeps the build cache
+        shutil.rmtree(os.path.join(site_dir, "public"), ignore_errors=True)
 
 
 def cmd_publish(args) -> int:
@@ -668,6 +853,13 @@ def add_parser(sub, common) -> None:
     p.add_argument("--repo", default=DEFAULT_REPO, help=f"the repository of the release (default {DEFAULT_REPO})")
     p.add_argument("--url", default=SITE_URL, help=f"the address of the site to verify (default {SITE_URL})")
     p.add_argument("--state", default="", help="the state folder (default ~/.cache/mhb/publish)")
+    p.add_argument("--remote", default=os.environ.get("MHB_PUBLISH_REMOTE", ""), metavar="HOST",
+                   help="build on HOST over ssh, then release, deploy and verify here (default $MHB_PUBLISH_REMOTE)")
+    p.add_argument("--remote-dir", default=REMOTE_DIR, metavar="DIR",
+                   help=f"the folder of the build on HOST (default {REMOTE_DIR})")
+    p.add_argument("--remote-env", default=REMOTE_ENV, metavar="FILE",
+                   help=f"a shell file on HOST that sets PATH for the tools, if it is there (default {REMOTE_ENV})")
+    p.add_argument("--stage", default="", choices=["", "build"], help=argparse_hide())
 
 
 def argparse_hide():

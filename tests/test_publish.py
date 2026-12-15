@@ -441,3 +441,106 @@ def test_translations_keep_only_the_languages_of_publish(tmp_path):
     assert release.translations(root, vols, str(tmp_path / "out"), "9.9.9", files, only=set()) == []
     got = release.translations(root, vols, str(tmp_path / "out"), "9.9.9", files, only={"vi"})
     assert [(g["tag"], g["state"]) for g in got] == [("vi", "planned")] and files == []
+
+
+# ---------------------------------------------------------------- the build on a server
+
+def remote_run(tmp_path, monkeypatch, release_tag="", ssh_exit=0):
+    """mhb publish --remote with ssh, rsync, git, gh and wrangler replaced by fakes; gives the calls."""
+    calls = {"ssh": [], "rsync": [], "deploy": [], "publish": [], "seen": []}
+    server = tmp_path / "server"
+    public = server / "state" / "site" / "public"
+    public.mkdir(parents=True, exist_ok=True)
+    (public / "index.html").write_text("home")
+    out = server / "state" / "handbook" / ".cache" / "release" / "0.1.9"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "S1.pdf").write_text("pdf")
+    (out / "NOTES.md").write_text("notes")
+    stage = {"hb": "a" * 40, "site": "b" * 40, "tag": "v0.1.9", "version": "0.1.9", "files": [str(out / "S1.pdf")],
+             "notes": str(out / "NOTES.md"), "out": str(out), "build": "20261215-1", "run": "r",
+             "release": release_tag, "public": str(public), "pages": ["/read/s1/"]}
+
+    def ssh(host, command, capture=False):
+        calls["ssh"].append(command)
+        if command.startswith("cat "):
+            return SimpleNamespace(returncode=0, stdout=json.dumps(stage))
+        return SimpleNamespace(returncode=ssh_exit if "--stage build" in command else 0, stdout="")
+
+    def rsync(*argv):
+        calls["rsync"].append(argv)
+        *src, dst = argv
+        for s in src:
+            if s.startswith("server3:"):
+                s = s.removeprefix("server3:")
+                if s.endswith("/"):
+                    subprocess.run(["cp", "-R", s, dst], check=True)
+                else:
+                    subprocess.run(["cp", s, dst], check=True)
+
+    def deploy(site, no_build=False, dry_run=False):
+        calls["deploy"].append((site, no_build, dry_run, sorted(os.listdir(os.path.join(site, "public")))))
+        return 0
+
+    def publish_release(tag, commit, files, notes, repo):
+        calls["publish"].append((tag, commit, [os.path.basename(f) for f in files], os.path.basename(notes)))
+        calls["seen"] += [os.path.isfile(f) for f in [*files, notes]]
+        return "url"
+
+    monkeypatch.setattr(publish, "ssh", ssh)
+    monkeypatch.setattr(publish, "rsync", rsync)
+    monkeypatch.setattr(publish, "ship_preflight", lambda args: None)
+    monkeypatch.setattr(publish.shutil, "which", lambda t: "/bin/" + t)
+    monkeypatch.setattr(gitsync, "fetch_clean",
+                        lambda url, folder, ref, keep_ignored=True: os.makedirs(folder, exist_ok=True) or ref)
+    monkeypatch.setattr(release, "publish", publish_release)
+    monkeypatch.setattr(publish, "verify", lambda *a, **k: [])
+    from mhb import website
+    monkeypatch.setattr(website, "deploy", deploy)
+    monkeypatch.setenv("MHB_PUBLISH_DIR", str(tmp_path / "mac"))
+    argv = ["publish", "--remote", "server3"] + (["--release", "patch"] if release_tag else [])
+    return main(argv), calls
+
+
+def test_publish_builds_on_the_server_and_deploys_here(tmp_path, monkeypatch):
+    code, calls = remote_run(tmp_path, monkeypatch)
+    assert code == publish.OK
+    build = [c for c in calls["ssh"] if "--stage build" in c][0]
+    assert build.startswith("if [ -f math3/publish/env.sh ]; then . math3/publish/env.sh; fi; ")
+    assert 'cd "$HOME"/math3/publish/mhb/agent && nice -n 10 uv run' in build and "--release" not in build
+    assert '--state "$HOME"/math3/publish/mhb/state ' in build
+    assert 'export XDG_CACHE_HOME="$HOME"/math3/publish/mhb/cache;' in build
+    assert "CLOUDFLARE" not in " ".join(calls["ssh"])
+    site, no_build, dry, pages = calls["deploy"][0]
+    assert no_build and not dry and pages == ["index.html"]
+    assert not calls["publish"]
+    mac = tmp_path / "mac"
+    assert not (mac / "site" / "public").exists()          # the Mac keeps nothing heavy after the run
+    last = json.loads((mac / "last.json").read_text())
+    assert last["exit"] == 0 and last["remote"] == "server3" and last["build"] == "20261215-1"
+
+
+def test_publish_on_a_server_uploads_the_release_from_here(tmp_path, monkeypatch):
+    code, calls = remote_run(tmp_path, monkeypatch, release_tag="v0.1.9")
+    assert code == publish.OK
+    build = [c for c in calls["ssh"] if "--stage build" in c][0]
+    assert "--release patch" in build
+    assert calls["publish"] == [("v0.1.9", "a" * 40, ["S1.pdf"], "NOTES.md")]
+    assert all(calls["seen"])
+    assert not (tmp_path / "mac" / "assets").exists()       # the files of the release are gone after the upload
+
+
+def test_publish_on_a_server_keeps_the_exit_code_of_the_build(tmp_path, monkeypatch):
+    code, calls = remote_run(tmp_path, monkeypatch, ssh_exit=publish.FAULT)
+    assert code == publish.FAULT and not calls["deploy"]
+    code, calls = remote_run(tmp_path, monkeypatch, ssh_exit=255)
+    assert code == publish.SETUP and not calls["deploy"]
+
+
+def test_remote_args_and_paths():
+    args = SimpleNamespace(lang="active", volume="S1,A1", ref="main", site_ref="main", handbook_git="h", site_git="s",
+                           repo="r", release="v0.1.9", no_books=False)
+    assert publish.remote_args(args) == ["--lang", "active", "--volume", "S1,A1", "--ref", "main", "--site-ref",
+                                         "main", "--handbook-git", "h", "--site-git", "s", "--repo", "r",
+                                         "--release", "v0.1.9"]
+    assert publish.home_relative("~/math3/publish/mhb/") == "math3/publish/mhb"
+    assert publish.home_relative("/srv/m3") == "/srv/m3" and publish.home_relative("~") == "."

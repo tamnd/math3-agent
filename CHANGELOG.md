@@ -4,6 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-15
+
+### Added
+
+- `mhb publish --remote HOST` (or `MHB_PUBLISH_REMOTE=HOST`) runs the heavy part of a publish on HOST over ssh, with `nice -n 10`, in `--remote-dir` (default `~/math3/publish/mhb`): the check, the books, the notes of a release, the site build and its checks. The Mac keeps the lock, takes back only `public/` with rsync, and deploys and verifies with its own secrets. No secret goes to HOST. For a release, the files and NOTES.md come to the Mac just before the upload with `gh` and are deleted right after it. The exit codes stay the same: the exit of the build on HOST is the exit of the run, and a failed ssh gives 4. On 2026-12-15 a publish on the Mac stopped with ENOSPC in the site build, with about 200 MB free.
+- The preflight of a release checks `gh auth status`.
+
 ## [0.2.15] - 2026-12-15
 
 ### Changed
@@ -331,7 +338,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.15...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.16...HEAD
+
+[0.2.16]: https://github.com/tamnd/math3-agent/compare/v0.2.15...v0.2.16
 
 [0.2.15]: https://github.com/tamnd/math3-agent/compare/v0.2.14...v0.2.15
 
