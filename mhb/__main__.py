@@ -1,7 +1,7 @@
 """mhb: check the source of the handbook and build its volumes.
 
     mhb check  [--volume A1,A2|all] [--lang vi] [--format text|json|github] [--allowed]
-    mhb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache]
+    mhb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD] [--no-cache] [--jobs N]
     mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL] [--lang vi]
     mhb number [--volume A1|all]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]

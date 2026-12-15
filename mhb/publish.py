@@ -730,7 +730,7 @@ def remote_args(args) -> list[str]:
         out += ["--release", args.release]
     if args.no_books:
         out.append("--no-books")
-    if args.jobs:
+    if getattr(args, "jobs", 0):
         out += ["--jobs", str(args.jobs)]
     return out
 

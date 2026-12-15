@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.21] - 2026-12-15
+
 ### Added
 
 - `scripts/termcheck.py ROOT CHAPTER --volume A3 [--lang vi]` checks the bold terms of one translated chapter, as the I002 check of `mhb check` does: the term of the language or one of its forms (`forms: vi: [...]` in concepts/*.yaml). The translators ran an older copy of this script from a temporary folder. It read only `term: vi:`, so it reported 3 false faults in A3 vi Chapter 9 (tamnd/math3-handbook#1076) that `mhb check` accepts. The script still reads the volume from `$VOL` when `--volume` is not given.
@@ -13,7 +15,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The hourly release (`site/hourly/`): a launchd job on the Mac runs `hourly.sh` each hour. It takes a lock, skips when a tag is already on handbook main, makes a patch release, writes a log in `~/.cache/mhb/publish/logs/` and a row in `status.tsv`, and opens or updates the issue "Hourly release failing" on a failure. The next success closes the issue. `install.sh` and `uninstall.sh` put the job in and take it out.
 - P002: `mhb check` finds a blurb of the plan ("Why read it.") that the site cannot show: an unpaired `$`, a brace that does not close, TeX outside `$...$`, or a dash.
 - A shared store of drawn figures (`$MHB_FIG_DIR`, else `~/.cache/mhb/figs`): a new clone takes each figure that did not change from the store.
-- A shared store of books keyed by content (`$MHB_BOOK_DIR`, else `~/.cache/mhb/books`). The key has no clone path, no dates from the figure PDFs and no style rules of mhb, so a patch release of mhb that does not change the templates builds no book again. `mhb build --jobs N` builds N books at the same time, and tectonic starts from the aux files of the last build of the book.
+- A store of built books that all the clones and runs on a computer share, `$MHB_BOOK_DIR`, else `$XDG_CACHE_HOME/mhb/books` (`mhb/bookstore.py`), in place of `.cache/build/` of each clone. A book has two keys. The input key (the Markdown, the figures, the strings and the modules of mhb that write a book) finds a book with no pandoc. When it misses, the build writes the LaTeX and EPUB sources, and their hash is the output key: `body.tex`, `main.tex` and the cover without the version and the date, `epub.md`, the style files, the figures without their dates, `/ID` and record, `tex/`, `filters/`, and the versions of tectonic and pandoc. A new mhb whose sources come out the same runs no tectonic; a change of `tex/` builds every book.
+- `mhb build --jobs N`, `mhb release --jobs N` and `mhb publish --jobs N` build the books that changed N at a time (default `$MHB_JOBS`, else the cores less two), under `nice`. A volume that fails does not stop the others: each volume writes its own `build.log` and prints its lines in one block, and the run ends with a line such as `mhb build: 3 built, 25 from the store, 1 failed: A1` and exit 1.
+- tectonic starts from the aux, toc and bookmark files of the last good build of the volume (`<store>/aux/<volume>/`), and still runs until they are stable, so a small change takes one or two passes in place of three.
 - A store of the pages that KaTeX rendered (`site/tex.mjs`, `$MHB_TEX_DIR`): a page that did not change is not rendered again.
 
 ### Changed
@@ -21,6 +25,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - `mhb check` reads the imports of each helper of the figures once, not once per figure. This part took 180 s of a check of 330 s.
 - The check of the site and the CSP check read again only the pages whose bytes changed. A page whose only change is the hash of a style sheet or a script is not read again: only its links are checked.
 - After a release, `mhb publish` also prunes the book, figure, check and KaTeX stores. It keeps the entries that this release or the one before it used.
+- The prune of the books removes those that neither this release nor the one before it used, then the least recently used ones while the store is over `$MHB_BOOK_CAP_MB` (default 3000). A book that this run used always stays. A failed run prunes nothing.
+- `mhb figs` uses all the cores by default, not 4. The key of a figure has its program and the helpers it imports, not the version of mhb.
+
+### Fixed
+
+- v0.1.10 built all 30 English books again, though most did not change. Three parts of the old key changed for every volume: the modules of mhb in the key (0.2.19 changed `cover.py` for the site and the banned words of the check, and no book prints either), `content/series.yaml` (the list of volumes of the edition grew), and the bytes of every figure (new dates, a new `/ID` and a new record of `mhb figs` from 0.2.17, while the drawings were the same). The keys now leave out the dates, the `/ID` and the record of a figure, and the output key makes the other two harmless. The `/ID` of xdvipdfmx is binary and can hold a `]`; a pattern that stops at the first `]` missed those, and left 62 of the 127 figures of S1 different.
+- The theme of the code style is written whole (a temporary file and a rename), so builds in parallel never read half a file.
 
 ### Fixed
 - The I002 check of a translated volume finds the home of a concept again. In a translated book the home of a concept is the translated file (`i18n/vi/...`), and the check looked it up by the English path, so it never warned that a home has no bold term in the language. The check now maps the translated path back to the English path. A bold text that is the term of the language or one of its forms counts at the home whatever its length: the index takes a bold text of at most 6 words as a term, so a long vi term, as "phân tích ra thừa số nguyên tố", gave no match before. On the vi text of the handbook of 2026-12-15 the check gives 2 new warnings, both in D1 Chapter 13 (coloring, edge-coloring).
