@@ -316,7 +316,7 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
                 out = tempfile.mkdtemp(prefix="mhb-web-")
                 try:
                     _, faults = reader.run(b, os.path.join(out, "read"), volumes=v.code, prefix=prefix,
-                                           downloads="no")
+                                           downloads="yes")
                 except Exception as e:      # noqa: BLE001 - any error stops `mhb site pages`, so it is a fault here
                     faults = [f"{v.code}: the reader stops: {type(e).__name__}: {str(e).strip()[:500]}"]
                 finally:

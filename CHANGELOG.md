@@ -4,6 +4,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-15
+
+### Fixed
+
+- `site/publish.sh` now runs `mhb publish` from a copy of the committed files of its checkout, in a temporary folder that it removes at the end. A publish takes 20 minutes or more, and a shared checkout can move to another release in that time. mhb reads its data files (strings.yaml, the filters, site/*) while it runs, so a move mixed two versions: on 2026-12-15 the deploy of the handbook stopped with "no message 'site.download' in strings.yaml", because the Python of 0.2.8 read the strings of 0.2.9. `MHB_PUBLISH_SNAPSHOT=0` runs the checkout as it is.
+- The dry run of the reader in `mhb check` (P001) now makes the volume pages with the links to the PDF and the EPUB, as a deploy does, so a fault in that part of the page shows too. Before, it made the pages with no downloads.
+- The link references at the end of CHANGELOG.md each have a blank line after them, as `scripts/style.py` asks (S005).
+
 ## [0.2.9] - 2026-12-15
 
 ### Added
@@ -285,9 +293,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.10...HEAD
+
+[0.2.10]: https://github.com/tamnd/math3-agent/compare/v0.2.9...v0.2.10
+
 [0.2.9]: https://github.com/tamnd/math3-agent/compare/v0.2.8...v0.2.9
+
 [0.2.8]: https://github.com/tamnd/math3-agent/compare/v0.2.7...v0.2.8
+
 [0.2.7]: https://github.com/tamnd/math3-agent/compare/v0.2.6...v0.2.7
 
 [0.2.6]: https://github.com/tamnd/math3-agent/compare/v0.2.5...v0.2.6

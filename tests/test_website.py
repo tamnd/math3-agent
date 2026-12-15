@@ -47,3 +47,19 @@ def test_gen_writes_the_marked_parts(tmp_path, capsys):
     for page in ("index.html", "about/index.html", "map/index.html"):
         assert "-->old<!--" not in (shell / page).read_text()
     assert "-->old<!--" in (shell / "layout" / "page.html").read_text()
+
+
+def test_publish_runs_from_a_copy(tmp_path):
+    """site/publish.sh runs mhb from a copy of the committed files, so a checkout that moves to another release
+    during a publish does not mix two versions (the handbook deploy of 2026-12-15 stopped with "no message
+    'site.download'": the Python of 0.2.8 read the strings.yaml of 0.2.9). The copy is gone at the end."""
+    import shutil
+    import subprocess
+    repo = os.path.dirname(os.path.dirname(website.tool("publish.sh")))
+    if not (shutil.which("uv") and shutil.which("git") and os.path.isdir(os.path.join(repo, ".git"))):
+        pytest.skip("needs uv and a git checkout")
+    env = {**os.environ, "TMPDIR": str(tmp_path)}
+    r = subprocess.run(["bash", website.tool("publish.sh"), "--help"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and "usage: mhb publish" in r.stdout
+    assert f"copied to {tmp_path}/mhb-publish." in r.stderr
+    assert not [n for n in os.listdir(tmp_path) if n.startswith("mhb-publish.")]

@@ -253,7 +253,7 @@ mhb publish --dry-run              # every step but the release and the deploy
 mhb publish                        # deploy the site of handbook main
 mhb publish --release patch        # also release the books as the next patch version (v0.1.3 gives v0.1.4)
 mhb publish --release v0.2.0       # or as a version you name
-bash site/publish.sh --dry-run     # the same from any folder, with the locked environment of this checkout
+bash site/publish.sh --dry-run     # the same from any folder, with the locked environment of a copy of this checkout
 ```
 
 The run never uses a working copy that a person or an agent edits. It fetches handbook main and tamnd/math3 main into two clones of its own, with a forced checkout and a clean, so a figure that a build redrew never blocks the next run. Then it runs `mhb check` on that commit and stops with the list of faults. It builds the PDF and the EPUB of each volume with written chapters, in English and in each language of `i18n/languages.yaml` in the state `active` or `released` (`--lang en,vi` chooses the languages). A language other than English goes through the same `translations()` as `mhb release`: only the volumes that are whole in the language and have no fault of `mhb check --lang`, as `<code>-<slug>-<lang>.pdf` and `.epub`. The cache of `mhb build` keeps a volume that did not change. Without `--release`, the version in the files is the next patch, so a release later on the same day finds its files in the cache.
@@ -294,7 +294,7 @@ To publish each hour, add a line such as this one to the crontab of the Mac. A r
 | `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
 | `mhb/publish.py`, `mhb/gitsync.py`, `mhb/csp.py`, `mhb/stamp.py` | `mhb publish`: the lock, the log, the clones, the check of the CSP, the build stamp and the checks after a deploy |
-| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`mhb publish` from any folder), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
+| `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`mhb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |

@@ -225,7 +225,7 @@ def test_an_error_of_the_reader_is_a_fault(tmp_path, web, monkeypatch):
     assert "the reader stops: Fault: pandoc failed: no such filter" in found[0].msg
 
 
-def test_a_clean_book_has_no_p001_and_no_double(tmp_path, web):
+def test_a_clean_book_has_no_p001_and_no_double(tmp_path, web, monkeypatch):
     """The dry run converts the volumes again; the diagnostics of the check stay the same, with no copies, and the
     temporary pages are gone."""
     import tempfile
@@ -233,10 +233,12 @@ def test_a_clean_book_has_no_p001_and_no_double(tmp_path, web):
     from mhb.book import Book
     from mhb.check import check
     root = _copy(tmp_path)
-    before = set(os.listdir(tempfile.gettempdir()))
+    tmp = tmp_path / "tmp"          # not the shared temporary folder, where other checks may run at the same time
+    tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
     with_web = check(Book(root), None)
     assert [str(d) for d in with_web] == [str(d) for d in check(Book(root), None, web_pages=False)]
-    assert not any(n.startswith("mhb-web-") for n in set(os.listdir(tempfile.gettempdir())) - before)
+    assert not [n for n in os.listdir(tmp) if n.startswith("mhb-web-")]
 
 
 def test_check_runs_the_reader_of_each_language(tmp_path, web, monkeypatch):
