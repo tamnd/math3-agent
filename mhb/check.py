@@ -184,10 +184,12 @@ def _anatomy(v, diags: Diags):
 
 def _pictures(book: Book, code: str, diags: Diags):
     """F003: the picture beside each figure program exists and has the sha256 of the program and its helpers. A
-    picture with no record (drawn before mhb wrote records) gives one warning for the volume, not a fault."""
+    picture with no record (drawn before mhb wrote records) gives one warning for the volume, not a fault. So does a
+    picture whose record has the legacy hash of mhb 0.2.16 (all the helpers of the folder): it is current, but each
+    run of `mhb figs` writes it again, so a writer of one volume finds pictures of another volume in the diff."""
     from . import figs
 
-    bare = []
+    bare, legacy = [], []
     for p in figs.programs(book.root, code):
         why = figs.stale(book.root, p)
         rel = os.path.relpath(p.path, book.root).replace(os.sep, "/")
@@ -195,6 +197,12 @@ def _pictures(book: Book, code: str, diags: Diags):
             bare.append(rel)
         elif why:
             diags.fault(rel, p.line, 1, "F003", why, f"run mhb figs --volume {code}, and commit the picture")
+        legacy += [os.path.relpath(x[0], book.root).replace(os.sep, "/") for x in figs.legacy_pictures(p)]
+    if legacy:
+        n = len(legacy)
+        what = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"
+        diags.warn(legacy[0], 1, 1, "F003", what.format(c=code) + " the hash of mhb 0.2.16 in the record, and each run "
+                   "of mhb figs writes it again", f"run mhb figs --rehash --volume {code}, and commit the pictures")
     if bare:
         n = len(bare)
         what = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"

@@ -425,8 +425,24 @@ def test_a_record_with_the_hash_of_all_the_helpers_is_current(tmp_path):
     assert figs.source_hash(p) in text and figs.legacy_hash(p) != figs.source_hash(p)
     open(svg, "w", encoding="utf-8").write(text.replace(figs.source_hash(p), figs.legacy_hash(p)))
     assert figs.stale(root, p) == ""
+    # mhb check warns (F003), so that a legacy hash does not stay until a writer of another volume runs mhb figs
+    import types
+
+    from mhb import check
+    from mhb.diag import Diags
+
+    def warnings() -> list[str]:
+        d = Diags()
+        check._pictures(types.SimpleNamespace(root=root), "T5", d)
+        assert not [x for x in d if x.level == "fault"]
+        return [f"{x.code} {x.path}: {x.msg} ({x.hint})" for x in d]
+
+    assert warnings() == ["F003 figs/T5/t5-line.svg: 1 picture of figs/T5/ has the hash of mhb 0.2.16 in the record, "
+                          "and each run of mhb figs writes it again (run mhb figs --rehash --volume T5, and commit the "
+                          "pictures)"]
     assert figs.rehash(root, "T5") == ["figs/T5/t5-line.svg"]          # mhb figs --rehash
     assert open(svg, encoding="utf-8").read() == text and figs.rehash(root, "T5") == []
+    assert warnings() == []
     open(svg, "w", encoding="utf-8").write(text.replace(figs.source_hash(p), "0" * 64))
     assert "another version of its program" in figs.stale(root, p) and figs.rehash(root, "T5") == []
 

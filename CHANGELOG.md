@@ -4,11 +4,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.25] - 2026-12-16
+
 ### Changed
 
 - The figures of all the volumes are drawn in one pool of processes, one volume to a process, the volumes with the most programs first (`figs.run_volumes`). `mhb build`, `mhb figs` and the site build call it with all their volumes at once. Before, one process drew the volumes one after the other, and the Python programs of a volume ran one after the other in it. A volume whose process cannot start or dies is drawn again in the main process. On server1 (4 cores) with empty stores, the figures of the 38 volumes of handbook main: English 1721 s before, 714 s now (4242 drawn); Vietnamese 761 s before, 338 s now (1651 drawn). The same pictures, and no figure failed.
 - The vi check (`check_lang`) keeps I006 for each volume in the check store (`figlabels/`), under a key of the files of `figs/<code>/`, of its sidecars, and of the Python files of another volume that its helpers import from (D3 from D1). I006 runs every figure program to read its labels, and it took most of the vi check; now it runs only for the volumes whose programs or sidecars changed. `concepts.load` finds the line of each concept id in one pass (it compiled one pattern for each id, for each of 2241 ids). On server1, the release checks after an edit of one S2 section in English and Vietnamese: vi 264 s before, 80 s now; en 124 s as before. With no change, en 12 s and vi 17 s as before. The diagnostics are the same (en 4811 warnings, vi 164). What is left in the vi check is the Markdown of all the volumes (about 30 s), the load and the translation check; these read across volumes, as in the en check.
 - The README and `site/hourly/hourly.sh` give `MHB_HOURLY_REMOTE="server1"` as the example, and say that server2, server3 and server4 have too little disk for the stores. The `--remote` examples use server1.
+- F003 gives one warning for each volume with a picture whose record still has the hash of mhb 0.2.16 (all the helpers of the folder), with the hint `mhb figs --rehash --volume <code>`. Such a picture is current, so the check was silent, but each run of `mhb figs` wrote its record again: 10 D11 pictures (d11-cgt-*) came into the diff of writers of other volumes until handbook #1393. A scan of the 6942 pictures of handbook main at 3b8cf8c6 finds no such record now, so the warning fires nowhere today.
 
 ## [0.2.24] - 2026-12-16
 
@@ -453,7 +456,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.24...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.25...HEAD
+
+[0.2.25]: https://github.com/tamnd/math3-agent/compare/v0.2.24...v0.2.25
 
 [0.2.24]: https://github.com/tamnd/math3-agent/compare/v0.2.23...v0.2.24
 

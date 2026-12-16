@@ -73,7 +73,7 @@ The look of a listing is in one place, `mhb/codestyle.py`. It gives each kind of
 
 A work of `refs/<key>.yaml` gives its fields as the docstring of `mhb/refs.py` lists them. `journal` (of an article) and `booktitle` (of a chapter in a book) are other names for `venue`, so the list of works cited prints them.
 
-The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program, a helper that it imports, or the style changes. A new helper `_*.py` changes only the figures that import it. `mhb figs --rehash` writes the hash of mhb 0.2.17 into the records of the pictures that still have the hash of 0.2.16, which took all the helpers of the folder.
+The figures are Python programs in `figs/<code>/`. Each one gives a TikZ picture or draws its own files, and the cache in `.cache/figs/` keeps a figure until its program, a helper that it imports, or the style changes. A new helper `_*.py` changes only the figures that import it. `mhb figs --rehash` writes the hash of mhb 0.2.17 into the records of the pictures that still have the hash of 0.2.16, which took all the helpers of the folder. `mhb check` gives one F003 warning for each volume that still has such a picture, because each run of `mhb figs` writes the record again and a writer of another volume finds it in the diff.
 
 ## What `mhb check` checks
 

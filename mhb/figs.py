@@ -574,21 +574,29 @@ def stale(root: str, p: Program, suffix: str = "") -> str:
     return ""
 
 
+def legacy_pictures(p: Program) -> list[tuple[str, dict, str, str]]:
+    """The pictures of a program (in each language) whose record still has the legacy_hash of mhb 0.2.16, where that
+    hash is not the source_hash: (path, record, old hash, new hash) for each."""
+    old, new = legacy_hash(p), source_hash(p)
+    if old == new:
+        return []
+    out = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*"))):
+        if not re.fullmatch(re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)", os.path.basename(path)):
+            continue
+        rec = read_record(path)
+        if rec and rec.get("sha256") == old:
+            out.append((path, rec, old, new))
+    return out
+
+
 def rehash(root: str, code: str = "all") -> list[str]:
     """Write the source_hash into the record of each picture beside a program (in each language) that still has the
     legacy_hash of mhb 0.2.16, and change nothing else in the file. Give back the paths changed. After this, a new
     helper changes only the pictures of the figures that import it."""
     changed = []
     for p in programs(root, code):
-        old, new = legacy_hash(p), source_hash(p)
-        if old == new:
-            continue
-        for path in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*"))):
-            if not re.fullmatch(re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)", os.path.basename(path)):
-                continue
-            rec = read_record(path)
-            if not rec or rec.get("sha256") != old:
-                continue
+        for path, rec, old, new in legacy_pictures(p):
             data = open(path, "rb").read()
             data = data.replace(old.encode(), new.encode()) if path.endswith(".svg") else _png_replace(data, old, new)
             if data is None:
