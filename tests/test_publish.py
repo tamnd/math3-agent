@@ -523,6 +523,22 @@ def test_publish_builds_on_the_server_and_deploys_here(tmp_path, monkeypatch):
     assert not (mac / "site" / "public").exists()          # the Mac keeps nothing heavy after the run
     last = json.loads((mac / "last.json").read_text())
     assert last["exit"] == 0 and last["remote"] == "server3" and last["build"] == "20261215-1"
+    assert last["assets"] == 1 and not any("static files" in w for w in last["warnings"])
+
+
+def test_a_site_near_the_file_limit_of_cloudflare_warns(tmp_path, monkeypatch):
+    monkeypatch.setenv("MHB_ASSET_WARN", "0")
+    code, calls = remote_run(tmp_path, monkeypatch)
+    assert code == publish.OK
+    last = json.loads((tmp_path / "mac" / "last.json").read_text())
+    assert any("the site has 1 static files, over 0" in w for w in last["warnings"])
+
+
+def test_the_static_files_leave_out_the_settings(tmp_path):
+    (tmp_path / "read").mkdir()
+    for rel in ("_headers", "_redirects", "index.html", "read/_headers", "read/x.svg"):
+        (tmp_path / rel).write_text("x")
+    assert publish.asset_count(str(tmp_path)) == 3
 
 
 def test_publish_on_a_server_uploads_the_release_from_here(tmp_path, monkeypatch):

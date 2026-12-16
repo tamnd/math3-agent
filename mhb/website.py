@@ -201,7 +201,7 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
         for x, tb, codes in others:
             lout = os.path.join(os.path.dirname(out), x.url.strip("/"), "read")
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
-                                      home=x.url, splits=splits, **kw)
+                                      home=x.url, splits=splits, shared=(out, "/read/"), **kw)
             bad = report(webs, faults, x.tag) or bad
             outs[x.tag] = lout
         if others:
@@ -218,8 +218,9 @@ def report(webs, faults, tag: str = "") -> bool:
     """Print what the reader wrote; give back True when it has faults (warnings are not faults)."""
     who = f"{tag}: " if tag else ""
     for w in webs:
-        print(f"{who}{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures, {w.url}",
-              file=sys.stderr)
+        same = f" ({len(w.shared)} the same as in English, linked there)" if w.shared else ""
+        print(f"{who}{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures{same}, "
+              f"{w.url}", file=sys.stderr)
     if not webs:
         print(f"{who}no volume has a written chapter; the reader lists none", file=sys.stderr)
     for f in faults:

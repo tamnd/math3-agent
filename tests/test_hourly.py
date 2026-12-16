@@ -48,6 +48,8 @@ state="${MHB_PUBLISH_DIR}"
 python3 -c 'import json,os,sys
 r={"exit": int(os.environ.get("FAKE_RC", "0")), "release": os.environ.get("FAKE_RELEASE", ""),
    "error": os.environ.get("FAKE_ERROR", ""), "cache": "books: 2 rebuilt, 54 reused; figures: 0 drawn"}
+if os.environ.get("FAKE_ASSETS"):
+    r["assets"] = int(os.environ["FAKE_ASSETS"])
 open(sys.argv[1], "a").write(json.dumps(r) + "\n")' "$state/history.jsonl"
 exit "${FAKE_RC:-0}"
 """
@@ -66,10 +68,10 @@ def hourly(tmp_path):
     (fake / "publish.sh").write_text(PUBLISH)
     (fake / "edition.b64").write_text(base64.b64encode(f"agent_version: {PIN}  # pin\n".encode()).decode())
 
-    def run(*args, rc=0, release="", error=""):
+    def run(*args, rc=0, release="", error="", assets=""):
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE": str(fake), "FAKE_MAIN": MAIN,
                "MHB_PUBLISH_DIR": str(state), "FAKE_RC": str(rc), "FAKE_RELEASE": release,
-               "FAKE_ERROR": error, "MHB_HOURLY_REMOTE": ""}
+               "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "MHB_HOURLY_REMOTE": ""}
         p = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
         calls = (fake / "publish.log").read_text().splitlines() if (fake / "publish.log").exists() else []
         rows = (state / "status.tsv").read_text().splitlines()[1:] if (state / "status.tsv").exists() else []
@@ -122,6 +124,19 @@ def test_a_failed_deploy_is_resumed_without_a_new_tag(hourly):
     assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN}"
     assert (hourly.state / "hourly.last").read_text().split() == [MAIN, PIN, "v0.1.12"]
     assert "issue close 77" in (hourly.fake / "gh.log").read_text()
+
+
+def test_a_site_near_the_file_limit_opens_an_issue_and_a_smaller_one_closes_it(hourly):
+    (hourly.fake / "issue").write_text("")
+    p, calls, rows = hourly(release="v0.1.12", assets=18500)
+    assert p.returncode == 0
+    log = (hourly.fake / "gh.log").read_text()
+    assert "issue create" in log and "Site near the Cloudflare file limit" in log and "18500 static files" in log
+    assert "over 18000" in (next(hourly.state.glob("logs/hourly-*.log"))).read_text()
+    (hourly.fake / "issue").write_text("12")
+    p, calls, rows = hourly("--force", release="v0.1.13", assets=17000)
+    assert "issue close 12 --repo tamnd/math3-handbook --comment The site has 17000 static files, under 18000." in (
+        hourly.fake / "gh.log").read_text()
 
 
 def test_a_fault_before_the_tag_runs_the_site_alone(hourly):

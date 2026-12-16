@@ -22,6 +22,8 @@
 #   the release and is not one of mhb check, a run of the site alone follows, which deploys if its own checks pass.
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
 #   math3-handbook; the next run that goes to the end closes it.
+# - The size: when the site has more than MHB_HOURLY_ASSET_WARN (18000) static files, the run opens (or adds to)
+#   one issue "Site near the Cloudflare file limit" (Workers Free deploys at most 20,000); a run under it closes it.
 #
 # The state folder is $MHB_PUBLISH_DIR, else ~/.cache/mhb/publish: logs/hourly-<time>.log, status.tsv (time,
 # handbook commit, version, books, minutes, result), hourly.last and the clone of the agent hourly/agent.
@@ -169,6 +171,28 @@ if [[ $rc -eq 3 ]]; then
 fi
 version="$(last_record release)"
 books="$(last_record cache | sed -n 's/^books: \([0-9]*\) rebuilt, \([0-9]*\) reused.*/\1\/\2/p')"
+
+# The static files of the site against the limit of Cloudflare Workers Free (20,000 in a deploy): over
+# MHB_HOURLY_ASSET_WARN (default 18000) the run opens (or adds to) one issue "Site near the Cloudflare file limit";
+# a run under it closes the issue.
+assets="$(last_record assets)"
+limit_title="Site near the Cloudflare file limit"
+if [[ "$assets" =~ ^[0-9]+$ ]]; then
+  warn="${MHB_HOURLY_ASSET_WARN:-18000}"
+  lnum="$(gh issue list --repo "$repo" --state open --search "in:title \"$limit_title\"" --json number --jq '.[0].number' 2>/dev/null)"
+  if [[ "$assets" -gt "$warn" ]]; then
+    echo "hourly: warning: the site has $assets static files, over $warn; Cloudflare Workers Free deploys at most 20000"
+    lbody="The site of $(date '+%F %T') on ${main:0:12} has $assets static files, over $warn. Cloudflare Workers Free deploys at most 20,000 files in a version of the Worker, and a deploy over that fails. Make the site smaller, or move to Workers Paid (100,000). The next run under $warn closes this issue."
+    if [[ -n "$lnum" ]]; then
+      gh issue comment "$lnum" --repo "$repo" --body "$lbody" >/dev/null
+    else
+      gh issue create --repo "$repo" --title "$limit_title" --label kind/tool --body "$lbody" >/dev/null ||
+        gh issue create --repo "$repo" --title "$limit_title" --body "$lbody" >/dev/null
+    fi
+  elif [[ -n "$lnum" ]]; then
+    gh issue close "$lnum" --repo "$repo" --comment "The site has $assets static files, under $warn." >/dev/null
+  fi
+fi
 if [[ $rc -eq 0 ]]; then
   if [[ "$mode" == resume ]]; then
     finish "$released" "-" "ok: the site of $released deployed and verified"

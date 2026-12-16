@@ -135,6 +135,7 @@ class Web:
     figures: list[str]
     titles: dict[str, str]        # the HTML title of each chapter by its number
     splits: dict[int, bool] = dataclasses.field(default_factory=dict)   # a chapter on one page, by its number
+    shared: list[str] = dataclasses.field(default_factory=list)   # the figures that link the English file
 
 
 @dataclasses.dataclass
@@ -461,10 +462,12 @@ def convert_all(book, volumes: list[Volume]) -> dict[str, tuple[str, list[Part]]
 
 
 def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str],
-                 splits: dict[int, bool] | None = None, ready: dict | None = None) -> Web:
+                 splits: dict[int, bool] | None = None, ready: dict | None = None,
+                 shared: tuple[str, str] | None = None) -> Web:
     """The pages of a volume. `splits` gives for some chapters whether each is on one page (the choice of the English
     reader, so that a translated reader has the same pages and the same URLs). `ready` has the HTML of the
-    volume from convert_all."""
+    volume from convert_all. `shared` is the folder and the URL path of the English reader: a figure with the same
+    bytes as the English one links that file and is not written again."""
     from .book import Book
     assert isinstance(book, Book)
     if ready and v.code in ready:
@@ -536,7 +539,25 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     # the figures
     hue = shelf_hue(v.code)
     figs = []
+    figs_shared: list[str] = []
     fdir = os.path.join(out, v.code.lower(), "figs")
+
+    def put(name: str, ext: str, data: bytes) -> str:
+        """Write the picture of a figure, or, when the English reader has the same bytes (a figure without labels
+        of the language, or with the same labels), link the English file: the site then has one copy."""
+        if shared:
+            there = os.path.join(shared[0], v.code.lower(), "figs", f"{name}.{ext}")
+            try:
+                with open(there, "rb") as f:
+                    if f.read() == data:
+                        figs_shared.append(name)
+                        return f"{volume_url(shared[1], v)}figs/{name}.{ext}"
+            except OSError:
+                pass
+        os.makedirs(fdir, exist_ok=True)
+        with open(os.path.join(fdir, f"{name}.{ext}"), "wb") as f:
+            f.write(data)
+        return f"{vurl}figs/{name}.{ext}"
 
     def fig(m: re.Match) -> str:
         name, alt = m.group(2), m.group(3)
@@ -546,19 +567,16 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if path is None:
             faults.append(f"{v.code}: the figure {name} is not drawn (run mhb figs --volume {v.code})")
             return f'<p class="fig-missing">{html.escape(s("figure.missing"))}: {html.escape(name)}</p>'
-        os.makedirs(fdir, exist_ok=True)
         figs.append(name)
         if path.endswith(".png"):           # a raster picture keeps its colours
-            shutil.copyfile(path, os.path.join(fdir, f"{name}.png"))
+            src = put(name, "png", open(path, "rb").read())
             size = png_size(path)
             dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
-            return f'<img src="{vurl}figs/{name}.png"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
+            return f'<img src="{src}"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
         svg = recolour(open(path, encoding="utf-8").read(), hue)
-        with open(os.path.join(fdir, f"{name}.svg"), "w", encoding="utf-8") as f:
-            f.write(svg)
         size = svg_size(svg)
         dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
-        return f'<img src="{vurl}figs/{name}.svg"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
+        return f'<img src="{put(name, "svg", svg.encode())}"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
 
     for pg in pages:
         pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
@@ -566,7 +584,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                          lambda m: (f'{m.group(1)}{m.group(3)} <a class="fig-src" '
                                     f'href="{SOURCE_URL}figs/{v.code}/{m.group(2)}.py">{s("site.source")}</a>'
                                     f'{m.group(4)}'), pg.html, flags=re.S)
-    return Web(v, vurl, pages, figs, titles, chosen)
+    return Web(v, vurl, pages, figs, titles, chosen, figs_shared)
 
 
 def in_english(text: str, lang: str) -> str:
@@ -846,11 +864,13 @@ def fix_alternates(alts: list[Alt], outs: dict[str, str]) -> int:
 
 def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",
         downloads: str = "auto", base: str = SITE_URL, home: str = "/", alts: list[Alt] | None = None,
-        splits: dict[str, dict[int, bool]] | None = None) -> tuple[list[Web], list[str]]:
+        splits: dict[str, dict[int, bool]] | None = None,
+        shared: tuple[str, str] | None = None) -> tuple[list[Web], list[str]]:
     """Write the reader of a book into `out`, for the URL path `prefix`. In a site of several languages, `alts` are
     the languages (each page links the same page in the others), `home` is the home page of this language, and
     `splits` the choice of the English reader for each chapter of each volume (one page or a page for each
-    section), so that a translated reader has the URLs of English."""
+    section), so that a translated reader has the URLs of English. `shared` is the folder and the URL path of the
+    English reader, written before: a figure with the same bytes links the English file (one copy in the site)."""
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
@@ -884,7 +904,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                 f'<link rel="stylesheet" href="{prefix}{shelf_file([code]) if code else shelf_name}">\n'
                 f'<script src="{prefix}{BUILD_JS}" defer></script>\n')
     ready = convert_all(book, chosen)
-    webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready)
+    webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared)
             for v in chosen]
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK

@@ -4,6 +4,17 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.27] - 2026-12-16
+
+### Changed
+
+- A page of the Vietnamese reader links the English picture of a figure (`/read/<code>/figs/<name>.svg`) when the picture has the same bytes: a figure with no Vietnamese labels, or with the same labels. Before, each such picture was copied into `/vi/read/<code>/figs/`. The 13:30 hourly run of handbook c50c9041 failed at the deploy: the site had 20,791 static files, over the limit of 20,000 of Cloudflare Workers Free, and 3,114 of them were Vietnamese copies of English pictures. With this change the Vietnamese reader of that commit has 6,991 files, not 10,104, and each link to an English picture resolves. The PDF and the EPUB do not use the reader, so they do not change. The reader prints, for each Vietnamese volume, how many figures link the English file.
+
+### Added
+
+- `mhb publish` counts the static files of `public/` before the deploy (all files but `_headers` and `_redirects`), keeps the count as `assets` in `history.jsonl`, puts it in the deploy line, and warns over 18,000 (`MHB_ASSET_WARN`).
+- Over 18,000 static files (`MHB_HOURLY_ASSET_WARN`), the hourly run opens the issue "Site near the Cloudflare file limit" in math3-handbook, or adds a comment to it. A run under that closes the issue.
+
 ## [0.2.26] - 2026-12-16
 
 ### Fixed
@@ -462,7 +473,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.26...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.27...HEAD
+
+[0.2.27]: https://github.com/tamnd/math3-agent/compare/v0.2.26...v0.2.27
 
 [0.2.26]: https://github.com/tamnd/math3-agent/compare/v0.2.25...v0.2.26
 

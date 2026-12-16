@@ -689,13 +689,29 @@ def site_step(args, run: Run, ctx: dict) -> None:
     run.note("site", f"{pages} pages, build {data['build']}, the checks pass")
 
 
+# Cloudflare Workers Free takes at most 20,000 static files in a version of the Worker; the run warns before that
+ASSET_LIMIT = 20000
+ASSET_WARN = 18000
+
+
+def asset_count(public: str) -> int:
+    """The static files that wrangler uploads from public/: all but _headers and _redirects, which are settings."""
+    return sum(1 for d, _, names in os.walk(public) for n in names
+               if not (d == public and n in ("_headers", "_redirects", ".assetsignore")))
+
+
 def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> None:
     """Deploy public/ of `site_dir` and verify the live site (and the files of the release)."""
     from . import website
+    n = run.data["assets"] = asset_count(os.path.join(site_dir, "public"))
+    warn = int(os.environ.get("MHB_ASSET_WARN") or ASSET_WARN)
+    if n > warn:
+        run.warnings.append(f"the site has {n} static files, over {warn}: Cloudflare Workers Free deploys at most "
+                            f"{ASSET_LIMIT} (fewer files, or Workers Paid)")
     if website.deploy(site_dir, no_build=True, dry_run=args.dry_run) != 0:
         raise Stop(DEPLOY, "wrangler failed" + (" its dry run" if args.dry_run else ""))
     run.note("deploy", "wrangler checked the settings, nothing uploaded (dry run)" if args.dry_run
-             else f"deployed to {args.url}")
+             else f"deployed to {args.url}, {n} static files")
 
     if args.no_verify:
         run.note("verify", "skipped (--no-verify)")

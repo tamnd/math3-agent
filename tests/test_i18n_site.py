@@ -346,6 +346,16 @@ def test_the_vietnamese_pages(vi_site):
     if TOOLS:
         svg = (vi_site / "vi" / "read" / "z0" / "figs" / "z0-pairs.svg").read_text()
         assert svg != (vi_site / "read" / "z0" / "figs" / "z0-pairs.svg").read_text()
+        assert '<img src="/vi/read/z0/figs/z0-pairs.svg"' in "".join(
+            p.read_text(encoding="utf-8") for p in (vi_site / "vi" / "read" / "z0").rglob("index.html"))
+
+
+def test_a_figure_without_labels_of_the_language_links_the_english_file(vi_site):
+    """A Vietnamese page links the English picture when the bytes are the same, so the site has one copy."""
+    en = vi_site / "read" / "z0" / "figs" / "z0-gnomons.svg"
+    assert en.is_file() and not (vi_site / "vi" / "read" / "z0" / "figs" / "z0-gnomons.svg").exists()
+    pages = "".join(p.read_text(encoding="utf-8") for p in (vi_site / "vi" / "read" / "z0").rglob("index.html"))
+    assert '<img src="/read/z0/figs/z0-gnomons.svg"' in pages and "/vi/read/z0/figs/z0-gnomons.svg" not in pages
 
 
 def test_the_vietnamese_pages_fall_back_to_english(copy, tmp_path):
