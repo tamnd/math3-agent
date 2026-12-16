@@ -454,7 +454,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
 [Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.24...HEAD
+
 [0.2.24]: https://github.com/tamnd/math3-agent/compare/v0.2.23...v0.2.24
+
 [0.2.23]: https://github.com/tamnd/math3-agent/compare/v0.2.22...v0.2.23
 
 [0.2.22]: https://github.com/tamnd/math3-agent/compare/v0.2.21...v0.2.22
