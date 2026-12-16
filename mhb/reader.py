@@ -22,6 +22,8 @@ The pages, under <out>/ (default <site>/site/read/):
                                      figure is <name>.png, with its own colours)
     <code>/cover.svg                 the picture of the cover (mhb/cover.py); the page sets the type over it
     covers-<hash>.css                the cloth colour of each shelf, for the covers and the shelf of the home page
+                                     (all the volumes of the series), and one for the pages of each volume
+    build.js                         puts the commit and the date of the build (from /version.json) in the footer
     volumes.json                     for the home page: each volume, its URL, cover and written chapters, and the
                                      volumes of the series not started yet ("next")
 
@@ -31,6 +33,7 @@ has its own page.
 
 from __future__ import annotations
 
+import concurrent.futures
 import dataclasses
 import datetime
 import hashlib
@@ -40,6 +43,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import urllib.parse
 import urllib.request
 
@@ -53,6 +57,37 @@ from .util import shelf_hue
 SITE_URL = "https://math3.tamnd.com"
 RELEASE_URL = "https://github.com/tamnd/math3-handbook/releases/latest/download/"
 SOURCE_URL = "https://github.com/tamnd/math3-handbook/blob/main/"
+REPO_URL = "https://github.com/tamnd/math3-handbook"
+BUILD_JS = "build.js"
+# The commit and the date of the build in the footer of each page of the reader. The page has the text of
+# site.built in data-built, with {commit} and {date}; this script fills them from /version.json. With no script,
+# or no /version.json, the footer keeps the short text of site.built_from.
+BUILD_SCRIPT = """// made by mhb/reader.py of tamnd/math3-agent: the commit and the date of the build in the footer
+(function () {
+  "use strict";
+  var el = document.querySelector("[data-built]");
+  if (!el || !window.fetch) return;
+  fetch("/version.json", {cache: "no-cache"}).then(function (r) {
+    return r.ok ? r.json() : null;
+  }).then(function (v) {
+    var sha = v && typeof v.handbook === "string" ? v.handbook : "";
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) return;
+    var date = typeof v.built === "string" ? v.built.slice(0, 10) : "";
+    var parts = el.getAttribute("data-built").split(/(\\{commit\\}|\\{date\\})/);
+    el.textContent = "";
+    parts.forEach(function (p) {
+      if (p === "{commit}") {
+        var a = document.createElement("a");
+        a.href = "https://github.com/tamnd/math3-handbook/tree/" + sha;
+        a.textContent = sha.slice(0, 7);
+        el.appendChild(a);
+      } else {
+        el.appendChild(document.createTextNode(p === "{date}" ? date : p));
+      }
+    });
+  }).catch(function () {});
+})();
+"""
 BLUE = (0x1F, 0x4E, 0x8A)
 SHORT = 600     # the mean words of a section under which --split auto puts the chapter on one page
 NEXT = 12       # the spines of the volumes that come next, on the home page
@@ -176,6 +211,7 @@ def blocks_md(conv, expand) -> str:
 
 
 PANDOC_RUNS = {"run": 0, "reused": 0}     # the count of this process, for the summary of a publish
+_RUNS_LOCK = threading.Lock()
 
 
 def pandoc_store() -> str:
@@ -209,14 +245,16 @@ def pandoc(md: str) -> str:
     path = os.path.join(pandoc_store(), h.hexdigest()[:2], h.hexdigest()[2:40] + ".html")
     if os.path.isfile(path):
         os.utime(path)          # in use: the pruning keeps it
-        PANDOC_RUNS["reused"] += 1
+        with _RUNS_LOCK:
+            PANDOC_RUNS["reused"] += 1
         return open(path, encoding="utf-8").read()
     cmd = ["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "html5", "--wrap=none",
            "--syntax-highlighting=" + codestyle.theme(), "--lua-filter", lua]
     r = subprocess.run(cmd, input=md, capture_output=True, text=True)
     if r.returncode != 0:
         raise Fault(f"pandoc failed: {r.stderr.strip()[:2000]}")
-    PANDOC_RUNS["run"] += 1
+    with _RUNS_LOCK:
+        PANDOC_RUNS["run"] += 1
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{os.getpid()}"
@@ -405,16 +443,36 @@ def volume_url(prefix: str, v: Volume) -> str:
     return f"{prefix}{v.code.lower()}/"
 
 
-def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str],
-                 splits: dict[int, bool] | None = None) -> Web:
-    """The pages of a volume. `splits` gives for some chapters whether each is on one page (the choice of the English
-    reader, so that a translated reader has the same pages and the same URLs)."""
-    from .book import Book
-    assert isinstance(book, Book)
+def volume_md(book, v: Volume) -> tuple[str, list[Part]]:
+    """The Markdown that pandoc turns into the pages of a volume, with a marker for each page, and the parts."""
     md, _, conv = book.markdown(v)
     md, parts = mark(md, plan(v))
-    md += "\n\n" + blocks_md(conv, book.notation.expand)
-    blocks = split(pandoc(md), parts)
+    return md + "\n\n" + blocks_md(conv, book.notation.expand), parts
+
+
+def convert_all(book, volumes: list[Volume]) -> dict[str, tuple[str, list[Part]]]:
+    """The HTML of each volume and its parts, with pandoc on 8 volumes at a time. One volume after the other,
+    pandoc took most of the time of the reader."""
+    pandoc_version()
+    marked = {v.code: volume_md(book, v) for v in volumes}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+        htmls = list(pool.map(pandoc, [md for md, _ in marked.values()]))
+    return {code: (html_, parts) for (code, (_, parts)), html_ in zip(marked.items(), htmls, strict=True)}
+
+
+def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str],
+                 splits: dict[int, bool] | None = None, ready: dict | None = None) -> Web:
+    """The pages of a volume. `splits` gives for some chapters whether each is on one page (the choice of the English
+    reader, so that a translated reader has the same pages and the same URLs). `ready` has the HTML of the
+    volume from convert_all."""
+    from .book import Book
+    assert isinstance(book, Book)
+    if ready and v.code in ready:
+        text, parts = ready[v.code]
+    else:
+        md, parts = volume_md(book, v)
+        text = pandoc(md)
+    blocks = split(text, parts)
     s = book.s
     vurl = volume_url(prefix, v)
 
@@ -803,20 +861,41 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     css = codestyle.web_css_name()   # the style of the code listings, from mhb/codestyle.py
     with open(os.path.join(out, css), "w", encoding="utf-8") as f:
         f.write(codestyle.web_css())
-    shelf_css = covers.shelf_css(list(book.series.volumes))
-    shelf_name = f"covers-{hashlib.sha256(shelf_css.encode()).hexdigest()[:8]}.css"
-    with open(os.path.join(out, shelf_name), "w", encoding="utf-8") as f:
-        f.write(shelf_css)
-    css_link = (f'<link rel="stylesheet" href="{prefix}{css}">\n'
-                f'<link rel="stylesheet" href="{prefix}{shelf_name}">\n')
-    webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code)) for v in chosen]
+    with open(os.path.join(out, BUILD_JS), "w", encoding="utf-8") as f:
+        f.write(BUILD_SCRIPT)
+
+    def shelf_file(codes) -> str:
+        """Write covers-<hash>.css with the cloth of these volumes; return its name."""
+        text = covers.shelf_css(codes)
+        name = f"covers-{hashlib.sha256(text.encode()).hexdigest()[:8]}.css"
+        if not os.path.exists(os.path.join(out, name)):
+            with open(os.path.join(out, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        return name
+
+    # the list of volumes and the home page show the cover of each volume, so they take the cloth of each volume
+    # of the series; a page of a volume takes only its own, so that a new volume in the series changes 4 pages
+    # and not each page of the site
+    shelf_name = shelf_file(list(book.series.volumes))
+
+    def css_link(code: str) -> str:
+        return (f'<link rel="stylesheet" href="{prefix}{css}">\n'
+                f'<link rel="stylesheet" href="{prefix}{shelf_file([code]) if code else shelf_name}">\n'
+                f'<script src="{prefix}{BUILD_JS}" defer></script>\n')
+    ready = convert_all(book, chosen)
+    webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready)
+            for v in chosen]
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
     sha, date = commit_of(book.root)
     tag = book.lang.tag if getattr(book, "lang", None) is not None else ""
     files = [stable_name(w.volume, e, tag) for w in webs for e in ("pdf", "epub")]
     have = set(files) if downloads == "yes" else set() if downloads == "no" else released(files)
-    footer_src = (f'<a href="https://github.com/tamnd/math3-handbook/tree/{sha}">{sha[:7]}</a>' if sha else "")
+    # the commit and the date of the build are not in the page: build.js puts them in the footer from
+    # /version.json, so that a page whose text did not change keeps the same bytes from build to build
+    repo = f'<a href="{REPO_URL}">math3-handbook</a>'
+    built = html.escape(s("site.built", commit="{commit}", date="{date}"))
+    footer = f'<span data-built="{built}">{s("site.built_from", repo=repo)}</span>'
     lang = book.s.lang if hasattr(book.s, "lang") else "en"
     blurbs = catalogue.blurbs(book.root) if lang == "en" else {}   # the plan is in English only
     summary = []
@@ -826,15 +905,15 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         d = os.path.join(out, rel)
         os.makedirs(d, exist_ok=True)
         pairs = alternates(alts, prefix, url, code)
-        page = fill(tpl, {"lang": lang, "footer": s("site.built", commit=footer_src or "main", date=date),
-                          "edition": sha[:7] or "main", "home": home, "home_label": html.escape(s("site.home_label")),
+        page = fill(tpl, {"lang": lang, "footer": footer, "edition": "main", "home": home,
+                          "home_label": html.escape(s("site.home_label")),
                           "skip": html.escape(s("site.skip")), "dark": html.escape(s("site.dark")),
                           "breadcrumbs_label": html.escape(s("site.breadcrumbs")),
                           "byline": html.escape(s("site.byline", author=book.series.author)),
                           "licence": html.escape(s("site.licence")), "font": html.escape(s("site.font")),
                           "alternates": head_links(pairs, base), "languages": switcher(alts, pairs, lang, s),
                           "page_class": "", **fields})
-        page = page.replace("</head>", css_link + "</head>", 1)
+        page = page.replace("</head>", css_link(code) + "</head>", 1)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page)
 

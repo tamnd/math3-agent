@@ -41,6 +41,7 @@ and each token-like string replaced by [redacted].
 
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import datetime
 import glob
@@ -446,15 +447,20 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
             if not faults:
                 say(f"{url}: the CSP that the server sends allows what the page loads")
 
-    for name in assets:
-        for url in (f"https://github.com/{repo}/releases/download/{tag}/{name}",
-                    f"https://github.com/{repo}/releases/latest/download/{name}"):
-            for i in range(max(1, tries // 3)):
-                r = get(url, method="HEAD")
-                if r.status == 200:
-                    break
-                if i < tries // 3 - 1:
-                    sleep(wait)
+    def head(url: str) -> Response:
+        for i in range(max(1, tries // 3)):
+            r = get(url, method="HEAD")
+            if r.status == 200:
+                break
+            if i < tries // 3 - 1:
+                sleep(wait)
+        return r
+
+    # one HEAD request for each file, 8 at a time: one after the other, the 128 files of a release took 4 minutes
+    urls = [u for name in assets for u in (f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                                           f"https://github.com/{repo}/releases/latest/download/{name}")]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        for url, r in zip(urls, pool.map(head, urls), strict=True):
             if r.status == 200:
                 say(f"{url}: 200")
             else:

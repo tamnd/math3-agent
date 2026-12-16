@@ -111,6 +111,7 @@ site.page_source: Mã nguồn của trang này
 site.pdf: PDF
 site.epub: EPUB
 site.built: "Được tạo từ math3-handbook {commit} ngày {date}."
+site.built_from: "Được tạo từ {repo}."
 site.translated: "Đã dịch {done} trong {total} tệp của tập này. Phần còn lại vẫn bằng tiếng Anh."
 site.skip: Chuyển đến nội dung
 site.dark: Tối

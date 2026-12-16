@@ -263,9 +263,15 @@ def test_stamp_marks_each_page(tmp_path):
     (pub / "read").mkdir(parents=True)
     (pub / "index.html").write_text("<html><head><title>x</title></head></html>")
     (pub / "read" / "index.html").write_text("<html><head></head></html>")
-    assert stamp.mark_pages(str(pub), "B1") == 2
-    assert stamp.mark_pages(str(pub), "B1") == 0
+    (pub / "read" / "a1").mkdir()
+    other = "<html><head></head><body>A1</body></html>"
+    (pub / "read" / "a1" / "index.html").write_text(other)
+    assert stamp.mark_pages(str(pub), "B1", ["/", "/read/", "/read/z9/"]) == 2      # no page /read/z9/
+    assert stamp.mark_pages(str(pub), "B1", ["/", "/read/"]) == 0
     assert stamp.meta_build((pub / "index.html").read_text()) == "B1"
+    assert stamp.meta_build((pub / "read" / "index.html").read_text()) == "B1"
+    assert (pub / "read" / "a1" / "index.html").read_text() == other    # a page that verify does not fetch
+    assert stamp.page_file(str(pub), "/read/a1/?t=1").endswith(os.path.join("read", "a1", "index.html"))
     data = stamp.info("3fa7d463bce1658b1a67f4cb5a5eca54ad525dc4", "1f7c146")
     assert data["build"].endswith("-3fa7d463bce1")
     p = stamp.write_version(str(tmp_path), data)

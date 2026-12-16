@@ -322,3 +322,43 @@ def test_mhb_check_finds_a_blurb_that_the_site_cannot_show(tmp_path):
     assert {line for _, line, _ in faults} == {7}
     msgs = " | ".join(m for _, _, m in faults)
     assert "no partner" in msgs and "TeX outside" in msgs and "em dash" in msgs
+
+
+def test_a_new_commit_keeps_the_bytes_of_the_pages(tmp_path):
+    """The pages carry no commit, no date and no list of all the volumes: a commit that changes no text of a volume
+    gives the same bytes, so the deploy uploads none of them. build.js puts the commit in the footer."""
+    if not shutil.which("pandoc") or not shutil.which("git"):
+        pytest.skip("needs pandoc and git")
+    import subprocess
+    root = tmp_path / "handbook"
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)
+
+    def build(name: str) -> dict:
+        s = tmp_path / name
+        (s / "shell" / "layout").mkdir(parents=True)
+        (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+        assert main(["site", "pages", "--site", str(s), "--root", str(root), "--downloads", "no"]) in (0, 1)
+        out = s / "site" / "read"
+        return {str(p.relative_to(out)): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "one")
+    one = build("one")
+    series = root / "content" / "series.yaml"
+    series.write_text(series.read_text().replace("volumes: [Z0]", "volumes: [Z0, Z1]"))
+    git("commit", "-q", "-am", "two")
+    two = build("two")
+    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+    changed = sorted(k for k in one if k.endswith(".html") and one[k] != two.get(k))
+    assert changed == ["index.html"], changed     # only the list of volumes shows the new volume
+    z0 = two["z0/index.html"].decode()
+    assert sha[:7] not in z0 and 'data-built="Built from math3-handbook {commit} on {date}."' in z0
+    assert '<script src="/read/build.js" defer></script>' in z0 and "/version.json" in two["build.js"].decode()
+    own = re.search(r'href="/read/(covers-[0-9a-f]{8}\.css)"', z0)[1]
+    assert ".cloth-Z0 {" in two[own].decode() and ".cloth-Z1" not in two[own].decode()
+    assert ".cloth-Z1 {" in two[json.loads(two["volumes.json"])["css"][len("/read/"):]].decode()

@@ -113,6 +113,7 @@ site.page_source: The source of this page
 site.pdf: PDF
 site.epub: EPUB
 site.built: "Built from math3-handbook {commit} on {date}."
+site.built_from: "Built from {repo}."
 site.translated: "{done} of {total} files of this volume are translated. The rest is in English."
 site.skip: Skip to the content
 site.dark: Dark

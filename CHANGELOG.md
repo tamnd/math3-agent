@@ -4,9 +4,17 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-16
+
 ### Changed
 
 - `mhb figs` with no `--lang` also draws the pictures of each active language that has sidecars (`i18n/<folder>/figs/`), after the English ones. Before, a change of a helper redrew the English pictures, and the Vietnamese pictures stayed stale until someone ran `mhb figs --lang vi`: after #1093 changed `d3kit.py`, 40 D3 pictures of vi were drawn from another version and I006 warned on each. A picture that is current is not drawn again, so the extra pass costs little. `--lang en` draws only English, and `--lang vi` works as before.
+
+### Fixed
+
+- A deploy uploads only the pages that changed. Before, each page held the commit and the date of the handbook in its footer and the build id in `<meta name="math3-build">`, so each run changed all 8187 pages: wrangler uploaded 8702 files (164 s), KaTeX rendered each page again (1 page from its cache), and the site check read 8183 pages again. Now the meta tag goes only into the pages that the check after the deploy fetches (the home page, `/read/` and some pages of the reader). The footer has the text "Built from math3-handbook" with no commit; `/read/build.js` (and `/vi/read/build.js`) fills in the commit and the date from `/version.json`. A page of a volume links a `covers-<hash>.css` with the colour of that volume only; the list of volumes and the home pages keep the file with all the volumes of the series. A new test builds Z0 for two commits, the second with a new volume in `series.yaml`, and finds the same bytes in each page but `/read/`. On handbook main, the English reader of 204ebe79 (v0.1.13) and of 12536d7b, 52 commits later, differ in 616 of 4375 pages (the volumes that changed); before, all of them differed.
+- The reader runs pandoc on 8 volumes at a time (`convert_all`), and then cuts the pages of each volume as before. One volume after the other, pandoc took most of the time of `mhb site pages` and of the dry run of the reader in `mhb check` (P001). A volume whose Markdown did not change still comes from the store of pandoc. The English reader of handbook main with an empty store: 153 s before, 66 s now, with the same pages.
+- The check after a deploy sends the HEAD requests for the files of a release 8 at a time. One after the other, the 128 files of v0.1.13 took 4 minutes.
 
 ## [0.2.23] - 2026-12-16
 
@@ -439,7 +447,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.23...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.24...HEAD
+[0.2.24]: https://github.com/tamnd/math3-agent/compare/v0.2.23...v0.2.24
 [0.2.23]: https://github.com/tamnd/math3-agent/compare/v0.2.22...v0.2.23
 
 [0.2.22]: https://github.com/tamnd/math3-agent/compare/v0.2.21...v0.2.22

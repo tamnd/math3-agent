@@ -55,14 +55,17 @@ def run(cmd: list[str]) -> int:
 
 
 def build(site: str, check: bool = False, build_id: str = "", root: str = "") -> int:
-    """Assemble public/ with build.sh; with build_id, mark each page with it (stamp.py); with check, run check()."""
+    """Assemble public/ with build.sh; with build_id, mark with it the pages that the check after a deploy fetches
+    (stamp.py); with check, run check()."""
     rc = run(["bash", tool("build.sh"), site])
     if rc:
         return rc
     if build_id:
-        from . import stamp
-        n = stamp.mark_pages(os.path.join(site, "public"), build_id)
-        print(f"marked {n} pages with the build {build_id}", file=sys.stderr)
+        from . import publish, stamp
+        paths = ["/", *publish.reader_paths(site)]
+        n = stamp.mark_pages(os.path.join(site, "public"), build_id, paths)
+        print(f"marked {n} pages with the build {build_id} ({', '.join(paths)}); the other pages keep their bytes",
+              file=sys.stderr)
     return checks(site, root) if check else 0
 
 

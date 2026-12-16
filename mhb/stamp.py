@@ -5,7 +5,10 @@ gives the new build and not an old one from a cache:
 
 - site/version.json, which the build copies to /version.json: the build id, both commits, the version of mhb and
   the time of the build;
-- a tag <meta name="math3-build" content="BUILD"> in the head of each page of public/.
+- a tag <meta name="math3-build" content="BUILD"> in the head of the few pages that the check after a deploy
+  fetches (the home page and some pages of the reader), and in no other page. A page whose text did not change
+  keeps the same bytes from run to run, so the deploy uploads only the pages that changed: with the stamp in each
+  page, each run uploaded each of the 8187 pages.
 
 The build id is <UTC time>-<first 12 digits of the handbook commit>, as 20261215T090102Z-b4729ac1d2e3.
 """
@@ -42,20 +45,29 @@ def write_version(site: str, data: dict) -> str:
     return p
 
 
-def mark_pages(public: str, build: str) -> int:
-    """Put the meta tag of the build into the head of each page of public/; return the count of pages."""
+def page_file(public: str, path: str) -> str:
+    """The file of public/ that the server gives for a URL path: / is index.html, /read/a1/ is read/a1/index.html."""
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    rel = path.strip("/")
+    if not rel or path.endswith("/"):
+        rel = f"{rel}/index.html" if rel else "index.html"
+    return os.path.join(public, *rel.split("/"))
+
+
+def mark_pages(public: str, build: str, paths: list[str]) -> int:
+    """Put the meta tag of the build into the head of the pages of public/ at the URL `paths`; return the count of
+    pages marked. A path with no page, or a page that has the tag, is left as it is."""
     tag = f'<meta name="{META}" content="{build}">'
     n = 0
-    for dirpath, _, names in os.walk(public):
-        for name in names:
-            if not name.endswith(".html"):
-                continue
-            p = os.path.join(dirpath, name)
-            text = open(p, encoding="utf-8").read()
-            if f'name="{META}"' in text or "</head>" not in text:
-                continue
-            open(p, "w", encoding="utf-8").write(text.replace("</head>", tag + "\n</head>", 1))
-            n += 1
+    for path in dict.fromkeys(paths):
+        p = page_file(public, path)
+        if not os.path.isfile(p):
+            continue
+        text = open(p, encoding="utf-8").read()
+        if f'name="{META}"' in text or "</head>" not in text:
+            continue
+        open(p, "w", encoding="utf-8").write(text.replace("</head>", tag + "\n</head>", 1))
+        n += 1
     return n
 
 
