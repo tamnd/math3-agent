@@ -24,6 +24,7 @@
 #   math3-handbook; the next run that goes to the end closes it.
 # - The size: when the site has more than MHB_HOURLY_ASSET_WARN (18000) static files, the run opens (or adds to)
 #   one issue "Site near the Cloudflare file limit" (Workers Free deploys at most 20,000); a run under it closes it.
+#   Over MHB_ASSET_MAX (19500) static files, mhb publish does not deploy, and the run fails with that reason.
 #
 # The state folder is $MHB_PUBLISH_DIR, else ~/.cache/mhb/publish: logs/hourly-<time>.log, status.tsv (time,
 # handbook commit, version, books, minutes, result), hourly.last and the clone of the agent hourly/agent.

@@ -4,6 +4,19 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.28] - 2026-12-17
+
+### Changed
+
+- The web reader puts each SVG picture of a figure of at most 200 KB (`MHB_INLINE_FIG_MAX`) into the page, as an `<svg class="fig-img" role="img">`, and not into a file in `read/<code>/figs/`. Cloudflare Workers Free deploys at most 20,000 static files, and the site of v0.1.17 had 19,045, of which 7,841 were pictures. With the hourly writing the next runs would go over the limit.
+- Each id in such a picture, and each `url(#...)`, `href="#..."` and `xlink:href="#..."` that names one, gets the prefix of the figure (`<name>--`, `<name>-2--` for a second copy on a page), so no two pictures on a page share an id.
+- The picture has a `<title>` with the alt text of the figure and `aria-labelledby` names it. A picture with its own title and description keeps them. The `<?xml?>` line and the comments go, and a picture with no viewBox gets one from its width and height.
+- A larger SVG picture and each PNG picture stay files, and the Vietnamese reader links the English file when the bytes are the same, as before. The caption link to the program on GitHub does not change.
+
+### Added
+
+- `mhb publish` does not deploy a site of more than 19,500 static files (`MHB_ASSET_MAX`). It stops at the deploy step with the count and the limit, before wrangler. Set `MHB_ASSET_MAX` higher after a move to Workers Paid.
+
 ## [0.2.27] - 2026-12-16
 
 ### Changed
@@ -473,7 +486,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.27...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.28...HEAD
+
+[0.2.28]: https://github.com/tamnd/math3-agent/compare/v0.2.27...v0.2.28
 
 [0.2.27]: https://github.com/tamnd/math3-agent/compare/v0.2.26...v0.2.27
 
