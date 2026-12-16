@@ -130,11 +130,18 @@ def _homes(book) -> dict[str, Home]:
     return out
 
 
-def _line(lines: list[str], cid: str) -> int:
+_ID_LINE = re.compile(r"^\s*-?\s*id:\s*['\"]?(.*?)['\"]?\s*$")
+
+
+def id_lines(lines: list[str]) -> dict[str, int]:
+    """The line of each `id:` of a concept file, the first when an id is there twice. One pass over the file: a
+    search of the file for each of its concepts took 15 s of each `mhb check` with 2000 concepts."""
+    out: dict[str, int] = {}
     for i, ln in enumerate(lines, 1):
-        if re.match(r"^\s*-?\s*id:\s*['\"]?" + re.escape(cid) + r"['\"]?\s*$", ln):
-            return i
-    return 1
+        m = _ID_LINE.match(ln)
+        if m:
+            out.setdefault(m.group(1), i)
+    return out
 
 
 def _lang_map(v, what: str, ok) -> dict | None:
@@ -153,7 +160,7 @@ def load(root: str, book, diags: Diags) -> Registry:
     for p in sorted(glob.glob(os.path.join(root, "concepts", "*.yaml"))):
         rel = os.path.relpath(p, root).replace(os.sep, "/")
         text = open(p, encoding="utf-8").read()
-        lines = text.split("\n")
+        lines = id_lines(text.split("\n"))
         try:
             data = yaml.safe_load(text) or []
         except yaml.YAMLError as e:
@@ -169,12 +176,12 @@ def load(root: str, book, diags: Diags) -> Registry:
     return reg
 
 
-def _entry(reg: Registry, d, rel: str, lines: list[str], diags: Diags):
+def _entry(reg: Registry, d, rel: str, lines: dict[str, int], diags: Diags):
     if not isinstance(d, dict) or not isinstance(d.get("id"), str) or not ID.match(d["id"]):
         diags.fault(rel, 1, 1, "S003", f"a concept needs an id of small letters, digits and hyphens: {d!r:.60}")
         return
     cid = d["id"]
-    line = _line(lines, cid)
+    line = lines.get(cid, 1)
 
     def bad(msg: str):
         diags.fault(rel, line, 1, "S003", f"concept {cid}: {msg}")

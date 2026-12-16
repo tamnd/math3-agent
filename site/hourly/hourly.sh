@@ -14,8 +14,9 @@
 #   run makes no new tag. When the live /version.json already gives that main and that tag, it only records that.
 #   Else it runs `publish --release <tag> --no-books --ref <main>`: the site of that release, the deploy, the verify.
 # - Else a patch release: `publish --release patch`.
-# - The build: on this computer, or with MHB_HOURLY_REMOTE="server3 server4" on the first of those hosts that
-#   answers and has 5 GB free, with `mhb publish --remote` (the secrets stay here).
+# - The build: on this computer, or with MHB_HOURLY_REMOTE="server1" (hosts with spaces between them) on the first
+#   of those hosts that answers and has 5 GB free, with `mhb publish --remote` (the secrets stay here). server2,
+#   server3 and server4 have too little free disk for the stores of books and figures.
 # - The faults: B001 and B002 (page budgets) ship as warnings (mhb publish). Any other fault stops the release.
 #   When the release was made but a later step failed, the next run resumes as above. When the fault came before
 #   the release and is not one of mhb check, a run of the site alone follows, which deploys if its own checks pass.

@@ -588,6 +588,56 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
                        "the program changed its labels, or the entry has a typo")
 
 
+_OTHER_FIGS = re.compile(r"""["']\.\.["']\s*,\s*["']([A-Z]\d+)["']""")
+
+
+def figure_labels_stored(book: Book, v, diags: Diags) -> None:
+    """figure_labels, from check_store()/figlabels/ when nothing that it reads changed: mhb, the language, and the
+    files of figs/<code>/ (the programs, their helpers and the pictures beside them) and of the sidecars,
+    i18n/<folder>/figs/<code>/, and the Python files of the folder of another volume that a file of the volume names
+    as `os.path.join(..., "..", "D1")` (d3kit.py of D3 imports from D1). figure_labels runs every program of the
+    volume: on server1 that was 3 of the 4 minutes of a vi check after an edit of one section."""
+    import glob
+    import hashlib
+
+    lang = book.lang
+    h = hashlib.sha256()
+    for part in (check_builder_hash(), lang.tag, lang.folder, v.code):
+        h.update(part.encode() + b"\0")
+    other: set[str] = set()         # the folders of other volumes that a helper imports from, as D3 from D1
+    for d in (os.path.join(book.root, "figs", v.code), os.path.join(book.root, "i18n", lang.folder, "figs", v.code)):
+        for top, dirs, names in os.walk(d):
+            dirs[:] = sorted(x for x in dirs if x != "__pycache__")
+            for n in sorted(names):
+                f = os.path.join(top, n)
+                with contextlib.suppress(OSError):
+                    data = open(f, "rb").read()
+                    h.update(os.path.relpath(f, book.root).encode() + b"\0" + data + b"\0")
+                    if n.endswith(".py"):
+                        other.update(_OTHER_FIGS.findall(data.decode("utf-8", "replace")))
+    for c in sorted(other - {v.code}):
+        for f in sorted(glob.glob(os.path.join(book.root, "figs", c, "*.py"))):
+            with contextlib.suppress(OSError):
+                h.update(os.path.relpath(f, book.root).encode() + b"\0" + open(f, "rb").read() + b"\0")
+    key = h.hexdigest()
+    f = os.path.join(check_store(), "figlabels", key[:2], f"{key}.json")
+    try:
+        with open(f, encoding="utf-8") as fh:
+            found = [Diag(**d) for d in json.load(fh)]
+        _touch_file(f)
+    except (OSError, ValueError, KeyError, TypeError):
+        mine = Diags()
+        figure_labels(book, v, mine)
+        found = list(mine)
+        with contextlib.suppress(OSError):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            tmp = f"{f}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump([d.json() for d in found], fh)
+            os.replace(tmp, f)
+    diags.extend(found)
+
+
 def _line_of_key(root: str, rel: str, key: str) -> int:
     try:
         for i, ln in enumerate(open(os.path.join(root, rel), encoding="utf-8"), 1):
@@ -613,7 +663,7 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         _, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
-            figure_labels(book, v, book.diags)
+            figure_labels_stored(book, v, book.diags)
     languages.check_strings(book.root, book.diags)
     if web_pages:
         web(book, codes, book.diags, english=False)

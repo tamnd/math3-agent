@@ -122,6 +122,41 @@ def test_i006_a_picture_of_the_language_that_is_missing(copy):
     assert i006(copy) == ["figure z0-pairs: the picture figs/Z0/z0-pairs.vi.svg beside the program is missing"]
 
 
+def test_i006_runs_the_programs_of_a_volume_only_when_its_figures_or_sidecars_changed(copy, monkeypatch):
+    """The labels of the figures of a translated volume come from check_store()/figlabels/ while nothing of
+    figs/<code>/, of its sidecars or of mhb changed: an edit of a chapter runs no figure program."""
+    from mhb import check as checkmod
+
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")          # the whole check runs; only the labels come from the store
+    runs = []
+    real = figs.label_report
+    monkeypatch.setattr(figs, "label_report", lambda *a, **k: runs.append(a[2]) or real(*a, **k))
+    write(copy, SIDE, '"left over": "còn thừa"\n"nothing": "không có gì"\n')
+    first = [x for x in check(Book(copy, "vi")) if x.code == "I006"]
+    assert runs == ["Z0"] and len(first) == 1 and first[0].line == 2
+    chapter = next(os.path.join(d, n) for d, _, ns in os.walk(os.path.join(copy, "i18n", "vi")) for n in ns
+                   if n.endswith(".md") and "figs" not in d)
+    with open(chapter, "a", encoding="utf-8") as f:
+        f.write("\nMột dòng mới.\n")
+    assert [x for x in check(Book(copy, "vi")) if x.code == "I006"] == first and runs == ["Z0"]
+    write(copy, SIDE, '"left over": "còn thừa"\n')         # the sidecar changed: the programs run again
+    assert i006(copy) == [] and runs == ["Z0", "Z0"]
+    prog = os.path.join(copy, "figs", "Z0", "z0-pairs.py")
+    write(copy, "figs/Z0/z0-pairs.py", open(prog, encoding="utf-8").read() + "\n")
+    assert "z0-pairs" in " ".join(i006(copy)) and runs == ["Z0", "Z0", "Z0"]      # the picture is stale now
+    kit = 'import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "Y9"))\n'
+    write(copy, "figs/Z0/_z0kit.py", kit)         # as d3kit.py of D3, which imports from figs/D1/
+    i006(copy)
+    assert len(runs) == 4
+    os.makedirs(os.path.join(copy, "figs", "Y9"))
+    write(copy, "figs/Y9/_y9.py", "X = 1\n")      # a helper of that other volume changed: the programs run again
+    i006(copy)
+    assert len(runs) == 5
+    i006(copy)
+    assert len(runs) == 5
+    assert os.listdir(os.path.join(checkmod.check_store(), "figlabels"))
+
+
 def test_i005_in_a_sidecar(copy):
     write(copy, SIDE, '"left over": "côn thừa"\n')               # not in NFC
     assert any(d.code == "I005" and d.path == SIDE for d in check(Book(copy, "vi")))

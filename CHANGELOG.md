@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- The figures of all the volumes are drawn in one pool of processes, one volume to a process, the volumes with the most programs first (`figs.run_volumes`). `mhb build`, `mhb figs` and the site build call it with all their volumes at once. Before, one process drew the volumes one after the other, and the Python programs of a volume ran one after the other in it. A volume whose process cannot start or dies is drawn again in the main process. On server1 (4 cores) with empty stores, the figures of the 38 volumes of handbook main: English 1721 s before, 714 s now (4242 drawn); Vietnamese 761 s before, 338 s now (1651 drawn). The same pictures, and no figure failed.
+- The vi check (`check_lang`) keeps I006 for each volume in the check store (`figlabels/`), under a key of the files of `figs/<code>/`, of its sidecars, and of the Python files of another volume that its helpers import from (D3 from D1). I006 runs every figure program to read its labels, and it took most of the vi check; now it runs only for the volumes whose programs or sidecars changed. `concepts.load` finds the line of each concept id in one pass (it compiled one pattern for each id, for each of 2241 ids). On server1, the release checks after an edit of one S2 section in English and Vietnamese: vi 264 s before, 80 s now; en 124 s as before. With no change, en 12 s and vi 17 s as before. The diagnostics are the same (en 4811 warnings, vi 164). What is left in the vi check is the Markdown of all the volumes (about 30 s), the load and the translation check; these read across volumes, as in the en check.
+- The README and `site/hourly/hourly.sh` give `MHB_HOURLY_REMOTE="server1"` as the example, and say that server2, server3 and server4 have too little disk for the stores. The `--remote` examples use server1.
+
 ## [0.2.24] - 2026-12-16
 
 ### Changed

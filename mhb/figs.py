@@ -393,8 +393,8 @@ FIGNAME = re.compile(r"(?:^|\s)fig=([\w-]+)")
 def uses(root: str, code: str = "all") -> dict[str, list[Use]]:
     """For each figure name, the figure blocks of the text that use it: `::: figure fig:x {fig=name}`."""
     out: dict[str, list[Use]] = {}
-    pattern = "*" if code == "all" else f"{code}-*"
-    for vol in sorted(glob.glob(os.path.join(root, "content", pattern))):
+    pattern = ["*"] if code == "all" else [f"{c.strip()}-*" for c in code.split(",")]
+    for vol in sorted(x for pat in pattern for x in glob.glob(os.path.join(root, "content", pat))):
         for f in sorted(glob.glob(os.path.join(vol, "**", "*.md"), recursive=True)):
             text = open(f, encoding="utf-8").read()
             rel = os.path.relpath(f, root).replace(os.sep, "/")
@@ -669,7 +669,76 @@ def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: d
 def run(root: str, code: str = "all", only: str = "", jobs: int = JOBS, force: bool = False,
         lang: str = "") -> tuple[int, list[str]]:
     """Draw the figures that are not current in the cache, and write the pictures beside the programs. Give back the
-    number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang)."""
+    number drawn and the names that failed. With `lang`, draw the translated pictures instead (run_lang). The
+    volumes of `code` ("all", or codes with commas) are drawn `jobs` at a time, each in its own process (run_volumes);
+    one volume, or jobs=1, draws in this process."""
+    codes = volume_codes(root, code)
+    if jobs > 1 and len(codes) > 1:
+        return run_volumes(root, codes, only, jobs, force, lang)
+    if len(codes) > 1:
+        drawn, failed = 0, []
+        for c in codes:
+            d, bad = run(root, c, only, jobs, force, lang)
+            drawn, failed = drawn + d, failed + bad
+        return drawn, failed
+    return run_volume(root, codes[0] if codes else code, only, jobs, force, lang)
+
+
+def volume_codes(root: str, code: str = "all") -> list[str]:
+    """The volumes of `code` ("all", or codes with commas) that have a folder of figure programs."""
+    have = sorted(os.path.basename(d) for d in glob.glob(os.path.join(root, "figs", "*")) if os.path.isdir(d))
+    return have if code == "all" else [c for c in dict.fromkeys(x.strip() for x in code.split(",")) if c in have]
+
+
+def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, force: bool = False,
+                lang: str = "") -> tuple[int, list[str]]:
+    """Draw the figures of the volumes in a pool of `jobs` processes, one volume to a process at a time, the volumes
+    with the most programs first, so that a large volume does not start last. The counts of the workers add to
+    COUNTS. A volume whose worker could not run (no process, or a worker that died) is drawn afterwards in this
+    process, where its error shows as it would without the pool."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    def size(c: str) -> int:
+        return len(glob.glob(os.path.join(root, "figs", c, "*.py")))
+
+    order = sorted(codes, key=lambda c: (-size(c), c))
+    workers = max(1, min(jobs, len(order)))
+    inner = max(1, jobs // workers)         # the pdftocairo of a volume, when fewer volumes than cores
+    drawn, failed, done = 0, [], set()
+    try:
+        ctx = multiprocessing.get_context("spawn")      # no fork of a parent that may hold threads or locks
+        with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
+            futures = {ex.submit(_volume_job, root, c, only, inner, force, lang): c for c in order}
+            for f in as_completed(futures):
+                try:
+                    d, bad, counts = f.result()
+                except Exception:       # noqa: BLE001 - the volume is drawn again in this process, below
+                    continue
+                done.add(futures[f])
+                drawn, failed = drawn + d, failed + bad
+                for k in COUNTS:
+                    COUNTS[k] += counts.get(k, 0)
+    except (OSError, RuntimeError):     # no processes on this computer: the volumes left are drawn here
+        pass
+    for c in (c for c in order if c not in done):
+        d, bad = run_volume(root, c, only, jobs, force, lang)
+        drawn, failed = drawn + d, failed + bad
+    return drawn, failed
+
+
+def _volume_job(root: str, code: str, only: str, jobs: int, force: bool, lang: str):
+    """The work of one process of run_volumes: the figures of one volume, and its counts (a process of the pool draws
+    several volumes, one after the other)."""
+    for k in COUNTS:
+        COUNTS[k] = 0
+    d, bad = run_volume(root, code, only, jobs, force, lang)
+    return d, bad, dict(COUNTS)
+
+
+def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bool = False,
+               lang: str = "") -> tuple[int, list[str]]:
+    """Draw the figures of one volume (or of `code` as programs() reads it) in this process."""
     if lang:
         return run_lang(root, lang, code, only, jobs, force)
     tikz: dict[str, list[tuple[Program, str]]] = {}

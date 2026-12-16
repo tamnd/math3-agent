@@ -495,3 +495,46 @@ def test_a_current_picture_beside_its_program_is_not_written_again(tmp_path, mon
         f.write(before.replace('"sha256": "', '"sha256": "0'))
     assert figs.run(root, "T3") == (0, []) and calls and open(pic).read() == before
     assert not figs.stale(root, sq)
+
+
+def test_the_volumes_are_drawn_in_a_pool_of_processes(tmp_path, monkeypatch):
+    """`mhb figs`, the build and the site draw all the volumes at once, a process for each volume: on server1 on
+    2026-12-16 the cold figures of a release took 37 minutes, one volume after the other. A volume of the pool and a
+    volume drawn in this process give the same pictures, and the counts of the workers reach COUNTS."""
+    files = {}
+    for c in ("T6", "T7", "T8"):
+        files[f"figs/{c}/_{c.lower()}.py"] = f"SIDE = {c[1]}\n"
+        files[f"figs/{c}/{c.lower()}-square.py"] = (f"from _{c.lower()} import SIDE\n\ndef tikz():\n"
+                                                    f"    return rf\"\\draw (0,0) rectangle ({{SIDE}},{{SIDE}});\"\n")
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    write(a, files)
+    write(b, files)
+    assert figs.volume_codes(a) == ["T6", "T7", "T8"] and figs.volume_codes(a, "T8, T6,T9") == ["T8", "T6"]
+    before = dict(figs.COUNTS)
+    assert figs.run(a, "all", jobs=3) == (3, [])                # the pool
+    assert figs.COUNTS["drawn"] == before["drawn"] + 3
+    monkeypatch.setenv("MHB_FIG_DIR", str(tmp_path / "other-store"))
+    assert figs.run(b, "all", jobs=1) == (3, [])                # one volume after the other, in this process
+    for c in ("T6", "T7", "T8"):
+        pic = f"figs/{c}/{c.lower()}-square.svg"
+        assert open(os.path.join(a, pic)).read() == open(os.path.join(b, pic)).read()
+    assert figs.run(a, "T6,T8", jobs=2) == (0, [])              # current
+
+
+def test_a_volume_whose_worker_cannot_run_is_drawn_in_this_process(tmp_path, monkeypatch):
+    """No processes (OSError), or a worker that dies: the volumes left are drawn in this process, so a figure that
+    fails still names itself and the run is not lost."""
+    root = str(tmp_path)
+    write(root, {
+        "figs/T6/t6-line.py": 'def tikz():\n    return r"\\draw (0,0) -- (1,0);"\n',
+        "figs/T7/t7-bad.py": 'def tikz():\n    raise ValueError("no picture")\n',
+    })
+    import concurrent.futures
+
+    class NoPool:
+        def __init__(self, *a, **k):
+            raise OSError("no processes")
+
+    monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", NoPool)
+    assert figs.run(root, "all", jobs=4) == (1, ["T7/t7-bad"])
+    assert figs.run(root, "all", jobs=4) == (0, ["T7/t7-bad"])

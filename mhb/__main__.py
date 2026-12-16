@@ -309,11 +309,12 @@ def book_jobs() -> int:
 
 
 def cmd_build(args) -> int:
-    """Build the books of the volumes. First, one volume at a time, the figures, the Markdown and the input key: a
-    volume whose key is in the store (bookstore.py) takes its books from there. Then the other volumes, `--jobs` at
-    a time: the LaTeX and EPUB sources, their output key, and tectonic and pandoc only when the store has no book
-    under that key. A volume that fails does not stop the others; each volume writes its own build.log, and the
-    summary at the end names the volumes that failed."""
+    """Build the books of the volumes. First the figures of all the volumes, a process for each volume and as many
+    processes as the cores. Then, one volume at a time, the Markdown and the input key: a volume whose key is in the
+    store (bookstore.py) takes its books from there. Then the other volumes, `--jobs` at a time: the LaTeX and EPUB
+    sources, their output key, and tectonic and pandoc only when the store has no book under that key. A volume
+    that fails does not stop the others; each volume writes its own build.log, and the summary at the end names the
+    volumes that failed."""
     import threading
     import traceback
 
@@ -341,15 +342,20 @@ def cmd_build(args) -> int:
         if "pdf" in info and (n := latex.pdf_pages(info["pdf"])):
             info["pages"] = n
 
-    for v in pick(book, args.volume):          # the figures, the Markdown and the input key, one volume at a time
+    vols = [v for v in pick(book, args.volume) if v.chapters]
+    for v in pick(book, args.volume):
         if not v.chapters:
             print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
-            continue
-        drawn, failed = figs.run(book.root, v.code)
-        if book.lang is not None:        # the pictures with translated labels, where a sidecar gives them
-            failed += figs.run(book.root, v.code, lang=book.lang.tag)[1]
-        if failed:
-            print(f"{v.code}: figures that failed: {', '.join(failed)}", file=sys.stderr)
+    # the figures of all the volumes at once, a process for each volume, as many as the cores (figs.run_volumes)
+    codes = ",".join(v.code for v in vols)
+    failed = figs.run(book.root, codes)[1] if vols else []
+    if book.lang is not None and vols:        # the pictures with translated labels, where a sidecar gives them
+        failed += figs.run(book.root, codes, lang=book.lang.tag)[1]
+    for v in vols:
+        bad = [f for f in failed if f.startswith(f"{v.code}/")]
+        if bad:
+            print(f"{v.code}: figures that failed: {', '.join(bad)}", file=sys.stderr)
+    for v in vols:                             # the Markdown and the input key, one volume at a time
         md, info, _ = book.markdown(v)
         if book.lang is not None:
             info["translation"] = dict(v.translation)
