@@ -705,17 +705,18 @@ def commit_of(root: str) -> tuple[str, str]:
 
 
 def released(names: list[str]) -> set[str]:
-    """The names among these that the latest release of the handbook has (one HEAD request each)."""
-    have = set()
-    for n in names:
+    """The names among these that the latest release of the handbook has: one HEAD request each, 8 at a time. One
+    after the other, the 82 files of the English reader took about 100 s of each deploy."""
+    def has(n: str) -> bool:
         try:
             req = urllib.request.Request(RELEASE_URL + n, method="HEAD")
             with urllib.request.urlopen(req, timeout=15) as r:
-                if r.status == 200:
-                    have.add(n)
+                return r.status == 200
         except OSError:
-            pass
-    return have
+            return False
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        return {n for n, ok in zip(names, pool.map(has, names), strict=True) if ok}
 
 
 def translation_note(v: Volume, s) -> str:

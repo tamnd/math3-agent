@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.26] - 2026-12-16
+
+### Fixed
+
+- The reader asks GitHub which release files exist (`reader.released`, for the PDF and EPUB buttons) with 8 HEAD requests at a time. One after the other, the 90 files of the English reader took 55 s, and the Vietnamese reader did the same again, in each hourly run; now they take 7 s.
+
 ## [0.2.25] - 2026-12-16
 
 ### Changed
@@ -456,7 +462,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.25...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.26...HEAD
+
+[0.2.26]: https://github.com/tamnd/math3-agent/compare/v0.2.25...v0.2.26
 
 [0.2.25]: https://github.com/tamnd/math3-agent/compare/v0.2.24...v0.2.25
 
