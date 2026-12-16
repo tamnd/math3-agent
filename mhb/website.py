@@ -218,8 +218,10 @@ def report(webs, faults, tag: str = "") -> bool:
     """Print what the reader wrote; give back True when it has faults (warnings are not faults)."""
     who = f"{tag}: " if tag else ""
     for w in webs:
-        same = f" ({len(w.shared)} the same as in English, linked there)" if w.shared else ""
-        print(f"{who}{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures{same}, "
+        how = [f"{len(w.inline)} in the page"] if w.inline else []
+        how += [f"{len(w.shared)} the same as in English, linked there"] if w.shared else []
+        how_text = f" ({', '.join(how)})" if how else ""
+        print(f"{who}{w.volume.code} {w.volume.title}: {len(w.pages) + 1} pages, {len(w.figures)} figures{how_text}, "
               f"{w.url}", file=sys.stderr)
     if not webs:
         print(f"{who}no volume has a written chapter; the reader lists none", file=sys.stderr)

@@ -689,9 +689,12 @@ def site_step(args, run: Run, ctx: dict) -> None:
     run.note("site", f"{pages} pages, build {data['build']}, the checks pass")
 
 
-# Cloudflare Workers Free takes at most 20,000 static files in a version of the Worker; the run warns before that
+# Cloudflare Workers Free takes at most 20,000 static files in a version of the Worker. The run warns over
+# ASSET_WARN, and over ASSET_MAX it does not deploy (wrangler would fail in the middle of the upload session).
+# With Workers Paid (100,000 files), set MHB_ASSET_MAX and MHB_ASSET_WARN higher.
 ASSET_LIMIT = 20000
 ASSET_WARN = 18000
+ASSET_MAX = 19500
 
 
 def asset_count(public: str) -> int:
@@ -708,6 +711,11 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     if n > warn:
         run.warnings.append(f"the site has {n} static files, over {warn}: Cloudflare Workers Free deploys at most "
                             f"{ASSET_LIMIT} (fewer files, or Workers Paid)")
+    most = int(os.environ.get("MHB_ASSET_MAX") or ASSET_MAX)
+    if n > most:
+        raise Stop(DEPLOY, f"the site has {n} static files, over the most that a deploy takes ({most}; Cloudflare "
+                           f"Workers Free takes {ASSET_LIMIT}): not deployed. Make the site smaller, or set "
+                           f"MHB_ASSET_MAX after a move to Workers Paid")
     if website.deploy(site_dir, no_build=True, dry_run=args.dry_run) != 0:
         raise Stop(DEPLOY, "wrangler failed" + (" its dry run" if args.dry_run else ""))
     run.note("deploy", "wrangler checked the settings, nothing uploaded (dry run)" if args.dry_run

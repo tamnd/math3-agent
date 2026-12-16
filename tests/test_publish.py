@@ -534,6 +534,15 @@ def test_a_site_near_the_file_limit_of_cloudflare_warns(tmp_path, monkeypatch):
     assert any("the site has 1 static files, over 0" in w for w in last["warnings"])
 
 
+def test_a_site_over_the_file_limit_is_not_deployed(tmp_path, monkeypatch):
+    monkeypatch.setenv("MHB_ASSET_MAX", "0")
+    code, calls = remote_run(tmp_path, monkeypatch)
+    assert code == publish.DEPLOY and not calls["deploy"]
+    last = json.loads((tmp_path / "mac" / "last.json").read_text())
+    assert last["error"].startswith("the site has 1 static files, over the most that a deploy takes (0;")
+    assert last["assets"] == 1
+
+
 def test_the_static_files_leave_out_the_settings(tmp_path):
     (tmp_path / "read").mkdir()
     for rel in ("_headers", "_redirects", "index.html", "read/_headers", "read/x.svg"):

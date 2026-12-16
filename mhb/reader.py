@@ -136,6 +136,7 @@ class Web:
     titles: dict[str, str]        # the HTML title of each chapter by its number
     splits: dict[int, bool] = dataclasses.field(default_factory=dict)   # a chapter on one page, by its number
     shared: list[str] = dataclasses.field(default_factory=list)   # the figures that link the English file
+    inline: list[str] = dataclasses.field(default_factory=list)   # the figures that are <svg> in the page
 
 
 @dataclasses.dataclass
@@ -414,6 +415,51 @@ def svg_size(svg: str) -> tuple[int, int] | None:
     return round(float(m.group(1)) * k), round(float(m.group(3)) * k)
 
 
+# A picture of at most this many bytes goes into the page as an inline <svg>; a larger one stays a file of figs/
+INLINE_MAX = 200_000
+
+
+def inline_max() -> int:
+    return int(os.environ.get("MHB_INLINE_FIG_MAX") or INLINE_MAX)
+
+
+def inline_svg(svg: str, prefix: str, alt: str, name: str, size: tuple[int, int] | None) -> str:
+    """The picture as an <svg> element for the page. Each id of the picture gets `prefix`, and so does each
+    reference to it (url(#id), href="#id" and xlink:href="#id"), so that the ids of two pictures on a page never
+    clash. The alt text of the figure becomes the <title> of the picture (role="img"); a <title> or a <desc> of its
+    own stays. The width and height are in CSS pixels, and the viewBox keeps the shape when the CSS scales it."""
+    svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg)
+    svg = re.sub(r"<!DOCTYPE[^>]*>\s*", "", svg)
+    svg = re.sub(r"<!--.*?-->", "", svg, flags=re.S).strip()
+    ids = set(re.findall(r'\sid="([^"]+)"', svg))
+    if ids:
+        svg = re.sub(r'(\sid=")([^"]+)"', lambda m: f'{m.group(1)}{prefix}{m.group(2)}"', svg)
+        svg = re.sub(r"""url\((['"]?)#([^)'"]+)\1\)""",
+                     lambda m: f"url(#{prefix}{m.group(2)})" if m.group(2) in ids else m.group(0), svg)
+        svg = re.sub(r'(\s(?:xlink:)?href=")#([^"]+)"',
+                     lambda m: f'{m.group(1)}#{prefix}{m.group(2)}"' if m.group(2) in ids else m.group(0), svg)
+    m = re.match(r"<svg\b([^>]*)>", svg)
+    if not m:
+        raise ValueError(f"the picture {name} has no <svg> element")
+    attrs = m.group(1)
+    if "viewBox=" not in attrs:
+        w = re.search(r'\swidth="([\d.]+)', attrs)
+        h = re.search(r'\sheight="([\d.]+)', attrs)
+        if w and h:
+            attrs += f' viewBox="0 0 {w.group(1)} {h.group(1)}"'
+    attrs = re.sub(r'\s(?:width|height|class|role|aria-[a-z]+)="[^"]*"', "", attrs)
+    dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
+    rest = svg[m.end():]
+    own = re.match(r'\s*<title\b[^>]*\sid="([^"]+)"', rest)
+    if own:
+        label = own.group(1)
+    else:
+        label = f"{prefix}title"
+        rest = f'<title id="{label}">{alt or html.escape(name)}</title>' + rest
+    return (f'<svg{attrs}{dims} class="fig-img" role="img" aria-labelledby="{label}" data-fig="{name}">'
+            + rest)
+
+
 def figure_file(book, v: Volume, name: str, variant: str = "") -> str | None:
     """The picture of a figure, an SVG or, for a program that draws a raster image (mhb/figs.py), a PNG: the one of
     the cache, else the one beside the program. With a variant (".vi"), the picture with the labels of the language,
@@ -540,6 +586,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     hue = shelf_hue(v.code)
     figs = []
     figs_shared: list[str] = []
+    figs_inline: list[str] = []
     fdir = os.path.join(out, v.code.lower(), "figs")
 
     def put(name: str, ext: str, data: bytes) -> str:
@@ -575,16 +622,25 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
             return f'<img src="{src}"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
         svg = recolour(open(path, encoding="utf-8").read(), hue)
         size = svg_size(svg)
+        data = svg.encode()
+        if len(data) <= limit:          # in the page: no file, so the site stays under the file limit of the host
+            seen[name] = seen.get(name, 0) + 1
+            prefix = f"{name}--" if seen[name] == 1 else f"{name}-{seen[name]}--"
+            figs_inline.append(name)
+            return inline_svg(svg, prefix, alt, name, size)
         dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
-        return f'<img src="{put(name, "svg", svg.encode())}"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
+        return f'<img src="{put(name, "svg", data)}"{dims} loading="lazy" data-fig="{name}" alt="{alt}">'
 
+    limit = inline_max()
     for pg in pages:
-        pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
+        # the link to the program of each figure goes into its caption first, while each figure is still an <img>
         pg.html = re.sub(r'(<img [^>]*data-fig="([^"]+)"[^>]*>\s*<figcaption>)(.*?)(</figcaption>)',
                          lambda m: (f'{m.group(1)}{m.group(3)} <a class="fig-src" '
                                     f'href="{SOURCE_URL}figs/{v.code}/{m.group(2)}.py">{s("site.source")}</a>'
                                     f'{m.group(4)}'), pg.html, flags=re.S)
-    return Web(v, vurl, pages, figs, titles, chosen, figs_shared)
+        seen: dict[str, int] = {}       # a figure twice on a page gets a second prefix
+        pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
+    return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline)
 
 
 def in_english(text: str, lang: str) -> str:
@@ -705,6 +761,7 @@ def inline_tex(text: str) -> str:
 
 
 def meta(text: str, n: int = 160) -> str:
+    text = re.sub(r"<svg\b.*?</svg>", " ", text, flags=re.S)       # the pictures in the page have no text to give
     t = re.sub(r"\s+", " ", plain(text)).strip()
     if len(t) > n:
         t = t[:n].rsplit(" ", 1)[0] + " ..."
