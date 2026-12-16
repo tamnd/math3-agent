@@ -151,6 +151,32 @@ def test_figs_draws_the_vietnamese_pictures(copy, capsys):
 
 
 # ---------------------------------------------------------------------------------------------- works cited
+def test_the_languages_whose_pictures_figs_draws(copy):
+    assert figs.picture_langs(copy) == ["vi"]                                   # active, with i18n/vi/figs/
+    assert figs.picture_langs(ROOT) == []                                       # vi is only planned there
+    shutil.rmtree(os.path.join(copy, "i18n", "vi", "figs"))
+    assert figs.picture_langs(copy) == []
+
+
+@pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
+def test_figs_with_no_lang_keeps_the_vietnamese_pictures_current(copy, capsys):
+    """A change of a program (or of a helper that it imports) made the Vietnamese picture stale until someone ran
+    `mhb figs --lang vi`. Now `mhb figs` with no --lang draws it again too; `--lang en` draws only English."""
+    pairs = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
+    assert main(["figs", "--root", copy, "--volume", "Z0"]) == 0
+    assert "figures drawn with the labels of vi" in capsys.readouterr().err
+    assert figs.stale(copy, pairs, ".vi") == ""
+    prog = os.path.join(copy, "figs", "Z0", "z0-pairs.py")
+    write(copy, "figs/Z0/z0-pairs.py", open(prog, encoding="utf-8").read() + "\n# a change\n")
+    pairs = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
+    assert main(["figs", "--root", copy, "--volume", "Z0", "--lang", "en"]) == 0
+    assert "labels of vi" not in capsys.readouterr().err
+    assert figs.stale(copy, pairs, ".vi") != ""
+    assert main(["figs", "--root", copy, "--volume", "Z0"]) == 0
+    assert "1 figures drawn with the labels of vi" in capsys.readouterr().err
+    assert figs.stale(copy, pairs, ".vi") == ""
+
+
 def test_the_words_of_a_reference_follow_the_language():
     three = Ref("g", {"type": "book", "authors": ["R. Graham", "D. Knuth", "O. Patashnik"], "title": "CM",
                       "edition": 2, "publisher": "AW", "year": 1994}, "")

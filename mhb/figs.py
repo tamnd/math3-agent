@@ -732,6 +732,16 @@ def lang_folder(root: str, lang: str) -> str:
     return tr.folder
 
 
+def picture_langs(root: str) -> list[str]:
+    """The tags of the languages whose pictures `mhb figs` with no --lang draws too: each active or released language
+    with a folder of sidecars, i18n/<folder>/figs/. Its pictures follow a change of a program or of a helper as the
+    English ones do; a picture that is current is not drawn again."""
+    from . import languages
+
+    return [x.tag for x in languages.load(root)[1:] if x.state in ("active", "released")
+            and os.path.isdir(os.path.join(root, "i18n", x.folder, "figs"))]
+
+
 def lang_stamp(p: Program, side: str) -> str:
     """What a translated picture is from: what the English one is from, and its sidecar."""
     return hashlib.sha256((stamp(p) + "\0").encode() + open(side, "rb").read()).hexdigest()

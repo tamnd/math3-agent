@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- `mhb figs` with no `--lang` also draws the pictures of each active language that has sidecars (`i18n/<folder>/figs/`), after the English ones. Before, a change of a helper redrew the English pictures, and the Vietnamese pictures stayed stale until someone ran `mhb figs --lang vi`: after #1093 changed `d3kit.py`, 40 D3 pictures of vi were drawn from another version and I006 warned on each. A picture that is current is not drawn again, so the extra pass costs little. `--lang en` draws only English, and `--lang vi` works as before.
+
 ## [0.2.23] - 2026-12-16
 
 ### Fixed

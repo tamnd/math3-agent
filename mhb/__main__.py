@@ -156,12 +156,12 @@ def cmd_figs(args) -> int:
         return 0
     drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
     print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
-    if args.lang != "en":
+    for tag in figs.picture_langs(root) if args.lang == "" else [] if args.lang == "en" else [args.lang]:
         try:
-            n, bad = figs.run(root, args.volume, only=args.only, force=args.force, lang=args.lang)
+            n, bad = figs.run(root, args.volume, only=args.only, force=args.force, lang=tag)
         except ValueError as e:
             raise SystemExit(f"mhb: {e}") from None
-        print(f"{n} figures drawn with the labels of {args.lang} (the sidecars of i18n/), {len(bad)} failed",
+        print(f"{n} figures drawn with the labels of {tag} (the sidecars of i18n/), {len(bad)} failed",
               file=sys.stderr)
         failed += bad
     for f in failed:
@@ -471,8 +471,9 @@ def main(argv=None) -> int:
     f.add_argument("--rehash", action="store_true", help="write the hash of mhb 0.2.17 (the program and the helpers "
                    "it imports) into the records of the pictures that have the hash of 0.2.16, and draw nothing")
     f.add_argument("--index", action="store_true", help="also write figs/<code>/README.md, the map of the figures")
-    f.add_argument("--lang", default="en", help="also draw the pictures with the labels of this language (as vi), "
-                   "for the programs with a sidecar i18n/<folder>/figs/<code>/<program>.yaml")
+    f.add_argument("--lang", default="", help="also draw the pictures with the labels of this language (as vi), "
+                   "for the programs with a sidecar i18n/<folder>/figs/<code>/<program>.yaml; with no --lang, of each "
+                   "active language that has sidecars; --lang en draws only the English pictures")
     f.add_argument("--where", default="", metavar="NAME", help="print the program of a figure (name or fig: label) "
                    "and the places that use it, and draw nothing")
     n = sub.add_parser("number", parents=[common], help="print the labels with their numbers")
