@@ -277,12 +277,27 @@ def _head(meaning: str) -> str:
 
 
 # ------------------------------------------------------------------ a volume
+def _english_has_table(f) -> bool:
+    """The English file that the translated file `f` translates has a symbol table. A translated header cannot be
+    told from the header of another table of three columns whose third column refers to sections, as the table
+    | Fact | Label | Section | of S16; only a translation of a symbol table is one. True when the English file
+    cannot be read."""
+    root = f.path[: len(f.path) - len(f.rel)] if f.path.replace(os.sep, "/").endswith(f.rel) else ""
+    try:
+        with open(os.path.join(root, f.source), encoding="utf-8") as g:
+            return bool(tables(g.read()))
+    except OSError:
+        return True
+
+
 def collect(volume) -> list[Row]:
     """The rows of the symbol tables of the summaries of the chapters of a volume, in the order of the volume."""
     rows: list[Row] = []
     for ch in volume.chapters:
         f = ch.summary
         if f is None:
+            continue
+        if f.source and not _english_has_table(f):
             continue
         for line, cell, meaning, refs in tables(f.body, bool(f.source)):
             rows.append(Row(cell, meaning, refs, str(ch.num), label_id(f"sec:{ch.slug}"), len(rows), f.rel,

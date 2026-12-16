@@ -205,6 +205,50 @@ def test_an_english_part_in_a_translated_page():
     assert out.startswith('<div lang="en">') and '<div class="untranslated" lang="vi">' in out
 
 
+def _page(root, rel: str, url: str, others: list[tuple[str, str]]) -> str:
+    """Write a page of a reader at `rel` (under `root`), with the links of a page `url` and its `others`."""
+    links = "".join(f'<link rel="alternate" hreflang="{lang}" href="https://x{u}">\n' for lang, u in others)
+    links += f'<link rel="alternate" hreflang="x-default" href="https://x{others[0][1]}">\n'
+    nav = "".join(f'<a href="{u}" hreflang="{lang}" lang="{lang}">{lang}</a>' for lang, u in others if u != url)
+    text = f"<head>{links}</head><body><nav>{nav}</nav></body>\n"
+    path = root / rel / "index.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def test_a_page_that_one_language_does_not_have(tmp_path):
+    """The Vietnamese S16 had an appendix Notation and the English S16 had none: the switch of the Vietnamese page
+    linked /read/s16/notation/, which the site check found broken. Now it links the English home page."""
+    en, vi = tmp_path / "read", tmp_path / "vi" / "read"
+    both = [("en", "/read/z0/parity/"), ("vi", "/vi/read/z0/parity/")]
+    keep_en = _page(en, "z0/parity", "/read/z0/parity/", both)
+    keep_vi = _page(vi, "z0/parity", "/vi/read/z0/parity/", both)
+    _page(vi, "z0/notation", "/vi/read/z0/notation/", [("en", "/read/z0/notation/"), ("vi", "/vi/read/z0/notation/")])
+    assert reader.fix_alternates([EN, VI], {"en": str(en), "vi": str(vi)}) == 1
+    page = (vi / "z0" / "notation" / "index.html").read_text(encoding="utf-8")
+    assert '<a href="/" hreflang="en" lang="en">' in page and "/read/z0/notation/" not in page
+    assert 'rel="alternate"' not in page                    # one language left: no alternates at all
+    assert (en / "z0" / "parity" / "index.html").read_text(encoding="utf-8") == keep_en
+    assert (vi / "z0" / "parity" / "index.html").read_text(encoding="utf-8") == keep_vi
+    assert reader.fix_alternates([EN, VI], {"en": str(en), "vi": str(vi)}) == 0      # a second pass changes nothing
+
+
+def _hreflang_targets(site) -> list[tuple[str, str]]:
+    """Each link of a page of the readers to a page of a reader in another language, as (page, URL path)."""
+    import re
+    import urllib.parse
+    out = []
+    for p in site.rglob("index.html"):
+        text = p.read_text(encoding="utf-8")
+        for href in re.findall(r'<a href="([^"]*)" hreflang=', text) + re.findall(r'hreflang="[^"]+" href="([^"]*)"',
+                                                                                  text):
+            path = urllib.parse.urlsplit(href).path
+            if "/read/" in path:
+                out.append((str(p.relative_to(site)), path))
+    return out
+
+
 @pytest.fixture
 def vi_site(copy, tmp_path):
     if not shutil.which("pandoc"):
@@ -234,6 +278,8 @@ def test_the_vietnamese_pages(vi_site):
     english = (vi_site / "read" / "z0" / "parity" / "index.html").read_text(encoding="utf-8")
     assert '<a href="/vi/read/z0/parity/" hreflang="vi" lang="vi">Tiếng Việt</a>' in english
     assert "By Duc-Tam Nguyen." in english and 'class="i18n-note"' not in english
+    targets = _hreflang_targets(vi_site)
+    assert targets and all((vi_site / t.lstrip("/") / "index.html").is_file() for _, t in targets)
     data = json.loads((vi_site / "vi" / "read" / "volumes.json").read_text())
     assert data["lang"] == "vi" and data["volumes"][0]["url"] == "/vi/read/z0/"
     if TOOLS:
@@ -250,6 +296,47 @@ def test_the_vietnamese_pages_fall_back_to_english(copy, tmp_path):
     assert main(["site", "pages", "--site", str(s), "--root", copy, "--downloads", "no"]) in (0, 1)
     page = (s / "site" / "vi" / "read" / "z0" / "parity" / "index.html").read_text(encoding="utf-8")
     assert '<div lang="en">' in page and '<div class="untranslated" lang="vi">' in page
+
+
+def _sign(root: str, rel: str) -> None:
+    """Make the symbol table of a summary a table of another kind, with the same third column."""
+    text = open(os.path.join(root, rel), encoding="utf-8").read()
+    write(root, rel, text.replace("| Symbol | Meaning | Section |", "| Sign | Sense | Where |"))
+
+
+def _site(root: str, tmp_path):
+    s = tmp_path / "site"
+    (s / "shell").mkdir(parents=True)
+    assert main(["site", "pages", "--site", str(s), "--root", root, "--downloads", "no"]) in (0, 1)
+    return s / "site"
+
+
+def test_a_table_that_is_not_a_symbol_table_in_english(copy, tmp_path):
+    """The case of S16: a summary has a table | Fact | Label | Section |, and its translation | Sự kiện | Nhãn | Mục |
+    was read as a symbol table, so Vietnamese had an appendix Notation that English did not have."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    for ch in ("01-parity", "02-odd-sums"):
+        _sign(copy, f"content/Z0-even-and-odd/{ch}/summary.md")
+    assert notation.collect(Book(copy, "vi").volume("Z0")) == []
+    site = _site(copy, tmp_path)
+    assert not (site / "read" / "z0" / "notation").exists() and not (site / "vi" / "read" / "z0" / "notation").exists()
+
+
+def test_a_notation_page_only_in_english(copy, tmp_path):
+    """When one language has a page that the other has not, the links to the other language go to its home page."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    _sign(copy, "content/Z0-even-and-odd/02-odd-sums/summary.md")
+    rel = "i18n/vi/Z0-even-and-odd/01-parity/summary.md"
+    text = open(os.path.join(copy, rel), encoding="utf-8").read()
+    write(copy, rel, "\n".join(ln for ln in text.split("\n") if not ln.startswith("|")))     # no table
+    site = _site(copy, tmp_path)
+    assert not (site / "vi" / "read" / "z0" / "notation").exists()
+    page = (site / "read" / "z0" / "notation" / "index.html").read_text(encoding="utf-8")
+    assert '<a href="/vi/" hreflang="vi" lang="vi">' in page and "/vi/read/z0/notation/" not in page
+    targets = _hreflang_targets(site)
+    assert targets and all((site / t.lstrip("/") / "index.html").is_file() for _, t in targets)
 
 
 # ---------------------------------------------------------------------------------------------- home.py

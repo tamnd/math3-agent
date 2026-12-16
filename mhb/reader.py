@@ -40,6 +40,7 @@ import os
 import re
 import shutil
 import subprocess
+import urllib.parse
 import urllib.request
 
 from . import catalogue, codestyle
@@ -724,6 +725,64 @@ def switcher(alts: list[Alt] | None, pairs: list[tuple[Alt, str]], lang: str, s)
     links = [f'<a href="{have.get(a.lang, a.home)}" hreflang="{a.lang}" lang="{a.lang}">{html.escape(a.name)}</a>'
              for a in alts if a.lang != lang]
     return f'<nav class="langs" aria-label="{html.escape(s("site.languages"))}">{" ".join(links)}</nav>'
+
+
+_ALT_LINK = re.compile(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]*)">\n?')
+_ALT_A = re.compile(r'<a href="([^"]*)" hreflang="([^"]+)" lang="\2">')
+
+
+def page_urls(out: str, prefix: str) -> set[str]:
+    """The URL of each page that a reader wrote into `out` (a folder with index.html), for the URL path `prefix`."""
+    urls = set()
+    for d, _, files in os.walk(out):
+        if "index.html" in files:
+            rel = os.path.relpath(d, out).replace(os.sep, "/")
+            urls.add(prefix if rel == "." else f"{prefix}{rel}/")
+    return urls
+
+
+def fix_alternates(alts: list[Alt], outs: dict[str, str]) -> int:
+    """After the readers of all the languages are written (`outs`: the folder of each language by its tag), point
+    each link to the same page in another language only to a page that exists. A volume can have a page in one
+    language and not in the other, as the appendix Notation of a translation whose symbol tables differ from
+    English. The switch of languages then links the home page of that language, and the <link rel="alternate">
+    of the missing page goes away (all of them, with x-default, when fewer than two languages are left). Give back
+    the number of pages changed."""
+    by_lang = {a.lang: a for a in alts}
+    have = {a.lang: page_urls(outs[a.lang], a.prefix) for a in alts if a.lang in outs}
+
+    def exists(lang: str, url: str) -> bool:
+        a = by_lang.get(lang)
+        path = urllib.parse.urlsplit(url).path
+        if a is None or lang not in have or not path.startswith(a.prefix):
+            return True             # not a page of a reader: not ours to judge
+        return path in have[lang]
+
+    changed = 0
+    for a in alts:
+        if a.lang not in outs:
+            continue
+        for d, _, files in os.walk(outs[a.lang]):
+            if "index.html" not in files:
+                continue
+            path = os.path.join(d, "index.html")
+            text = open(path, encoding="utf-8").read()
+            if 'hreflang="' not in text:
+                continue
+            new = _ALT_A.sub(lambda m: m.group(0) if exists(m.group(2), m.group(1)) else
+                             f'<a href="{by_lang[m.group(2)].home}" hreflang="{m.group(2)}" lang="{m.group(2)}">',
+                             text)
+            links = _ALT_LINK.findall(new)
+            ok = {(lang, href): exists(alts[0].lang if lang == "x-default" else lang, href) for lang, href in links}
+            if not all(ok.values()):
+                own = sum(1 for (lang, _), good in ok.items() if lang != "x-default" and good)
+                keep = {k for k, good in ok.items() if good and own >= 2}
+                new = _ALT_LINK.sub(lambda m, keep=keep: m.group(0) if (m.group(1), m.group(2)) in keep else "", new)
+            if new != text:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(new)
+                changed += 1
+    return changed
 
 
 def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",

@@ -4,6 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.23] - 2026-12-16
+
+### Fixed
+
+- The Vietnamese S16 had an appendix Notation that the English S16 does not have, so the site check failed with the broken link `/read/s16/notation/` and the hourly run did not deploy v0.1.12. The cause: in a translated summary, a table of three columns whose third column refers to sections is read as a symbol table, because its header is in the language. The S16 summaries have a table | Fact | Label | Section | (in Vietnamese | Sự kiện | Nhãn | Mục |), which is not a symbol table, and its translation gave 17 rows of notation. Now a translated summary gives rows only when its English file has a symbol table. On the handbook at main this changes only vi S16 (17 rows to 0); the other volumes keep their rows.
+- A page of the reader links the same page in another language only when that language has it. `mhb site pages` writes the readers of all the languages, then looks at each such link: the language switch to a page that is missing links the home page of that language, and the `<link rel="alternate">` lines of the page go (all of them when fewer than two languages are left). The site check reads the links of each page again on each run, so no old fault stays. The tests build a Z0 whose English table is not a symbol table (no Notation in either language), and a Z0 with a Notation only in English (its switch links `/vi/`). The test of the Vietnamese pages checks that each link to another language finds its page.
+
 ## [0.2.22] - 2026-12-16
 
 ### Added
@@ -428,7 +435,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.22...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.23...HEAD
+[0.2.23]: https://github.com/tamnd/math3-agent/compare/v0.2.22...v0.2.23
 
 [0.2.22]: https://github.com/tamnd/math3-agent/compare/v0.2.21...v0.2.22
 

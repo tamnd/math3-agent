@@ -194,11 +194,17 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
         webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
         bad = report(webs, faults) or bad
         splits = {w.volume.code: w.splits for w in webs}
+        outs = {english.tag: out}
         for x, tb, codes in others:
             lout = os.path.join(os.path.dirname(out), x.url.strip("/"), "read")
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
                                       home=x.url, splits=splits, **kw)
             bad = report(webs, faults, x.tag) or bad
+            outs[x.tag] = lout
+        if others:
+            n = reader.fix_alternates(alts, outs)
+            if n:
+                print(f"{n} pages link the home page of a language that has no such page", file=sys.stderr)
     except reader.Fault as e:
         print(f"mhb: {e}", file=sys.stderr)
         return 1
