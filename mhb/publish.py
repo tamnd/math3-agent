@@ -362,6 +362,16 @@ class Response:
     error: str = ""
 
 
+# Cloudflare Web Analytics puts its beacon in some HTML responses at the edge (for some clients, not for all), as
+# one <script> right before </body>. It is not in the pack, so the check of the bytes takes it out first.
+BEACON = re.compile(r'<script[^>]*\bsrc="https://static\.cloudflareinsights\.com/[^"]*"[^>]*>\s*</script>\s*(?=</body>)')
+
+
+def unbeacon(body: str) -> str:
+    """The page without the beacon that the edge put in it."""
+    return BEACON.sub("", body)
+
+
 def http(url: str, method: str = "GET", timeout: int = 30) -> Response:
     req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Cache-Control": "no-cache"})
     try:
@@ -454,7 +464,7 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
         url = base + packed[0]
         for i in range(1 if live_only else tries):
             r = get(url)
-            got = hashlib.sha256(r.body.encode("utf-8")).hexdigest()[:16] if r.status == 200 else ""
+            got = hashlib.sha256(unbeacon(r.body).encode("utf-8")).hexdigest()[:16] if r.status == 200 else ""
             if got == packed[1]:
                 break
             if i < tries - 1 and not live_only:

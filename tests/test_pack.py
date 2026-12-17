@@ -226,6 +226,29 @@ def test_verify_reads_a_page_from_its_pack(tmp_path):
     assert bad == ["https://x.test/read/a1/ch/two/: 200, but not the bytes of the page in its pack"]
 
 
+def test_verify_takes_out_the_beacon_that_the_edge_puts_in_a_page(tmp_path):
+    pub, _ = site(tmp_path)
+    PACK.main([str(pub)])
+    path, sha = publish.packed_page(str(pub), ["/read/a1/ch/"])
+    body = PACK.read((pub / "read/a1/ch/pack.txt").read_bytes())["two"].decode()
+    assert "</body>" in body
+    beacon = ('<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v1" integrity="sha512-x"'
+              ' data-cf-beacon=\'{"version":"2024.11.0","token":"t"}\' crossorigin="anonymous"></script>\n')
+    edge = body.replace("</body>", beacon + "</body>")
+
+    def get(url, method="GET"):
+        if "/version.json" in url:
+            return publish.Response(200, {}, json.dumps({"build": "B"}))
+        if url.endswith(path):
+            csp = ("default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; "
+                   "connect-src 'self' https://cloudflareinsights.com")
+            return publish.Response(200, {"content-security-policy": csp}, edge)
+        return publish.Response(200, {"content-security-policy": "default-src 'none'"},
+                                '<meta name="math3-build" content="B">')
+    assert publish.verify("https://x.test", "B", [], get=get, sleep=lambda s: None, packed=(path, sha)) == []
+    assert publish.unbeacon(edge) == body
+
+
 def test_pack_runs_as_a_script(tmp_path):
     pub, _ = site(tmp_path)
     r = subprocess.run([sys.executable, os.path.join(SITE, "pack.py"), str(pub)], capture_output=True, text=True)

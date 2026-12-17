@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.30] - 2026-12-17
+
+### Fixed
+
+- The verify step of `mhb publish` takes the beacon of Cloudflare Web Analytics out of a packed page before it compares the bytes with the pack. The edge puts that `<script>` before `</body>` in the HTML responses for some clients, so the first deploy with packs stopped with "not the bytes of the page in its pack" on a page that the Worker gave right.
+
 ## [0.2.29] - 2026-12-17
 
 ### Changed
@@ -502,7 +508,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.29...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.30...HEAD
+
+[0.2.30]: https://github.com/tamnd/math3-agent/compare/v0.2.29...v0.2.30
 
 [0.2.29]: https://github.com/tamnd/math3-agent/compare/v0.2.28...v0.2.29
 
