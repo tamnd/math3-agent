@@ -4,6 +4,15 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.34] - 2026-12-17
+
+### Changed
+
+- The deploy has each page as a file of its own (`MHB_PACK=0`, no Worker code) over 50,000 Worker requests in a UTC day (`MHB_WORKER_MAX`), not 80,000. The warning comes over 40,000 (`MHB_WORKER_WARN`). An external client sent about 115 Worker requests a minute, about 165,000 a day, and Workers Free takes 100,000.
+- The hourly run reads the Worker requests of today at its start, also for a new release, and `mhb publish` reads them again just before the deploy. Over the limit at the start, the run deploys with `MHB_PACK=0`.
+- The packs come back on the next UTC day: a run with nothing new deploys the site of the last release with packs again when no packs are live and a new UTC day began since they went off. Before, it waited for 50,000 or fewer requests.
+- `status.tsv` gives each switch: `(packs off: <n> Worker requests on <day>, over 50000)` and `(packs on: a new UTC day (<day>), ...)`. `hourly.pack` has `on` or `off`, the UTC day and the reason. `history.jsonl` has `pack_day`.
+
 ## [0.2.33] - 2026-12-17
 
 ### Changed
@@ -533,7 +542,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.33...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.34...HEAD
+
+[0.2.34]: https://github.com/tamnd/math3-agent/compare/v0.2.33...v0.2.34
 
 [0.2.33]: https://github.com/tamnd/math3-agent/compare/v0.2.32...v0.2.33
 

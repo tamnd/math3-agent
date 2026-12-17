@@ -4,6 +4,7 @@ and when it only deploys and verifies the site of a release tag that is already 
 from __future__ import annotations
 
 import base64
+import datetime
 import json
 import os
 import shutil
@@ -108,24 +109,44 @@ def test_a_new_main_makes_a_patch_release_and_the_next_run_skips(hourly):
 
 
 def test_too_many_worker_requests_deploy_the_site_with_no_packs_and_a_new_day_packs_again(hourly):
+    today = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
     p, calls, rows = hourly(release="v0.1.12")
-    assert (hourly.state / "hourly.pack").read_text().strip() == "on"
+    assert (hourly.state / "hourly.pack").read_text().split()[:2] == ["on", today]
     (hourly.state / "hourly" / "agent" / "pyproject.toml").write_text("")
     hourly.tag("v0.1.12")
-    p, calls, rows = hourly(requests="60000")
-    assert len(calls) == 1 and rows[-1].endswith("skip: no change, 60000 Worker requests today")
-    p, calls, rows = hourly(requests="80001")
+    p, calls, rows = hourly(requests="40000")
+    assert len(calls) == 1 and rows[-1].endswith("skip: no change, 40000 Worker requests today")
+    p, calls, rows = hourly(requests="50001")
     assert p.returncode == 0, p.stdout + p.stderr
     assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN} MHB_PACK=0"
-    assert (hourly.state / "hourly.pack").read_text().startswith("off")
-    assert rows[-1].endswith("ok: the site of v0.1.12 deployed and verified (packs off)")
+    off = f"50001 Worker requests on {today}, over 50000"
+    assert (hourly.state / "hourly.pack").read_text().strip() == f"off {today} off: {off}"
+    assert rows[-1].endswith(f"ok: the site of v0.1.12 deployed and verified (packs off: {off})")
     p, calls, rows = hourly(requests="90000")
     assert len(calls) == 2 and "skip: no change" in rows[-1]
+    p, calls, rows = hourly(requests="12")             # the same UTC day: the packs stay off
+    assert len(calls) == 2 and rows[-1].endswith("skip: no change, 12 Worker requests today")
+    (hourly.state / "hourly.pack").write_text(f"off 2026-01-01 off: {off}\n")     # the next UTC day
     p, calls, rows = hourly(requests="12")
     assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN}" and len(calls) == 3
-    assert (hourly.state / "hourly.pack").read_text().strip() == "on" and rows[-1].endswith("(packs on)")
+    assert (hourly.state / "hourly.pack").read_text().split()[:2] == ["on", today]
+    assert rows[-1].endswith(f"(packs on: a new UTC day ({today}), 12 Worker requests at the start)")
     p, calls, rows = hourly(requests="unknown")
     assert len(calls) == 3 and rows[-1].endswith("skip: no change")
+
+
+def test_a_release_reads_the_worker_requests_at_its_start(hourly):
+    today = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
+    hourly(release="v0.1.12")
+    (hourly.state / "hourly" / "agent" / "pyproject.toml").write_text("")
+    p, calls, rows = hourly("--force", release="v0.1.13", requests="70000")
+    assert calls[-1] == "--release patch MHB_PACK=0"
+    assert rows[-1].endswith(f"\tok (packs off: 70000 Worker requests on {today}, over 50000)")
+    (hourly.state / "hourly.pack").write_text("off: 81000 Worker requests today\n")     # an older file, no day
+    p, calls, rows = hourly("--force", release="v0.1.14", requests="30")
+    assert calls[-1] == "--release patch"
+    assert "\tok (packs on: a new UTC day" in rows[-1]
+    assert (hourly.state / "hourly.pack").read_text().startswith(f"on {today} on")
 
 
 def test_a_tag_on_main_that_the_site_serves_is_recorded_and_not_built(hourly):

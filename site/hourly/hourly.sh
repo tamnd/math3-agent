@@ -23,11 +23,12 @@
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
 #   math3-handbook; the next run that goes to the end closes it.
 # - The Worker: the pages of a chapter are in one pack, and each request for one of them runs Worker code, which
-#   Workers Free allows 100,000 times a day (from 00:00 UTC). mhb publish deploys with each page as a file of its own
-#   (no Worker code) when the Worker ran more than MHB_WORKER_MAX (80000) requests today. A run with nothing new
-#   checks it too: over MHB_WORKER_MAX with packs live, it deploys the site of the last release with MHB_PACK=0;
-#   with no packs live and MHB_WORKER_WARN (50000) or fewer requests, it deploys it with packs again.
-#   <state>/hourly.pack keeps the choice of the last deploy.
+#   Workers Free allows 100,000 times a day (from 00:00 UTC). Each run reads the Worker requests of today at its
+#   start, and mhb publish reads them again just before the deploy. Over MHB_WORKER_MAX (50000), the deploy has each
+#   page as a file of its own (MHB_PACK=0, no Worker code). A run with nothing new deploys the site of the last
+#   release with MHB_PACK=0 when packs are live and the count is over MHB_WORKER_MAX, and with packs again when no
+#   packs are live and a new UTC day began since they went off. status.tsv gives each switch ("packs off: ..." and
+#   "packs on: ..."). <state>/hourly.pack keeps the choice of the last deploy: "on|off <UTC day> <reason>".
 # - The disk: with less than MHB_HOURLY_MIN_FREE_GB (6) GB free on /System/Volumes/Data, the run builds nothing,
 #   writes "skip: low disk" and opens (or adds to) one issue "Hourly release low disk"; a run with space closes it.
 # - The size: when the site has more than MHB_HOURLY_ASSET_WARN (18000) static files, the run opens (or adds to)
@@ -105,21 +106,33 @@ released="$(git ls-remote --tags "https://github.com/$repo" 'refs/tags/v*' | awk
 done_line="$(cat "$state/hourly.last" 2>/dev/null || true)"
 ag="$state/hourly/agent"
 switch=""
+
+# The Worker requests of today (UTC), at the start of each run. hourly.pack: "on|off <UTC day> <reason>" of the
+# last deploy (an older file has "on" or "off: <reason>" only).
+today="$(date -u +%F)"
+most="${MHB_WORKER_MAX:-50000}"
+pack_line="$(head -1 "$state/hourly.pack" 2>/dev/null || true)"
+packs="${pack_line%%[ :]*}"
+pack_day="$(awk '{ print $2 }' <<<"$pack_line")"
+[[ "$pack_day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || pack_day=""
+requests=""
+if [[ -f "$ag/pyproject.toml" ]]; then
+  requests="$(uv run --quiet --locked --project "$ag" mhb publish --worker-requests 2>/dev/null || true)"
+fi
+[[ "$requests" =~ ^[0-9]+$ ]] || requests=""
+echo "hourly: Worker requests today ($today UTC): ${requests:-unknown}; packs ${packs:-unknown}${pack_day:+ since $pack_day}"
+forced=""
+if [[ -n "$requests" && "$requests" -gt "$most" ]]; then
+  forced="$requests Worker requests on $today, over $most"
+  export MHB_PACK=0
+  echo "hourly: the Worker ran $requests requests today, over $most; this run deploys with no packs"
+fi
 if [[ -z "$force" && "$done_line" == "$main $pin"* ]]; then
-  packs="$(cat "$state/hourly.pack" 2>/dev/null || true)"
-  requests=""
-  if [[ -n "$packs" && -f "$ag/pyproject.toml" ]]; then
-    requests="$(uv run --quiet --locked --project "$ag" mhb publish --worker-requests 2>/dev/null || true)"
-  fi
-  [[ "$requests" =~ ^[0-9]+$ ]] || requests=""
-  if [[ -n "$requests" && "$packs" == on* && "$requests" -gt "${MHB_WORKER_MAX:-80000}" ]]; then
+  if [[ -n "$forced" && "$packs" == on ]]; then
     switch=off
-    export MHB_PACK=0
-    echo "hourly: the Worker ran $requests requests today, over ${MHB_WORKER_MAX:-80000}; the site again with no packs"
-  elif [[ -n "$requests" && "$packs" == off* && "${MHB_PACK:-1}" != 0 &&
-          "$requests" -le "${MHB_WORKER_WARN:-50000}" ]]; then
+  elif [[ -z "$forced" && -n "$requests" && "$packs" == off && "$pack_day" != "$today" && "${MHB_PACK:-1}" != 0 ]]; then
     switch=on
-    echo "hourly: the Worker ran $requests requests today, ${MHB_WORKER_WARN:-50000} or fewer; the site again with packs"
+    echo "hourly: a new UTC day ($today) since the packs went off${pack_day:+ on $pack_day}; the site again with packs"
   else
     echo "hourly: the last run went to the end on ${main:0:12} (${done_line##* }); nothing to do"
     row "$main" "${released:--}" "-" "skip: no change${requests:+, $requests Worker requests today}"
@@ -233,9 +246,25 @@ if [[ $rc -eq 3 ]]; then
   exit 0
 fi
 version="$(last_record release)"
+switched=""
 if [[ $rc -eq 0 ]]; then
-  packs="$(last_record pack)"
-  if [[ -n "$packs" ]]; then echo "$packs" >"$state/hourly.pack"; fi
+  record="$(last_record pack)"
+  if [[ -n "$record" ]]; then
+    now="${record%%[ :]*}"
+    day="$(last_record pack_day)"
+    [[ -n "$forced" ]] && day="$today"      # the day of the count that turned the packs off
+    [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || day="$(date -u +%F)"
+    if [[ "$now" == off && -n "$forced" ]]; then record="off: $forced"; fi
+    echo "$now $day $record" >"$state/hourly.pack"
+    if [[ -n "$packs" && "$now" != "$packs" ]]; then
+      if [[ "$now" == off ]]; then
+        switched="packs off: ${record#off: }"
+      else
+        switched="packs on: a new UTC day ($day)${requests:+, $requests Worker requests at the start}"
+      fi
+      echo "hourly: $switched"
+    fi
+  fi
 fi
 books="$(last_record cache | sed -n 's/^books: \([0-9]*\) rebuilt, \([0-9]*\) reused.*/\1\/\2/p')"
 
@@ -262,9 +291,9 @@ if [[ "$assets" =~ ^[0-9]+$ ]]; then
 fi
 if [[ $rc -eq 0 ]]; then
   if [[ "$mode" == resume ]]; then
-    finish "$released" "-" "ok: the site of $released deployed and verified${switch:+ (packs $switch)}"
+    finish "$released" "-" "ok: the site of $released deployed and verified${switched:+ ($switched)}"
   else
-    finish "${version:--}" "${books:--}" "ok"
+    finish "${version:--}" "${books:--}" "ok${switched:+ ($switched)}"
   fi
   exit 0
 fi

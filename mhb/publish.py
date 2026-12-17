@@ -741,11 +741,12 @@ def asset_count(public: str) -> int:
 # static file runs no Worker code, but each request for a page in a pack does, and Workers Free takes 100,000 such
 # requests a day (the day starts at 00:00 UTC): over that, the pages in packs fail until the next day, and the static
 # files still work. Over WORKER_WARN requests today the run warns. Over WORKER_MAX, the run deploys each page as a
-# file of its own (MHB_PACK=0), which runs no Worker code. MHB_WORKER_WARN and MHB_WORKER_MAX change them.
+# file of its own (MHB_PACK=0), which runs no Worker code. MHB_WORKER_WARN and MHB_WORKER_MAX change them. The run
+# reads the requests just before the pack, so a release that takes an hour decides with the count of that time.
 WORKER_NAME = "math3"
 WORKER_LIMIT = 100000
-WORKER_WARN = 50000
-WORKER_MAX = 80000
+WORKER_WARN = 40000
+WORKER_MAX = 50000
 GRAPHQL = "https://api.cloudflare.com/client/v4/graphql"
 WORKER_QUERY = """query ($acct: String!, $script: String!, $day: Date!) { viewer { accounts(filter: {accountTag: $acct})
 { workersInvocationsAdaptive(limit: 1000, filter: {scriptName: $script, date: $day}) { sum { requests } } } } }"""
@@ -779,7 +780,9 @@ def worker_requests(script: str = WORKER_NAME, day: str = "", post=None) -> int 
 
 
 def pack_choice(run: Run, requests: int | None) -> bool:
-    """Whether this deploy packs the pages, from the Worker requests of today; warns as it goes."""
+    """Whether this deploy packs the pages, from the Worker requests of today; warns as it goes. The UTC day of the
+    choice goes into `pack_day` (hourly.sh packs again on the next day)."""
+    run.data["pack_day"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
     if os.environ.get("MHB_PACK", "1").strip().lower() in ("0", "no", "off", "false"):
         run.data["pack"] = "off: MHB_PACK=0"
         return False
@@ -793,7 +796,7 @@ def pack_choice(run: Run, requests: int | None) -> bool:
     if requests > most:
         run.warnings.append(f"the Worker ran {requests} requests today (UTC), over {most} (Workers Free takes "
                             f"{WORKER_LIMIT} a day): this deploy has each page as a file of its own (MHB_PACK=0)")
-        run.data["pack"] = f"off: {requests} Worker requests today"
+        run.data["pack"] = f"off: {requests} Worker requests today, over {most}"
         return False
     if requests > warn:
         run.warnings.append(f"the Worker ran {requests} requests today (UTC), over {warn}; Workers Free takes "

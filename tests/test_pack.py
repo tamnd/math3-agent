@@ -3,6 +3,7 @@ the checks of mhb publish around them."""
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -286,6 +287,7 @@ def test_the_worker_requests_of_today_decide_the_packs(monkeypatch, tmp_path):
     monkeypatch.setenv("MHB_WORKER_MAX", "80")
     r = Run()
     assert publish.pack_choice(r, 10) and not r.warnings and r.data["pack"] == "on"
+    assert r.data["pack_day"] == datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
     r = Run()
     assert publish.pack_choice(r, 60) and "over 50" in r.warnings[0]
     r = Run()
