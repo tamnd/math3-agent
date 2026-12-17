@@ -397,6 +397,24 @@ def test_the_banned_list_with_entries(handbook):
     assert got == [("W002", "fault"), ("W006", "warning")]
 
 
+def test_a_phrase_that_the_context_allows_is_not_a_hit(handbook):
+    """'simply connected' in the context of "simply" (and an `allow` list) is allowed, with a space or a hyphen;
+    "simply" alone is still a hit, and a quote of the word alone (as 'just') allows nothing."""
+    root = handbook({"style/banned.yaml": "entries:\n"
+                     "  - {phrase: simply, group: false-ease, reason: ease,"
+                     " context: \"as false ease; 'simply connected' in topology is allowed\"}\n"
+                     "  - {phrase: just, group: false-ease, reason: ease,"
+                     " context: \"as only easy; 'just' in the sense of exactly is allowed\"}\n"
+                     "  - {phrase: deep, group: hype, reason: praise, context: as praise, allow: [deep learning]}\n",
+                     SETS: "---\ntitle: Sets\n---\n\nThe disc is simply connected. A simply-connected set.\n\n"
+                     "Simply Connected domains. We simply add. Deep learning is just a name. A deep idea.\n"})
+    got = [(d.code, d.line, d.col) for d in check(Book(root)) if d.path == SETS and d.code == "W006"]
+    assert got == [("W006", 7, 30), ("W006", 7, 59), ("W006", 7, 74)]     # simply add, just, a deep idea
+    w = prose.load_words(root)
+    assert w.allowed["just"] is None and w.allowed["simply"].search("simply  connected")
+    assert prose.allowed_phrases("deep", {"allow": ["deep learning"], "context": "'deep'"}) == ["deep learning"]
+
+
 # ------------------------------------------------------------------ the records of refs/ (R006)
 def test_journal_and_booktitle_are_names_of_the_venue(tmp_path):
     from mhb.refs import Ref

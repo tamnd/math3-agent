@@ -377,6 +377,29 @@ def test_dollars_that_pandoc_does_not_read(text, col):
     assert dollars(text) == (None if col is None else col - 1)
 
 
+# ------------------------------------------------------------------ a bar in the math of a table row (S011)
+@pytest.mark.parametrize("tex, fix", [
+    ("A|z|^2 + C = 0", "A\\lvert z\\rvert^2 + C = 0"),
+    ("\\{x | x > 0\\}", "\\{x \\mid x > 0\\}"),
+    ("|a| + |b|", "\\lvert a\\rvert + \\lvert b\\rvert"),
+])
+def test_the_fix_of_a_bar_in_math(tex, fix):
+    from mhb.md import table_bars, unbar
+    assert unbar(tex) == fix
+    assert table_bars(f"| ${tex}$ | m |") == [(2, tex)]
+
+
+def test_a_bar_in_the_math_of_a_table_row_is_a_fault(handbook):
+    """S011 shows the fix; \\|, \\lvert, \\mid, a bar in code and a bar in the math of a paragraph are right."""
+    body = ("| Symbol | Meaning |\n| :--- | :--- |\n| $(A, B)$ | the circle $A|z|^2 = B$ |\n"
+            "| $\\|v\\|$ | the norm, $\\lvert z\\rvert$, $\\{x \\mid x > 0\\}$, `a|b` |\n\n"
+            "In a paragraph $|x|$ is right.")
+    root = handbook({PAIRS: page("Pairs", body)})
+    got = [d for d in check(Book(root)) if d.code == "S011"]
+    assert [(d.level, d.line, d.col) for d in got] == [("fault", 7, 25)]
+    assert "write $A\\lvert z\\rvert^2 = B$" in got[0].hint
+
+
 # ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)
 @pytest.mark.parametrize("text, col", [
     ("Ta gọi [độ dài]{.idx sub=“của vectơ”} của nó", 26),

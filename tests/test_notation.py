@@ -40,6 +40,16 @@ def test_symbols_of_a_cell():
     assert [notation.symbols(c) for c in signs] == [["="], ["<"], [">"], ["\\le"], ["+"]]
 
 
+def test_math_and_code_are_one_piece_in_a_cell():
+    """A bar in math or code does not end the cell, \\| in math stays TeX, and \\{ \\} hold a comma (the Schläfli
+    symbol); the appendix escapes a bar outside math only."""
+    row = "| $\\{p, q\\}$, $\\|v\\|$ | the circle $A|z|^2 = 0$, `a|b` and a \\| bar | @sec:x |"
+    assert notation._cells(row) == ["$\\{p, q\\}$, $\\|v\\|$", "the circle $A|z|^2 = 0$, `a|b` and a | bar", "@sec:x"]
+    assert notation._cells("| a | b |  |") == ["a", "b", ""]
+    assert notation.symbols("$\\{p, q\\}$, $\\lfloor x, y\\rfloor$") == ["\\{p,q\\}", "\\lfloorx,y\\rfloor"]
+    assert notation._cell("$A|z|$ or a|b") == "$A|z|$ or a\\|b"
+
+
 def test_same_meaning_in_other_words():
     assert notation.same_meaning("the degree sequence", "the degree sequence of a graph")
     assert notation.same_meaning("the normal of a plane", "the unit normal")

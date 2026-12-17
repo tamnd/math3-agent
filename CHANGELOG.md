@@ -6,8 +6,15 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [0.2.30] - 2026-12-17
 
+### Added
+
+- S011 (a fault): a bare `|` in the inline math of a row of a pipe table. Pandoc and mhb read the math as one piece, but GitHub and other Markdown readers end the cell at the bar. The message gives the fix, as `write $A\lvert z\rvert^2 = B$`: `\lvert` and `\rvert` for a pair of bars, `\mid` for one bar; `\|` stays right.
+
 ### Fixed
 
+- The symbol tables of a chapter (the appendix Notation and the check of the symbols) read inline math and code as one piece each, as pandoc does: a bar in `$A|z|^2$` no longer ends the cell, so the notation page no longer printed half the math and a TeX dollar sign (G2, en and vi). `\|` in math stays the TeX of a double bar, and the appendix escapes a bar outside math only.
+- The symbols of a cell split at a comma outside brackets only, and `\{ \}`, `\lbrace \rbrace`, `\lfloor \rfloor` and `\lceil \rceil` now count as brackets, so the Schläfli symbol `$\{p, q\}$` is one symbol, not two.
+- W006 no longer reports a phrase that the entry allows: each phrase of its new list `allow`, and each phrase in quotes in its `context` that has the word and more words, with a space or a hyphen between the words. "simply connected" (80 warnings in N5 and G3) is no longer a hit; "simply" alone still is.
 - The verify step of `mhb publish` takes the beacon of Cloudflare Web Analytics out of a packed page before it compares the bytes with the pack. The edge puts that `<script>` before `</body>` in the HTML responses for some clients, so the first deploy with packs stopped with "not the bytes of the page in its pack" on a page that the Worker gave right.
 
 ## [0.2.29] - 2026-12-17

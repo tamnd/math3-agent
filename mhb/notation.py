@@ -77,13 +77,34 @@ class Row:
 
 
 def _cells(ln: str) -> list[str]:
-    """The cells of a row of a pipe table; `\\|` is a bar in a cell."""
+    """The cells of a row of a pipe table; `\\|` is a bar in a cell. Inline math $...$ and code are one piece each, as
+    pandoc reads them: a bar in them does not end the cell, and `\\|` in math stays the TeX of a double bar."""
     s = ln.strip()
     if s.startswith("|"):
         s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
+    cells, cur, i = [], "", 0
+    while i < len(s):
+        m = _ATOM.match(s, i)
+        if m:
+            cur += m.group(0)
+            i = m.end()
+        elif s.startswith("\\|", i):
+            cur += "|"
+            i += 2
+        elif s[i] == "|":
+            cells.append(cur)
+            cur, i = "", i + 1
+        else:
+            cur += s[i]
+            i += 1
+    if cur.strip() or not cells:
+        cells.append(cur)
+    return [c.strip() for c in cells]
+
+
+# a piece that a bar does not split: code, or inline math as pandoc reads it (no space after the opening $, none
+# before the closing $)
+_ATOM = re.compile(r"`[^`]*`|(?<![\\$])\$(?=[^\s$])(?:\\.|[^$\\])*?(?<=[^\s\\])\$(?!\d)|\\\$")
 
 
 def tables(md: str, translated: bool = False) -> list[tuple[int, str, str, list[str]]]:
@@ -136,9 +157,9 @@ def _top_split(s: str, sep: str) -> list[str]:
         if c == "\\" and i + 1 < len(s):
             m = re.match(r"\\(?:[A-Za-z]+|.)", s[i:])
             word = m.group(0)
-            if word in (r"\langle", r"\lvert", r"\lVert", r"\left"):
+            if word in (r"\langle", r"\lvert", r"\lVert", r"\left", r"\{", r"\lbrace", r"\lfloor", r"\lceil"):
                 depth += 1
-            elif word in (r"\rangle", r"\rvert", r"\rVert", r"\right"):
+            elif word in (r"\rangle", r"\rvert", r"\rVert", r"\right", r"\}", r"\rbrace", r"\rfloor", r"\rceil"):
                 depth -= 1
             cur += word
             i += len(word)
@@ -563,7 +584,18 @@ def entries(rows: list[Row], shared: list[Row] | None = None) -> list[tuple[Row,
 
 
 def _cell(s: str) -> str:
-    return s.replace("|", "\\|")
+    """A cell for a pipe table: a bar outside math and code as `\\|`. Pandoc reads math and code as one piece, and
+    keeps a `\\|` in them as it is (in math the TeX of a double bar), so a bar there stays."""
+    out, i = "", 0
+    while i < len(s):
+        m = _ATOM.match(s, i)
+        if m:
+            out += m.group(0)
+            i = m.end()
+        else:
+            out += "\\|" if s[i] == "|" else s[i]
+            i += 1
+    return out
 
 
 def appendix(rows: list[Row], shared: list[Row] | None, inline, link, s) -> str:

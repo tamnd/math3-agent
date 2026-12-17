@@ -57,6 +57,8 @@ RULES = (
          "comments, because the build drops it"),
     Rule("S009", PLANNED, "Math uses only the commands of the MathML table"),
     Rule("S010", WARNING, "The tables of the rules in docs/quality.md are the list of mhb (`mhb rules`)"),
+    Rule("S011", FAULT, "No bare bar in the inline math of a row of a pipe table, which GitHub reads as the end of "
+         "the cell: write `\\lvert` and `\\rvert`, or `\\mid`"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

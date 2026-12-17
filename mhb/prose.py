@@ -58,11 +58,32 @@ class Words:
     participles: set[str]
     determiners: set[str]
     abbreviations: list[str]
+    allowed: dict[str, re.Pattern | None] | None = None    # word: the phrases with it that are allowed
 
 
 def _phrase(w: str) -> re.Pattern:
     body = r"\s+".join(re.escape(x) for x in w.split())
     return re.compile(r"(?<![\w'’-])" + body + r"(?![\w'’-])", re.I)
+
+
+def allowed_phrases(word: str, entry: dict) -> list[str]:
+    """The phrases with the word that an entry allows: its list `allow`, and each phrase in quotes in its `context`
+    that has the word and more words, as 'simply connected' in "as false ease; 'simply connected' in topology is
+    allowed". A quote of the word alone (as 'just' in the sense of exactly) is a sense, not a phrase."""
+    out = [str(a).strip() for a in entry.get("allow") or [] if str(a).strip()]
+    for q in re.findall(r"'([^']+)'|\"([^\"]+)\"|‘([^’]+)’|“([^”]+)”", str(entry.get("context") or "")):
+        q = next(x for x in q if x).strip()
+        if _phrase(word).search(q) and q.lower() != word.lower():
+            out.append(q)
+    return out
+
+
+def _allow(phrases: list[str]) -> re.Pattern | None:
+    """One pattern for the allowed phrases, with a space or a hyphen between the words (simply-connected)."""
+    if not phrases:
+        return None
+    parts = [r"[\s-]+".join(re.escape(x) for x in re.split(r"[\s-]+", p)) for p in phrases]
+    return re.compile(r"(?<![\w'’-])(?:" + "|".join(parts) + r")(?![\w'’-])", re.I)
 
 
 def load_words(root: str = "", lang: str = "en") -> Words:
@@ -77,7 +98,7 @@ def load_words(root: str = "", lang: str = "en") -> Words:
         if not isinstance(data, list):
             raise ValueError(f"{own}: the banned list must be a list, or a map with `entries:`")
         banned = data
-    out = []
+    out, allowed = [], {}
     for e in banned:
         e = e if isinstance(e, dict) else {"word": str(e)}
         w = str(e.get("phrase") or e.get("word") or "").strip()
@@ -85,8 +106,9 @@ def load_words(root: str = "", lang: str = "en") -> Words:
             continue                                  # the marks are W001
         out.append((_phrase(w), w, str(e.get("reason") or e.get("group") or ""), str(e.get("use") or ""),
                     str(e.get("context") or "")))
+        allowed[w] = _allow(allowed_phrases(w, e))
     return Words(out, [(_phrase(w), w) for w in d.get("informal") or []], set(d.get("participles") or []),
-                 set(d.get("determiners") or []), list(d.get("abbreviations") or []))
+                 set(d.get("determiners") or []), list(d.get("abbreviations") or []), allowed)
 
 
 def mask(line: str) -> str:
@@ -187,8 +209,12 @@ def check(text: str, words: Words) -> list[Fault]:
                          r"never|only|first|still|each|all)\s+)?(?:\w+ly\s+)?(\w+)\b", re.I)
     for n, ln in prose_lines(text):
         body = re.sub(r"^\s*(?:#+|[-*+]|\d+\.)\s+", lambda m: " " * len(m.group(0)), ln)
-        for rx, _word, reason, use, context in words.banned:
+        for rx, word, reason, use, context in words.banned:
+            ok = (words.allowed or {}).get(word)
+            spans = [a.span() for a in ok.finditer(body)] if ok else []
             for m in rx.finditer(body):
+                if any(a <= m.start() and m.end() <= b for a, b in spans):
+                    continue          # inside a phrase that the entry allows, as "simply connected"
                 hint = f"use {use}" if use else "leave it out or say it in plain words"
                 if context:
                     out.append(Fault(n, m.start() + 1, "W006", f"\"{m.group(0)}\" is banned {context} ({reason})",

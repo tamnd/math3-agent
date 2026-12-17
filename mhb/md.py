@@ -240,6 +240,28 @@ def curly(ln: str) -> int | None:
     return None
 
 
+_BAR = re.compile(r"(?<!\\)\|")
+
+
+def table_bars(ln: str) -> list[tuple[int, str]]:
+    """(index of the $, TeX) of each piece of inline math of a line with a bare bar | in it (not \\|), outside code."""
+    masked = _CODE.sub(lambda m: " " * len(m.group(0)), ln)
+    return [(m.start(), m.group(0)[1:-1]) for m in _MATH.finditer(masked)
+            if not m.group(0).startswith("$$") and _BAR.search(m.group(0))]
+
+
+def unbar(tex: str) -> str:
+    """The TeX with its bare bars written as commands: in pairs \\lvert ... \\rvert, one bar alone \\mid."""
+    bars = list(_BAR.finditer(tex))
+    names = ["mid"] * len(bars) if len(bars) % 2 else ["rvert" if n % 2 else "lvert" for n in range(len(bars))]
+    out, last = [], 0
+    for name, b in zip(names, bars, strict=True):
+        letter = tex[b.end():b.end() + 1].isalpha()     # \\lvert z, but \\rvert^2
+        out += [tex[last:b.start()], "\\" + name + (" " if letter else "")]
+        last = b.end()
+    return "".join(out) + tex[last:]
+
+
 def dollars(ln: str) -> int | None:
     """The index of the first dollar sign of a line that pandoc does not read as the start or the end of inline
     mathematics, or None. Pandoc's rule: an opening $ has no space after it, and math ends at the next $ that has no
@@ -867,6 +889,18 @@ class Converter:
         if re.search(r"!\[[^\]]*\]\(", bare):
             self.fault(i, "S004", "images are not allowed: draw a figure with a figure program")
         self._dollars(ln, i)
+        self._table_bars(ln, i)
+
+    def _table_bars(self, ln: str, i: int):
+        """S011: a bare bar | in the inline math of a row of a pipe table. Pandoc and mhb read the math as one piece,
+        but GitHub and other Markdown readers split the cell at the bar, so the row breaks there."""
+        if self.collect or not ln.lstrip().startswith("|"):
+            return
+        for k, tex in table_bars(ln):
+            self.fault(i, "S011", f"a bar | in the math ${tex}$ of a table row; GitHub and other Markdown readers "
+                       "split the cell there",
+                       f"write ${unbar(tex)}$: \\lvert and \\rvert for |x|, \\mid for \"such that\", "
+                       "\\| or \\lVert and \\rVert for a norm", col=k + 1)
 
     def _dollars(self, ln: str, i: int):
         """S006: a dollar sign that pandoc does not take for inline mathematics prints as it is."""
