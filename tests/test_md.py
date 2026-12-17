@@ -290,6 +290,50 @@ def test_the_lean_box(handbook):
     assert "The proof in Lean is not complete yet." in book.markdown(book.volume("Y1"))[0]
 
 
+def test_a_long_lean_statement_is_cut_in_print(handbook):
+    """The PDF and the EPUB show the first LEAN_LINES lines of a long statement and where the rest is; the site
+    shows all of it (.lean-full), and a short statement stays whole."""
+    from mhb.md import LEAN_LINES, lean_shown
+    root = handbook({PAIRS: page("Pairs", "::: lean thm:three\n:::")})
+    os.makedirs(os.path.join(root, "lean"))
+    long = "\n".join(f"  (h{k} : {k} = {k})" for k in range(20))
+    decls = [{"label": "thm:three", "name": "Math3.Y1.three", "statement": long, "axioms": [],
+              "file": "Math3/Y1/Ch01Small.lean", "lines": [41, 60]}]
+    with open(os.path.join(root, "lean", "book.json"), "w") as f:
+        json.dump({"repository": "o/lean", "commit": "abc123", "decls": decls}, f)
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    short = md[md.index("::: {.lean-short}"):md.index("::: {.lean-full}")]
+    assert "(h7 : 7 = 7)" in short and "(h8 : 8 = 8)" not in short
+    assert ("... (full statement: math3-lean, [Math3/Y1/Ch01Small.lean, line 41]"
+            "(https://github.com/o/lean/blob/abc123/Math3/Y1/Ch01Small.lean#L41))") in short
+    assert "(h19 : 19 = 19)" in md[md.index("::: {.lean-full}"):]
+    assert lean_shown("a\nb") == (["a", "b"], False) and len(lean_shown(long)[0]) == LEAN_LINES
+    decls[0]["statement"] = "theorem three : 1 + 1 + 1 = 3"
+    with open(os.path.join(root, "lean", "book.json"), "w") as f:
+        json.dump({"decls": decls}, f)
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert "theorem three : 1 + 1 + 1 = 3" in md and "lean-short" not in md and "full statement" not in md
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_the_cut_lean_statement_in_print_and_on_the_site():
+    import subprocess
+
+    from mhb.latex import pandoc_latex
+    from mhb.paths import asset
+    md = ('::: {#lean-a .box .lean latex-env="mhbleanbox" title="In Lean"}\nLean name: `A.a`\n\n'
+          "::: {.lean-short}\n```lean\nshortline\n```\n\nthe rest is elsewhere\n:::\n\n"
+          "::: {.lean-full}\n```lean\nfullline\n```\n:::\n\n:::\n")
+    tex = pandoc_latex(md)
+    assert "shortline" in tex and "the rest is elsewhere" in tex and "fullline" not in tex
+    html = subprocess.run(["pandoc", "-f", "markdown-auto_identifiers-raw_tex", "-t", "html", "--lua-filter",
+                           asset("filters", "site.lua")], input=md, capture_output=True, text=True, check=True).stdout
+    assert "fullline" in html and "shortline" not in html and "elsewhere" not in html
+    assert html.index('<details class="lean"') < html.index("fullline") < html.index("</details>")
+
+
 def test_faults_give_the_line_of_the_file(handbook):
     root = handbook({PAIRS: page("Pairs", "Line five.\n\nLine seven, by @thm:none.")})
     d = next(d for d in check(Book(root)) if d.code == "R002")

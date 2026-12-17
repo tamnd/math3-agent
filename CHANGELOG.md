@@ -4,6 +4,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.35] - 2026-12-17
+
+### Changed
+
+- A `::: lean` box in the PDF and the EPUB shows at most 8 lines of the Lean statement (`LEAN_LINES` in `mhb/md.py`). Under a longer statement it gives "... (full statement: math3-lean, <file>, line N)", with a link to the line in math3-lean at the commit of lean/book.json. The site still shows the full statement in its closed box. The Markdown has the two forms in `.lean-short` and `.lean-full` divs; filters/mhb.lua keeps the first and filters/site.lua the second.
+- The words of a chapter for the page budget (B001, B002) count each `::: lean` box as the lines it shows in the PDF: 4 lines of frame and the lines of its statement, at 12 words a line. Before, a box counted as its label alone, so a count scaled by the words did not see a box that came or went. In P1 Chapter 13, 8 boxes with 121 lines of statements added 4 pages, and the words changed by 35.
+- A page count of a build now has `"lean": 1`. A count of an older build has no box in its words, so the check scales it by the words without the boxes, until the next build of the volume.
+
 ## [0.2.34] - 2026-12-17
 
 ### Changed
@@ -542,7 +550,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.34...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.35...HEAD
+
+[0.2.35]: https://github.com/tamnd/math3-agent/compare/v0.2.34...v0.2.35
 
 [0.2.34]: https://github.com/tamnd/math3-agent/compare/v0.2.33...v0.2.34
 

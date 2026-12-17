@@ -51,6 +51,7 @@ lean.name: "Lean name: {name}"
 lean.complete: The proof in Lean is complete.
 lean.open: The proof in Lean is not complete yet.
 lean.missing: The statement of {label} is in math3-lean, but this copy of book.json does not have it yet.
+lean.more: "... (full statement: math3-lean, [{path}, line {line}]({url}))"
 
 chapter.title: Chapter {number}
 appendix.title: "Appendix {letter}: {title}"

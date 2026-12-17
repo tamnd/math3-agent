@@ -17,6 +17,11 @@ the pages of the last build. The check takes the pages of a chapter:
 3. else an estimate from the text: its words, with each display and each figure counted as some words, divided by
    the words of a page that the builds measured (of the volume, else of any volume, else PER_PAGE).
 
+The words of a chapter count each ::: lean box by the lines that the PDF shows: its frame and the lines of the
+statement from lean/book.json, at most md.LEAN_LINES and the line that gives the rest. So a scaled count sees a box
+that comes or goes. A count of a build before 0.2.35 has no "lean" mark, and its words have no boxes: the check
+scales it by the words without the boxes, as the build counted them.
+
 The message of the check says which way it took. 1 and 2 can give a fault; 3 gives a warning.
 """
 
@@ -28,24 +33,48 @@ import re
 import time
 
 from .content import _line_of, source_hash
+from .md import LEAN_BOX, lean_shown
 
 WARN, FAIL = 1.10, 1.25
 DISPLAY, FIGURE = 40, 200       # the words of a display and of a figure, for the estimate
 PER_PAGE = 500                  # the words of a page before a build measures them (builds give 450 to 550)
 KEEP = 20                       # the counts of each chapter that the store keeps
+LEAN_LINE, LEAN_FRAME = 12, 4   # the words of a line of a Lean box, and the lines of its frame (name, rules, status)
 
 _ENTRY = re.compile(r"^\\contentsline \{chapter\}\{(.*)\}\{([^{}]*)\}\{[^{}]*\}%?\s*$")
 _NUM = re.compile(r"\\numberline \{([^{}]*)\}")
 
 
-def units(ch) -> int:
-    """The size of a chapter in words, with each display and each figure counted as some words."""
+def units(ch, lean: dict[str, str] | None = None) -> int:
+    """The size of a chapter in words, with each display and each figure counted as some words. With `lean` (label:
+    statement, from lean/book.json), each ::: lean box counts as the lines it shows."""
     n = 0
     for f in ch.files:
         n += len(re.findall(r"[^\W_]+", f.body))
         n += DISPLAY * (f.body.count("$$") // 2)
         n += FIGURE * len(re.findall(r"^:::+\s*figure\b", f.body, re.M))
+        if lean is not None:
+            n += sum(lean_units(lean.get(label)) for label in LEAN_BOX.findall(f.body))
     return n
+
+
+def lean_units(statement: str | None) -> int:
+    """The words of a ::: lean box: its frame and the lines of the statement it shows."""
+    if statement is None:
+        return LEAN_LINE * LEAN_FRAME
+    shown, cut = lean_shown(statement)
+    return LEAN_LINE * (LEAN_FRAME + len(shown) + cut)
+
+
+def lean_statements(root: str) -> dict[str, str]:
+    """The statement of each tied label in lean/book.json, the text that a ::: lean box shows."""
+    try:
+        with open(os.path.join(root, "lean", "book.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    decls = data.get("decls", []) if isinstance(data, dict) else []
+    return {str(d["label"]): str(d.get("statement", "")) for d in decls if isinstance(d, dict) and d.get("label")}
 
 
 def chapter_hash(ch) -> str:
@@ -94,11 +123,13 @@ def record(root: str, vol, toc: str, total: int):
     """Write the pages of a volume after a build: to .cache/pages of the handbook and to the shared store."""
     pages = toc_pages(toc, total)
     now = int(time.time())
+    lean = lean_statements(root)
     chapters = {}
     for ch in vol.chapters:
         n = str(ch.num)
         if n in pages:
-            chapters[n] = {"pages": pages[n], "units": units(ch), "hash": chapter_hash(ch), "at": now}
+            chapters[n] = {"pages": pages[n], "units": units(ch, lean), "lean": 1, "hash": chapter_hash(ch),
+                           "at": now}
     data = {"pages": total, "hash": volume_hash(vol), "chapters": chapters}
     _write(path(root, vol.code), data)
     try:
@@ -163,18 +194,19 @@ def per_page(root: str, code: str, codes: list[str]) -> float:
     return PER_PAGE
 
 
-def pages_of(ch, known: list[dict], wpp: float) -> tuple[float, str, bool]:
-    """The pages of a chapter, how the check knows them, and whether they come from a build."""
+def pages_of(ch, known: list[dict], wpp: float, lean: dict[str, str] | None = None) -> tuple[float, str, bool]:
+    """The pages of a chapter, how the check knows them, and whether they come from a build. `lean` gives the
+    statements that the ::: lean boxes show (lean_statements)."""
     h = chapter_hash(ch)
     for k in reversed(known):
         if k.get("hash") == h:
             return float(k["pages"]), "counted in the last build", True
-    u = units(ch)
     last = known[-1] if known else None
     if last and last.get("units"):
+        u = units(ch, (lean or {}) if last.get("lean") else None)   # the words as the build counted them
         return (last["pages"] * u / last["units"],
                 f"scaled from the {last['pages']} pages of its last build by its words", True)
-    return u / wpp, "estimated from the words", False
+    return units(ch, lean or {}) / wpp, "estimated from the words", False
 
 
 def _judge(diags, rel: str, line: int, code: str, what: str, pages: float, budget: int, how: str,
@@ -196,9 +228,10 @@ def check(root: str, vol, codes: list[str], diags):
     """B001 for each chapter of the volume and B002 for the volume."""
     chs, vols = counts(root, vol.code)
     wpp = per_page(root, vol.code, codes)
+    lean = lean_statements(root)
     total, all_counted = 0.0, bool(vol.chapters)
     for ch in vol.chapters:
-        pages, how, built = pages_of(ch, chs.get(str(ch.num), []), wpp)
+        pages, how, built = pages_of(ch, chs.get(str(ch.num), []), wpp, lean)
         all_counted = all_counted and how.startswith("counted")
         total += pages
         _judge(diags, ch.yaml_rel, _line_of(root, ch.yaml_rel, "budget"), "B001", f"chapter {ch.num}", pages,

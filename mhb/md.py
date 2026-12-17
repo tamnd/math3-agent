@@ -77,10 +77,19 @@ NAMES = {w.lower(): w for w in """
 PARTICLES = frozenset(("de", "van", "von", "der", "la", "le", "da", "di", "du"))
 NOTES = ("parents", "teachers", "history")
 TIED = ("def", "thm", "prop", "lem", "cor", "alg", "exr")   # the prefixes that a ::: lean box can name
+LEAN_LINES = 8      # the lines of a Lean statement that a box shows in the PDF and the EPUB; the site shows all
+LEAN_BOX = re.compile(r"^:{3,}\s*lean\s+(\S+)", re.M)   # a ::: lean box and the label it names
 OUT_OF_TEXT = ("answer", "solution", "hint")                 # blocks of solutions.md, printed elsewhere
 CAPTURED = OUT_OF_TEXT + ("algorithm",)                       # blocks whose body the converter reads as a whole
 
 LABEL = r"[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*"
+def lean_shown(statement) -> tuple[list[str], bool]:
+    """The lines of a Lean statement that a box shows in the PDF and the EPUB, and whether the box cuts the
+    statement there (then the box gives the file and the line of the full statement)."""
+    lines = str(statement or "").split("\n")
+    return lines[:LEAN_LINES], len(lines) > LEAN_LINES
+
+
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _OPEN = re.compile(r"^(:{3,})\s*(\S.*?)\s*$")
 _CLOSE = re.compile(r"^:{3,}\s*$")
@@ -132,6 +141,7 @@ class State:
     solved: dict[str, set[str]] = field(default_factory=dict)    # exr label: {"solution", "hint"}
     answered: set[str] = field(default_factory=set)              # chk labels
     lean: dict[str, dict] = field(default_factory=dict)          # label: entry of lean/book.json
+    lean_at: tuple[str, str] = ("tamnd/math3-lean", "main")       # the repository and the commit of lean/book.json
     link_sections: dict[str, list[str]] = field(default_factory=dict)   # sec label of a Link section: its volumes
 
 
@@ -1141,12 +1151,37 @@ class Converter:
             return
         self._emit(self.s("lean.name", name=f"`{d.get('name', '')}`"))
         self._emit("")
-        self._emit("```lean")
-        self._out += str(d.get("statement", "")).split("\n")
-        self._emit("```")
-        self._emit("")
+        full = str(d.get("statement", "")).split("\n")
+        shown, cut = lean_shown(d.get("statement", ""))
+        if cut:     # the PDF and the EPUB show the first lines and where the rest is; the site shows it all
+            self._emit("::: {.lean-short}")
+            self._lean_code(shown)
+            self._emit(self._lean_more(d))
+            self._emit(":::")
+            self._emit("")
+            self._emit("::: {.lean-full}")
+            self._lean_code(full)
+            self._emit(":::")
+            self._emit("")
+        else:
+            self._lean_code(full)
         done = "sorryAx" not in (d.get("axioms") or [])
         self._emit(self.s("lean.complete" if done else "lean.open"))
+
+    def _lean_code(self, lines: list[str]):
+        self._emit("```lean")
+        self._out += lines
+        self._emit("```")
+        self._emit("")
+
+    def _lean_more(self, d: dict) -> str:
+        """The line under a cut statement: the file and the line of the full statement in math3-lean."""
+        path = str(d.get("file") or (str(d.get("module", "")).replace(".", "/") + ".lean"))
+        lines = d.get("lines") or [1]
+        line = int(lines[0]) if isinstance(lines, list) and lines else 1
+        repo, commit = self.state.lean_at
+        url = f"https://github.com/{repo}/blob/{commit}/{path}#L{line}"
+        return self.s("lean.more", path=path, line=line, url=url)
 
     def _open_answer(self, o: _Open, name, k, i):
         self._out_of_text(o, i)

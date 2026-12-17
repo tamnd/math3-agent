@@ -52,6 +52,7 @@ lean.name: "Tên trong Lean: {name}"
 lean.complete: Chứng minh trong Lean đã hoàn chỉnh.
 lean.open: Chứng minh trong Lean chưa hoàn chỉnh.
 lean.missing: Phát biểu của {label} có trong math3-lean, nhưng bản book.json này chưa có nó.
+lean.more: "... (phát biểu đầy đủ: math3-lean, [{path}, dòng {line}]({url}))"
 
 chapter.title: Chương {number}
 appendix.title: "Phụ lục {letter}: {title}"

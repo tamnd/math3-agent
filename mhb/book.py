@@ -62,6 +62,7 @@ class Book:
             self.diags.fault("lean/book.json", 1, 1, "S003", "lean/book.json must be an object with a list decls")
             return {}
         self.lean_file = data
+        self.state.lean_at = (str(data.get("repository") or "tamnd/math3-lean"), str(data.get("commit") or "main"))
         return {str(d["label"]): d for d in data.get("decls", []) if isinstance(d, dict) and d.get("label")}
 
     def volume(self, code: str) -> Volume | None:

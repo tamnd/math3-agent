@@ -166,6 +166,9 @@ end
 
 function Div(el)
   if has(el, "html-only") then el.classes = el.classes:filter(function(c) return c ~= "html-only" end) end
+  -- a long Lean statement: the site shows all of it in the closed box, the PDF and the EPUB its first lines
+  if has(el, "lean-short") then return {} end
+  if has(el, "lean-full") then return el.content end
   if has(el, "mhbfig") then return figure(el) end
   if has(el, "algorithm") then return algorithm(el) end
   strip_latex(el)

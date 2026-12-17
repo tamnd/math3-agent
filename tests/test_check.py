@@ -308,6 +308,38 @@ def test_budgets_from_the_last_build(handbook):
     assert how == "scaled from the 11 pages of its last build by its words" and built and pages < 11
 
 
+def test_budgets_count_the_lean_boxes(handbook):
+    """A ::: lean box counts as the lines it shows in the PDF, so a scaled count sees a box that comes or goes. A
+    count of a build before the boxes were counted scales by the words alone."""
+    root = handbook()
+    os.makedirs(os.path.join(root, "lean"))
+    long = "\n".join(f"(h{k} : {k} = {k})" for k in range(30))
+    with open(os.path.join(root, "lean", "book.json"), "w") as f:
+        json.dump({"decls": [{"label": "thm:three", "statement": long}]}, f)
+    lean = budget.lean_statements(root)
+    assert budget.lean_units(long) == budget.LEAN_LINE * (budget.LEAN_FRAME + 8 + 1)
+    assert budget.lean_units("theorem t : True") == budget.LEAN_LINE * (budget.LEAN_FRAME + 1)
+    vol = Book(root).volume("Y1")
+    budget.record(root, vol, _toc(11), 20)
+    chs, _ = budget.counts(root, "Y1")
+    assert chs["1"][-1]["lean"] == 1
+    plain = budget.units(vol.chapters[0], lean)
+    # the same chapter with a box: the words hardly change, the scaled pages go up by the lines of the box
+    root2 = handbook({PAIRS: page("Pairs", "A pair has two things.\n\n::: lean thm:three\n:::")})
+    os.makedirs(os.path.join(root2, "lean"), exist_ok=True)
+    with open(os.path.join(root2, "lean", "book.json"), "w") as f:
+        json.dump({"decls": [{"label": "thm:three", "statement": long}]}, f)
+    ch = Book(root2).volume("Y1").chapters[0]
+    boxed = budget.units(ch, lean)
+    assert boxed - budget.units(ch) == budget.lean_units(long)
+    rec = {"pages": 11, "units": plain, "hash": "x", "lean": 1}
+    pages, how, built = budget.pages_of(ch, [rec], budget.PER_PAGE, lean)
+    assert built and pages == 11 * boxed / plain
+    old = {"pages": 11, "units": plain, "hash": "x"}          # no "lean" mark: the words alone
+    pages, _, _ = budget.pages_of(ch, [old], budget.PER_PAGE, lean)
+    assert pages == 11 * budget.units(ch) / plain
+
+
 def _toc(pages: int) -> str:
     return ("\\contentsline {chapter}{\\numberline {1}Small numbers}{1}{section*.2}%\n"
             f"\\contentsline {{chapter}}{{Solutions}}{{{pages + 1}}}{{section*.9}}%\n")

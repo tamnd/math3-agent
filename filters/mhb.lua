@@ -153,6 +153,9 @@ end
 
 function Div(el)
   if is_latex and has(el, "html-only") then return {} end
+  -- a long Lean statement: the PDF and the EPUB show its first lines (.lean-short), the site all of it (.lean-full)
+  if has(el, "lean-full") then return {} end
+  if has(el, "lean-short") then return el.content end
   if has(el, "mhbfig") then return figure(el) end
   if has(el, "algorithm") then return algorithm(el) end
   local env = el.attributes["latex-env"]
