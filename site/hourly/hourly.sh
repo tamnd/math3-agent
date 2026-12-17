@@ -28,6 +28,8 @@
 #   checks it too: over MHB_WORKER_MAX with packs live, it deploys the site of the last release with MHB_PACK=0;
 #   with no packs live and MHB_WORKER_WARN (50000) or fewer requests, it deploys it with packs again.
 #   <state>/hourly.pack keeps the choice of the last deploy.
+# - The disk: with less than MHB_HOURLY_MIN_FREE_GB (6) GB free on /System/Volumes/Data, the run builds nothing,
+#   writes "skip: low disk" and opens (or adds to) one issue "Hourly release low disk"; a run with space closes it.
 # - The size: when the site has more than MHB_HOURLY_ASSET_WARN (18000) static files, the run opens (or adds to)
 #   one issue "Site near the Cloudflare file limit" (Workers Free deploys at most 20,000); a run under it closes it.
 #   Over MHB_ASSET_MAX (19500) static files, mhb publish does not deploy, and the run fails with that reason.
@@ -159,6 +161,39 @@ elif [[ "$mode" == resume ]]; then
   args=(--release "$released" --no-books --ref "$main")
 else
   args=(--release patch)
+fi
+
+# The disk: a build needs space for the books, the figures and the site. With less than MHB_HOURLY_MIN_FREE_GB
+# (default 6) GB free on MHB_HOURLY_DISK (default /System/Volumes/Data, else the state folder), the run builds
+# nothing, writes "skip: low disk" and opens (or adds to) one issue "Hourly release low disk"; a run with enough
+# space closes it.
+disk="${MHB_HOURLY_DISK:-/System/Volumes/Data}"
+[[ -d "$disk" ]] || disk="$state"
+need="${MHB_HOURLY_MIN_FREE_GB:-6}"
+free_kb="$(df -Pk "$disk" 2>/dev/null | awk 'NR==2 { print $4 }')"
+disk_title="Hourly release low disk"
+if [[ "$free_kb" =~ ^[0-9]+$ ]]; then
+  free_gb=$(awk -v k="$free_kb" 'BEGIN { printf "%.1f", k / 1048576 }')
+  if [[ -z "$dry" ]]; then
+    dnum="$(gh issue list --repo "$repo" --state open --search "in:title \"$disk_title\"" --json number --jq '.[0].number' 2>/dev/null)"
+  else
+    dnum=""
+  fi
+  if [[ "$free_kb" -lt $((need * 1048576)) ]]; then
+    echo "hourly: skip: low disk: $free_gb GB free on $disk, under $need GB"
+    if [[ -n "$dry" ]]; then exit 0; fi
+    row "$main" "${released:--}" "-" "skip: low disk ($free_gb GB free on $disk, under $need GB)"
+    dbody="The hourly release of $(date '+%F %T') on ${main:0:12} did not build: $free_gb GB free on $disk of the publishing computer, under $need GB. Free some space; the next run with enough space builds and closes this issue."
+    if [[ -n "$dnum" ]]; then
+      gh issue comment "$dnum" --repo "$repo" --body "$dbody" >/dev/null
+    else
+      gh issue create --repo "$repo" --title "$disk_title" --label kind/tool --body "$dbody" >/dev/null ||
+        gh issue create --repo "$repo" --title "$disk_title" --body "$dbody" >/dev/null
+    fi
+    exit 0
+  elif [[ -n "$dnum" ]]; then
+    gh issue close "$dnum" --repo "$repo" --comment "$free_gb GB free on $disk again; the hourly release builds." >/dev/null
+  fi
 fi
 if [[ -n "$dry" ]]; then
   echo "hourly: dry run: would run publish.sh ${args[*]} with math3-agent $pin"

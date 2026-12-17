@@ -597,3 +597,33 @@ def test_the_site_of_a_release_that_exists_again_without_the_books(monkeypatch):
         publish.release_step(args, run, {"tag": "v0.1.9", "hb": "def456", "files": []}, [], "")
     assert e.value.code == publish.USAGE and "not on" not in str(e.value) and "abc123"[:12] in str(e.value)
     assert publish.gitsync_parse("v0.1.9") and not publish.gitsync_parse("patch")
+
+
+def test_a_run_removes_the_outputs_that_no_later_run_reads(tmp_path, monkeypatch):
+    monkeypatch.setenv("MHB_PUBLISH_DIR", str(tmp_path))
+    outs = {"release": tmp_path / "handbook" / ".cache" / "release" / "0.1.20",
+            "public": tmp_path / "site" / "public" / "read", "site": tmp_path / "site" / "site" / "read",
+            "figs": tmp_path / "handbook" / ".cache" / "figs" / "A1"}
+
+    def fill():
+        for d in outs.values():
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "x").write_text("x" * 100)
+
+    def left():
+        return sorted(k for k, d in outs.items() if d.exists())
+
+    fill()
+    monkeypatch.setattr(publish, "steps", lambda args, run: None)
+    assert main(["publish", "--dry-run"]) == publish.OK
+    assert left() == ["figs", "public", "release", "site"]          # a dry run keeps all
+    assert main(["publish"]) == publish.OK
+    assert left() == ["figs"]
+
+    def fail(args, run):
+        raise publish.Stop(publish.DEPLOY, "wrangler deploy failed")
+    fill()
+    monkeypatch.setattr(publish, "steps", fail)
+    assert main(["publish"]) == publish.DEPLOY
+    assert left() == ["figs", "public", "site"]                     # a failed run keeps the site, to look at
+    assert publish.prune_outputs(str(tmp_path), True) == 200

@@ -1037,7 +1037,29 @@ def cmd_publish(args) -> int:
     prune_logs(logs)
     if code == OK and run.data.get("release") and not args.dry_run:
         prune_caches(state, rid)
+    if not args.dry_run and getattr(args, "stage", "") != "build":
+        prune_outputs(state, code == OK)
     return code
+
+
+def prune_outputs(state: str, deployed: bool) -> int:
+    """After a run on the computer that ships: remove the outputs that no later run reads. The books in
+    handbook/.cache/release/ are copies of the books store (a run builds them again from it, and a run that resumes
+    a release takes them from GitHub). After a deploy, the site in site/public/ and site/site/ is live, and the next
+    fetch of the site clone removes it anyway. A failed run keeps the site, to look at. Give back the bytes freed."""
+    folders = [os.path.join(state, "handbook", ".cache", "release")]
+    if deployed:
+        folders += [os.path.join(state, "site", "public"), os.path.join(state, "site", "site")]
+    freed = 0
+    for d in folders:
+        if not os.path.isdir(d):
+            continue
+        for top, _, names in os.walk(d):
+            for n in names:
+                with contextlib.suppress(OSError):
+                    freed += os.lstat(os.path.join(top, n)).st_size
+        shutil.rmtree(d, ignore_errors=True)
+    return freed
 
 
 def prune_caches(state: str, rid: str) -> int:

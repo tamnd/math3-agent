@@ -133,6 +133,28 @@ FIG_EXTS = (".pdf", ".svg", ".png")
 JOBS = max(1, os.cpu_count() or 4)      # the drawings at once: tectonic and matplotlib use one core each
 
 
+_CLONE = None
+
+
+def copy(src: str, dst: str) -> None:
+    """Copy src to dst. On macOS (APFS) the copy is a clone: it shares the blocks of src until one of the two
+    changes, so a clone of the handbook that takes its figures from the store takes no new space for them."""
+    global _CLONE
+    if sys.platform == "darwin":
+        if _CLONE is None:
+            try:
+                import ctypes
+                _CLONE = ctypes.CDLL(None, use_errno=True).clonefile
+            except (OSError, AttributeError):
+                _CLONE = False
+        if _CLONE:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(dst)
+            if _CLONE(os.fsencode(src), os.fsencode(dst), 0) == 0:
+                return
+    shutil.copyfile(src, dst)
+
+
 def to_store(base: str, key: str) -> None:
     """Keep the drawing base.pdf/.svg/.png under its stamp in the store (once; a failure to write is no fault)."""
     d = os.path.join(store_dir(), key[:2], key)
@@ -147,7 +169,7 @@ def to_store(base: str, key: str) -> None:
         os.makedirs(os.path.dirname(d), exist_ok=True)
         tmp = tempfile.mkdtemp(prefix=".new-", dir=os.path.dirname(d))
         for e in have:
-            shutil.copyfile(base + e, os.path.join(tmp, "fig" + e))
+            copy(base + e, os.path.join(tmp, "fig" + e))
         os.rename(tmp, d)
     except OSError:
         shutil.rmtree(locals().get("tmp", ""), ignore_errors=True)
@@ -162,7 +184,7 @@ def from_store(base: str, key: str) -> bool:
     os.makedirs(os.path.dirname(base), exist_ok=True)
     for e in FIG_EXTS:
         if e in files:
-            shutil.copyfile(os.path.join(d, "fig" + e), base + e)
+            copy(os.path.join(d, "fig" + e), base + e)
         elif os.path.exists(base + e):
             os.remove(base + e)
     with contextlib.suppress(OSError):

@@ -554,3 +554,13 @@ def test_a_volume_whose_worker_cannot_run_is_drawn_in_this_process(tmp_path, mon
     monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", NoPool)
     assert figs.run(root, "all", jobs=4) == (1, ["T7/t7-bad"])
     assert figs.run(root, "all", jobs=4) == (0, ["T7/t7-bad"])
+
+
+def test_the_copy_of_a_figure_replaces_the_old_one_and_leaves_the_store_as_it_was(tmp_path):
+    src, dst = tmp_path / "fig.svg", tmp_path / "out.svg"
+    src.write_text("<svg>store</svg>")
+    dst.write_text("<svg>old, and longer than the new one</svg>")
+    figs.copy(str(src), str(dst))
+    assert dst.read_text() == "<svg>store</svg>"
+    dst.write_text("<svg>changed</svg>")          # a clone on APFS: the store keeps its bytes
+    assert src.read_text() == "<svg>store</svg>"

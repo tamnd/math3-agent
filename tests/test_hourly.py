@@ -32,7 +32,8 @@ GH = r"""#!/usr/bin/env bash
 echo "$*" >>"$FAKE/gh.log"
 case "$1 $2" in
   "api "*) cat "$FAKE/edition.b64" ;;
-  "issue list") cat "$FAKE/issue" 2>/dev/null ;;
+  "issue list")
+    if [[ "$*" == *"low disk"* ]]; then cat "$FAKE/disk_issue" 2>/dev/null; else cat "$FAKE/issue" 2>/dev/null; fi ;;
 esac
 exit 0
 """
@@ -73,8 +74,9 @@ def hourly(tmp_path):
     (fake / "publish.sh").write_text(PUBLISH)
     (fake / "edition.b64").write_text(base64.b64encode(f"agent_version: {PIN}  # pin\n".encode()).decode())
 
-    def run(*args, rc=0, release="", error="", assets="", requests=""):
+    def run(*args, rc=0, release="", error="", assets="", requests="", free_gb=""):
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE": str(fake), "FAKE_MAIN": MAIN,
+               "MHB_HOURLY_DISK": str(tmp_path), "MHB_HOURLY_MIN_FREE_GB": free_gb or "0",
                "MHB_PUBLISH_DIR": str(state), "FAKE_RC": str(rc), "FAKE_RELEASE": release,
                "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "MHB_HOURLY_REMOTE": "", "FAKE_REQUESTS": requests}
         env.pop("MHB_PACK", None)
@@ -194,3 +196,20 @@ def test_a_dry_run_says_the_plan_and_does_nothing(hourly):
     assert calls == [] and rows == []
     assert not (hourly.state / "hourly.last").exists()
     assert not (hourly.fake / "gh.log").read_text().count("issue")
+
+
+def test_a_low_disk_skips_the_run_with_an_issue_and_a_run_with_space_closes_it(hourly):
+    p, calls, rows = hourly(release="v0.1.12", free_gb="100000000")
+    assert p.returncode == 0 and calls == []
+    assert "skip: low disk (" in rows[-1] and "under 100000000 GB)" in rows[-1]
+    assert not (hourly.state / "hourly.last").exists()
+    log = (hourly.fake / "gh.log").read_text()
+    assert "issue create" in log and "Hourly release low disk" in log
+    (hourly.fake / "disk_issue").write_text("31")
+    p, calls, rows = hourly(release="v0.1.12", free_gb="100000000")
+    assert calls == [] and "issue comment 31" in (hourly.fake / "gh.log").read_text()
+    p, calls, rows = hourly(release="v0.1.12")
+    assert p.returncode == 0 and calls == ["--release patch"] and rows[-1].endswith("\tok")
+    assert "issue close 31" in (hourly.fake / "gh.log").read_text()
+    p, calls, rows = hourly("--dry-run", "--force", free_gb="100000000")
+    assert "skip: low disk" in p.stdout and len(calls) == 1
