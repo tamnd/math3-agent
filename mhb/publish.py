@@ -45,6 +45,7 @@ import concurrent.futures
 import contextlib
 import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -394,10 +395,12 @@ def reader_paths(site: str, most: int = 3) -> list[str]:
 
 
 def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo: str = "", tag: str = "",
-           live_only: bool = False, tries: int = 18, wait: float = 5.0, get=None, sleep=time.sleep) -> list[str]:
+           live_only: bool = False, tries: int = 18, wait: float = 5.0, get=None, sleep=time.sleep,
+           packed: tuple[str, str] = ("", "")) -> list[str]:
     """Check the deployed site and the release over HTTPS; print each result and return the problems. Each
     check is tried again for a while, because the edge can give the old version.json or the old copy of a page
-    for some seconds after a deploy. With live_only (a dry run) the build id is not compared and nothing waits."""
+    for some seconds after a deploy. With live_only (a dry run) the build id is not compared and nothing waits.
+    packed is (URL path, sha) of a page in a pack (packed_page): the Worker must give its bytes, with the CSP."""
     from . import csp, stamp
     get = get or http
     problems: list[str] = []
@@ -446,6 +449,26 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
             problems += faults
             if not faults:
                 say(f"{url}: the CSP that the server sends allows what the page loads")
+
+    if packed[0]:
+        url = base + packed[0]
+        for i in range(1 if live_only else tries):
+            r = get(url)
+            got = hashlib.sha256(r.body.encode("utf-8")).hexdigest()[:16] if r.status == 200 else ""
+            if got == packed[1]:
+                break
+            if i < tries - 1 and not live_only:
+                sleep(wait)
+        if r.status != 200:
+            problems.append(f"{url}: status {r.status} {r.error}".rstrip())
+        elif got != packed[1] and not live_only:
+            problems.append(f"{url}: 200, but not the bytes of the page in its pack")
+        else:
+            say(f"{url}: 200, the page from its pack")
+            faults = csp.check_page(r.body, r.headers.get("content-security-policy", ""), url, base)
+            problems += faults
+            if not faults:
+                say(f"{url}: the CSP that the Worker sends allows what the page loads")
 
     def head(url: str) -> Response:
         for i in range(max(1, tries // 3)):
@@ -698,15 +721,114 @@ ASSET_MAX = 19500
 
 
 def asset_count(public: str) -> int:
-    """The static files that wrangler uploads from public/: all but _headers and _redirects, which are settings."""
+    """The static files that wrangler uploads from public/: all but _headers and _redirects, which are settings, and
+    the Worker (_worker.js, which .assetsignore names)."""
     return sum(1 for d, _, names in os.walk(public) for n in names
-               if not (d == public and n in ("_headers", "_redirects", ".assetsignore")))
+               if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js")))
+
+
+# The pages of a chapter go into one pack (site/pack.py), which the Worker of the site reads (site/worker.js). A
+# static file runs no Worker code, but each request for a page in a pack does, and Workers Free takes 100,000 such
+# requests a day (the day starts at 00:00 UTC): over that, the pages in packs fail until the next day, and the static
+# files still work. Over WORKER_WARN requests today the run warns. Over WORKER_MAX, the run deploys each page as a
+# file of its own (MHB_PACK=0), which runs no Worker code. MHB_WORKER_WARN and MHB_WORKER_MAX change them.
+WORKER_NAME = "math3"
+WORKER_LIMIT = 100000
+WORKER_WARN = 50000
+WORKER_MAX = 80000
+GRAPHQL = "https://api.cloudflare.com/client/v4/graphql"
+WORKER_QUERY = """query ($acct: String!, $script: String!, $day: Date!) { viewer { accounts(filter: {accountTag: $acct})
+{ workersInvocationsAdaptive(limit: 1000, filter: {scriptName: $script, date: $day}) { sum { requests } } } } }"""
+
+
+def worker_requests(script: str = WORKER_NAME, day: str = "", post=None) -> int | None:
+    """The requests of the Worker code of `script` on `day` (UTC, default today), from the GraphQL API of Cloudflare
+    with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (the environment, else the env file). None when they cannot
+    be read. The token goes only to api.cloudflare.com."""
+    have = read_env_file(env_file())
+    token = os.environ.get("CLOUDFLARE_API_TOKEN") or have.get("CLOUDFLARE_API_TOKEN", "")
+    acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or have.get("CLOUDFLARE_ACCOUNT_ID", "")
+    if not token or not acct:
+        return None
+    day = day or datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
+    body = json.dumps({"query": WORKER_QUERY, "variables": {"acct": acct, "script": script, "day": day}}).encode()
+
+    def default_post(data: bytes) -> dict:
+        req = urllib.request.Request(GRAPHQL, data=data, method="POST", headers={
+            "Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": "mhb"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+    try:
+        data = (post or default_post)(body)
+        accounts = data["data"]["viewer"]["accounts"]
+        rows = accounts[0]["workersInvocationsAdaptive"] if accounts else []
+        return sum(int(r["sum"]["requests"]) for r in rows or [])
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+def pack_choice(run: Run, requests: int | None) -> bool:
+    """Whether this deploy packs the pages, from the Worker requests of today; warns as it goes."""
+    if os.environ.get("MHB_PACK", "1").strip().lower() in ("0", "no", "off", "false"):
+        run.data["pack"] = "off: MHB_PACK=0"
+        return False
+    warn = int(os.environ.get("MHB_WORKER_WARN") or WORKER_WARN)
+    most = int(os.environ.get("MHB_WORKER_MAX") or WORKER_MAX)
+    if requests is None:
+        run.warnings.append("cannot read the Worker requests of today from Cloudflare; the pages are packed")
+        run.data["pack"] = "on"
+        return True
+    run.data["worker_requests"] = requests
+    if requests > most:
+        run.warnings.append(f"the Worker ran {requests} requests today (UTC), over {most} (Workers Free takes "
+                            f"{WORKER_LIMIT} a day): this deploy has each page as a file of its own (MHB_PACK=0)")
+        run.data["pack"] = f"off: {requests} Worker requests today"
+        return False
+    if requests > warn:
+        run.warnings.append(f"the Worker ran {requests} requests today (UTC), over {warn}; Workers Free takes "
+                            f"{WORKER_LIMIT} a day, and over {most} the run deploys with no packs")
+    run.data["pack"] = "on"
+    return True
+
+
+def packed_page(public: str, pages: list[str]) -> tuple[str, str]:
+    """A page in a pack to check after the deploy: the last page of the pack of the first of `pages` that is in a
+    pack, else of the first pack. (URL path, first 16 hex digits of the SHA-256 of its bytes), or ("", "")."""
+    from . import website
+    pk = website.pack_module()
+    packs = [stamp_pack(public, p) for p in pages]
+    packs = [p for p in packs if p and os.path.isfile(p)]
+    if not packs:
+        packs = sorted(glob.glob(os.path.join(public, "read", "*", "*", pk.NAME)))[:1]
+    if not packs:
+        return "", ""
+    with open(packs[0], "rb") as f:
+        index = pk.index(f.read())
+    key = sorted(index)[-1]
+    folder = "/" + os.path.relpath(os.path.dirname(packs[0]), public).replace(os.sep, "/") + "/"
+    return folder + (f"{key}/" if key else ""), index[key][2]
+
+
+def stamp_pack(public: str, path: str) -> str:
+    """The pack file that would hold the page at a URL path of the reader, or ""."""
+    parts = [p for p in path.split("/") if p]
+    at = parts.index("read") if "read" in parts else -1
+    if at < 0 or len(parts) - at not in (3, 4):
+        return ""
+    return os.path.join(public, *parts[:at + 3], "pack.txt")
 
 
 def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> None:
-    """Deploy public/ of `site_dir` and verify the live site (and the files of the release)."""
+    """Pack the pages of the reader, deploy public/ of `site_dir` and verify the live site (and the files of the
+    release)."""
     from . import website
-    n = run.data["assets"] = asset_count(os.path.join(site_dir, "public"))
+    public = os.path.join(site_dir, "public")
+    pack = pack_choice(run, worker_requests())
+    os.environ["MHB_PACK"] = "1" if pack else "0"            # deploy.sh runs pack.py again, with no change
+    if website.pack(site_dir) != 0:
+        raise Stop(DEPLOY, "the pack of the pages failed")
+    n = run.data["assets"] = asset_count(public)
     warn = int(os.environ.get("MHB_ASSET_WARN") or ASSET_WARN)
     if n > warn:
         run.warnings.append(f"the site has {n} static files, over {warn}: Cloudflare Workers Free deploys at most "
@@ -725,7 +847,9 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
         run.note("verify", "skipped (--no-verify)")
         return
     assets = [os.path.basename(f) for f in ctx["files"]] if args.release and not args.dry_run else []
-    problems = verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], live_only=args.dry_run)
+    packed = packed_page(public, pages) if pack else ("", "")
+    problems = verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], live_only=args.dry_run,
+                      packed=packed)
     if args.dry_run:
         run.warnings += [f"live site: {p}" for p in problems]
         run.note("verify", "read the live site only (dry run)")
@@ -861,6 +985,10 @@ def remote_steps(args, run: Run) -> None:
 
 
 def cmd_publish(args) -> int:
+    if getattr(args, "worker_requests", False):     # for hourly.sh: the requests of the Worker today, or "unknown"
+        n = worker_requests()
+        print("unknown" if n is None else n)
+        return OK if n is not None else SETUP
     state = state_dir(args.state)
     logs = os.path.join(state, "logs")
     os.makedirs(logs, exist_ok=True)
@@ -989,6 +1117,8 @@ def add_parser(sub, common) -> None:
     p.add_argument("--remote-env", default=REMOTE_ENV, metavar="FILE",
                    help=f"a shell file on HOST that sets PATH for the tools, if it is there (default {REMOTE_ENV})")
     p.add_argument("--stage", default="", choices=["", "build"], help=argparse_hide())
+    p.add_argument("--worker-requests", action="store_true",
+                   help="print the requests of the Worker of the site today (UTC) from Cloudflare, and stop")
 
 
 def argparse_hide():

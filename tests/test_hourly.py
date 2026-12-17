@@ -42,14 +42,19 @@ CURL = r"""#!/usr/bin/env bash
 cat "$FAKE/version.json"
 """
 
+UV = r"""#!/usr/bin/env bash
+echo "${FAKE_REQUESTS:-unknown}"
+"""
+
 PUBLISH = r"""#!/usr/bin/env bash
-echo "$*" >>"$FAKE/publish.log"
+echo "$*${MHB_PACK:+ MHB_PACK=$MHB_PACK}" >>"$FAKE/publish.log"
 state="${MHB_PUBLISH_DIR}"
 python3 -c 'import json,os,sys
 r={"exit": int(os.environ.get("FAKE_RC", "0")), "release": os.environ.get("FAKE_RELEASE", ""),
    "error": os.environ.get("FAKE_ERROR", ""), "cache": "books: 2 rebuilt, 54 reused; figures: 0 drawn"}
 if os.environ.get("FAKE_ASSETS"):
     r["assets"] = int(os.environ["FAKE_ASSETS"])
+r["pack"] = "off: MHB_PACK=0" if os.environ.get("MHB_PACK") == "0" else "on"
 open(sys.argv[1], "a").write(json.dumps(r) + "\n")' "$state/history.jsonl"
 exit "${FAKE_RC:-0}"
 """
@@ -62,16 +67,17 @@ def hourly(tmp_path):
     state = tmp_path / "state"
     for d in (fake, bin_, state):
         d.mkdir()
-    for name, text in (("git", GIT), ("gh", GH), ("curl", CURL)):
+    for name, text in (("git", GIT), ("gh", GH), ("curl", CURL), ("uv", UV)):
         (bin_ / name).write_text(text)
         (bin_ / name).chmod(0o755)
     (fake / "publish.sh").write_text(PUBLISH)
     (fake / "edition.b64").write_text(base64.b64encode(f"agent_version: {PIN}  # pin\n".encode()).decode())
 
-    def run(*args, rc=0, release="", error="", assets=""):
+    def run(*args, rc=0, release="", error="", assets="", requests=""):
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE": str(fake), "FAKE_MAIN": MAIN,
                "MHB_PUBLISH_DIR": str(state), "FAKE_RC": str(rc), "FAKE_RELEASE": release,
-               "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "MHB_HOURLY_REMOTE": ""}
+               "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "MHB_HOURLY_REMOTE": "", "FAKE_REQUESTS": requests}
+        env.pop("MHB_PACK", None)
         p = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
         calls = (fake / "publish.log").read_text().splitlines() if (fake / "publish.log").exists() else []
         rows = (state / "status.tsv").read_text().splitlines()[1:] if (state / "status.tsv").exists() else []
@@ -97,6 +103,27 @@ def test_a_new_main_makes_a_patch_release_and_the_next_run_skips(hourly):
     p, calls, rows = hourly()
     assert calls == ["--release patch"]             # no second publish
     assert rows[-1].endswith("skip: no change")
+
+
+def test_too_many_worker_requests_deploy_the_site_with_no_packs_and_a_new_day_packs_again(hourly):
+    p, calls, rows = hourly(release="v0.1.12")
+    assert (hourly.state / "hourly.pack").read_text().strip() == "on"
+    (hourly.state / "hourly" / "agent" / "pyproject.toml").write_text("")
+    hourly.tag("v0.1.12")
+    p, calls, rows = hourly(requests="60000")
+    assert len(calls) == 1 and rows[-1].endswith("skip: no change, 60000 Worker requests today")
+    p, calls, rows = hourly(requests="80001")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN} MHB_PACK=0"
+    assert (hourly.state / "hourly.pack").read_text().startswith("off")
+    assert rows[-1].endswith("ok: the site of v0.1.12 deployed and verified (packs off)")
+    p, calls, rows = hourly(requests="90000")
+    assert len(calls) == 2 and "skip: no change" in rows[-1]
+    p, calls, rows = hourly(requests="12")
+    assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN}" and len(calls) == 3
+    assert (hourly.state / "hourly.pack").read_text().strip() == "on" and rows[-1].endswith("(packs on)")
+    p, calls, rows = hourly(requests="unknown")
+    assert len(calls) == 3 and rows[-1].endswith("skip: no change")
 
 
 def test_a_tag_on_main_that_the_site_serves_is_recorded_and_not_built(hourly):

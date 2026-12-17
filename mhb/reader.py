@@ -88,6 +88,176 @@ BUILD_SCRIPT = """// made by mhb/reader.py of tamnd/math3-agent: the commit and 
   }).catch(function () {});
 })();
 """
+NAV_JS = "nav.js"
+# The pages of a chapter with no new request: site/pack.py puts the pages of a chapter into one pack, and this script
+# shows the page of a link in the same chapter from that pack. See site/pack.py and site/worker.js.
+NAV_SCRIPT = r"""// made by mhb/reader.py of tamnd/math3-agent: the pages of a chapter with no new request. A page that
+// the Worker gives from the pack of its chapter (site/pack.py) has <meta name="mhb-pack">. When the browser is idle,
+// this script loads that pack (one static file), and a link to a page of the same chapter then shows that page from
+// the pack: the same bytes as the page at its URL. Any other link, and any fault, loads the page as usual.
+(function () {
+  "use strict";
+  var meta = document.querySelector('meta[name="mhb-pack"]');
+  if (!meta || !window.fetch || !window.DOMParser || !window.TextDecoder || !window.URL || !history.pushState) return;
+  var net = navigator.connection;
+  if (net && (net.saveData || /(^|-)2g$/.test(net.effectiveType || ""))) return;
+  var packUrl = new URL(meta.getAttribute("content"), location.href);
+  var base = packUrl.pathname.replace(/[^/]*$/, "");
+  var pack = null;
+  var here = location.pathname;
+
+  function load() {
+    fetch(packUrl.href).then(function (r) {
+      if (!r.ok) throw new Error("pack " + r.status);
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      var nl = bytes.indexOf(10);
+      var line = new TextDecoder().decode(bytes.subarray(0, nl));
+      var m = /^MHBPACK 1 (\d+)$/.exec(line);
+      if (!m) throw new Error("not a pack");
+      var n = +m[1];
+      var head = JSON.parse(new TextDecoder().decode(bytes.subarray(nl + 1, nl + 1 + n)));
+      pack = {bytes: bytes, start: nl + 1 + n, pages: head.pages || {}};
+    }).catch(function () { pack = null; });
+  }
+
+  // the key of a URL in the pack ("" for the chapter, else the folder of the section), or null
+  function key(url) {
+    if (url.origin !== location.origin || url.pathname.indexOf(base) !== 0) return null;
+    var rest = url.pathname.slice(base.length);
+    if (rest === "") return "";
+    var m = /^([^/]+)\/$/.exec(rest);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function page(k) {
+    if (!pack || !Object.prototype.hasOwnProperty.call(pack.pages, k)) return null;
+    var e = pack.pages[k];
+    if (e[3]) return null;
+    var at = pack.start + e[0];
+    return new DOMParser().parseFromString(new TextDecoder().decode(pack.bytes.subarray(at, at + e[1])), "text/html");
+  }
+
+  // the files of the site that a page loads: a page that loads others is loaded as a whole page
+  function loads(doc) {
+    var out = [];
+    doc.querySelectorAll('link[rel="stylesheet"], script').forEach(function (el) {
+      var src = el.getAttribute("href") || el.getAttribute("src");
+      if (src === null) out.push("inline " + el.textContent);
+      else if (src.charAt(0) === "/" && src.charAt(1) !== "/" && src.indexOf("/cdn-cgi/") !== 0) out.push(src);
+    });
+    return out.join("\n");
+  }
+
+  function same(sel, doc) {
+    return document.querySelectorAll(sel).length === doc.querySelectorAll(sel).length;
+  }
+
+  var PARTS = [".masthead-in > .wordmark", ".masthead-in > nav", "body > .wrap.page"];
+
+  // the page k of the pack, when it can take the place of this one; else null (the browser loads it)
+  function ready(k) {
+    var doc;
+    try {
+      doc = page(k);
+    } catch (e) {
+      return null;
+    }
+    if (!doc || loads(doc) !== loads(document) || !doc.querySelector("body > .wrap.page")) return null;
+    var old = document.querySelector("[data-built]"), neu = doc.querySelector("[data-built]");
+    if ((old && old.getAttribute("data-built")) !== (neu && neu.getAttribute("data-built"))) return null;
+    for (var i = 0; i < PARTS.length; i++) if (!same(PARTS[i], doc)) return null;
+    return doc;
+  }
+
+  function setHead(doc) {
+    document.title = doc.title;
+    var a = document.querySelector('meta[name="description"]'), b = doc.querySelector('meta[name="description"]');
+    if (a && b) a.setAttribute("content", b.getAttribute("content"));
+    var canon = document.querySelector('link[rel="canonical"]'), nc = doc.querySelector('link[rel="canonical"]');
+    if (canon && nc) canon.setAttribute("href", nc.getAttribute("href"));
+    document.querySelectorAll('link[rel="alternate"][hreflang], meta[name="math3-build"]').forEach(function (el) {
+      el.remove();
+    });
+    var at = canon && canon.parentNode === document.head ? canon : null;
+    doc.querySelectorAll('link[rel="alternate"][hreflang], meta[name="math3-build"]').forEach(function (el) {
+      var copy = document.importNode(el, true);
+      if (at) at.after(copy);
+      else document.head.appendChild(copy);
+      if (at) at = copy;
+    });
+    var lang = doc.documentElement.getAttribute("lang");
+    if (lang) document.documentElement.setAttribute("lang", lang);
+  }
+
+  // put the parts of doc in place of the parts of this page
+  function show(doc, k) {
+    setHead(doc);
+    PARTS.forEach(function (sel) {
+      var olds = document.querySelectorAll(sel), news = doc.querySelectorAll(sel);
+      for (var i = 0; i < olds.length; i++) olds[i].replaceWith(document.adoptNode(news[i]));
+    });
+    document.body.className = doc.body.className;
+    var main = document.getElementById("main");
+    if (main) {
+      if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+      main.focus({preventScroll: true});
+    }
+    here = location.pathname;
+    document.dispatchEvent(new CustomEvent("mhb:page", {detail: {key: k}}));
+  }
+
+  function goTo(hash, y) {
+    var id = hash ? decodeURIComponent(hash.slice(1)) : "";
+    var target = id && document.getElementById(id);
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, y || 0);
+  }
+
+  function remember() {
+    var state = history.state && typeof history.state === "object" ? history.state : {};
+    var copy = {};
+    for (var p in state) copy[p] = state[p];
+    copy.mhbY = window.scrollY;
+    try { history.replaceState(copy, ""); } catch (e) { /* the state is not kept: the scroll starts at the top */ }
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    var a = ev.target.closest && ev.target.closest("a[href]");
+    if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+    var url = new URL(a.href, location.href);
+    if (url.pathname === location.pathname && url.search === location.search) return;   // a place on this page
+    var k = key(url);
+    if (k === null || url.search || !pack) return;
+    var doc = ready(k);
+    if (!doc) return;                          // the browser loads the page
+    ev.preventDefault();
+    remember();
+    history.pushState({mhbY: 0}, "", url.href);
+    show(doc, k);
+    goTo(url.hash, 0);
+  });
+
+  window.addEventListener("popstate", function (ev) {
+    if (location.pathname === here) return;    // a place on the same page
+    var k = key(new URL(location.href));
+    var doc = k === null ? null : ready(k);
+    if (!doc) {
+      location.reload();
+      return;
+    }
+    show(doc, k);
+    var y = ev.state && ev.state.mhbY;
+    goTo(y ? "" : location.hash, y);
+  });
+
+  window.addEventListener("pagehide", remember);
+  if (window.requestIdleCallback) requestIdleCallback(load, {timeout: 4000});
+  else setTimeout(load, 1500);
+})();
+"""
 BLUE = (0x1F, 0x4E, 0x8A)
 SHORT = 600     # the mean words of a section under which --split auto puts the chapter on one page
 NEXT = 12       # the spines of the volumes that come next, on the home page
@@ -941,6 +1111,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         f.write(codestyle.web_css())
     with open(os.path.join(out, BUILD_JS), "w", encoding="utf-8") as f:
         f.write(BUILD_SCRIPT)
+    with open(os.path.join(out, NAV_JS), "w", encoding="utf-8") as f:
+        f.write(NAV_SCRIPT)
 
     def shelf_file(codes) -> str:
         """Write covers-<hash>.css with the cloth of these volumes; return its name."""
@@ -959,7 +1131,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     def css_link(code: str) -> str:
         return (f'<link rel="stylesheet" href="{prefix}{css}">\n'
                 f'<link rel="stylesheet" href="{prefix}{shelf_file([code]) if code else shelf_name}">\n'
-                f'<script src="{prefix}{BUILD_JS}" defer></script>\n')
+                f'<script src="{prefix}{BUILD_JS}" defer></script>\n'
+                f'<script src="{prefix}{NAV_JS}" defer></script>\n')
     ready = convert_all(book, chosen)
     webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared)
             for v in chosen]

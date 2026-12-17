@@ -284,3 +284,7 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("MHB_TEX_DIR", str(tmp_path_factory.mktemp("tex")))
     monkeypatch.setenv("MHB_SITE_CHECK_DIR", str(tmp_path_factory.mktemp("sitecheck")))
     monkeypatch.setenv("MHB_NO_WEB", "1")      # the dry run of the reader (P001) only in the tests that ask for it
+    monkeypatch.setenv("MATH3_ENV", str(tmp_path_factory.mktemp("env") / "none.env"))   # no call to Cloudflare
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("MHB_PACK", raising=False)

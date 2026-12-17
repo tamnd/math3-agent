@@ -4,7 +4,7 @@
     mhb site check  [--site DIR]             check DIR/public/, and that the computed parts of shell/ are current
     mhb site gen    [--site DIR] [--check]   write the computed figures and tables into the pages of shell/
     mhb site deploy [--site DIR] [--no-build] [--dry-run]
-                                             build, check and deploy DIR/public/ with wrangler
+                                             build, check, pack (pack.py) and deploy DIR/public/ with wrangler
     mhb site pages  [--site DIR] [--root HANDBOOK] [--out DIR] [--volume all] [--split auto] [--downloads auto]
                     [--lang all|en]          write the web reader of the handbook into DIR/site/read/ (reader.py), and
                                              of each active language into DIR/site/<folder>/read/
@@ -15,9 +15,9 @@
 `mhb publish` (mhb/publish.py) runs the same functions: sync() after the fetch of gitsync.py, then deploy().
 
 The site checkout holds only the static sources (shell/ and wrangler.jsonc). The tools are the files of site/ in
-this repository (in an installed wheel, mhb/assets/site/): build.sh, deploy.sh, gen.py, check_site.py, tex.mjs and
-the package files of KaTeX. Each one also runs without mhb, with the site folder as its argument. Without --site
-the folder is $MATH3_SITE, else the current folder.
+this repository (in an installed wheel, mhb/assets/site/): build.sh, deploy.sh, gen.py, check_site.py, tex.mjs, the
+package files of KaTeX, pack.py and worker.js. Each one also runs without mhb, with the site folder as its argument.
+Without --site the folder is $MATH3_SITE, else the current folder.
 
 The languages. English is at / and /read/. Each language of i18n/languages.yaml in the state active or released has
 its reader under its `url` (/vi/read/ for Vietnamese), with the volumes that have at least one translated file. A
@@ -95,6 +95,21 @@ def checks(site: str, root: str = "") -> int:
 
 def gen(site: str, check_only: bool = False) -> int:
     return run([sys.executable, tool("gen.py"), *(["--check"] if check_only else []), site])
+
+
+def pack(site: str) -> int:
+    """Put the pages of each chapter of the reader in public/ into one pack (site/pack.py), unless MHB_PACK=0 or the
+    wrangler.jsonc of the site names no Worker. deploy.sh does it too, before wrangler."""
+    return run([sys.executable, tool("pack.py"), os.path.join(site, "public")])
+
+
+def pack_module():
+    """site/pack.py as a module: read() and index() of a pack."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mhb_site_pack", tool("pack.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def deploy(site: str, no_build: bool = False, dry_run: bool = False) -> int:

@@ -22,6 +22,12 @@
 #   the release and is not one of mhb check, a run of the site alone follows, which deploys if its own checks pass.
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
 #   math3-handbook; the next run that goes to the end closes it.
+# - The Worker: the pages of a chapter are in one pack, and each request for one of them runs Worker code, which
+#   Workers Free allows 100,000 times a day (from 00:00 UTC). mhb publish deploys with each page as a file of its own
+#   (no Worker code) when the Worker ran more than MHB_WORKER_MAX (80000) requests today. A run with nothing new
+#   checks it too: over MHB_WORKER_MAX with packs live, it deploys the site of the last release with MHB_PACK=0;
+#   with no packs live and MHB_WORKER_WARN (50000) or fewer requests, it deploys it with packs again.
+#   <state>/hourly.pack keeps the choice of the last deploy.
 # - The size: when the site has more than MHB_HOURLY_ASSET_WARN (18000) static files, the run opens (or adds to)
 #   one issue "Site near the Cloudflare file limit" (Workers Free deploys at most 20,000); a run under it closes it.
 #   Over MHB_ASSET_MAX (19500) static files, mhb publish does not deploy, and the run fails with that reason.
@@ -95,10 +101,28 @@ echo "hourly: handbook main ${main:0:12}, agent pin $pin"
 released="$(git ls-remote --tags "https://github.com/$repo" 'refs/tags/v*' | awk -v m="$main" '$1 == m { print $2 }' |
   sed 's|refs/tags/||; s|\^{}||' | sort -V | tail -1)"
 done_line="$(cat "$state/hourly.last" 2>/dev/null || true)"
+ag="$state/hourly/agent"
+switch=""
 if [[ -z "$force" && "$done_line" == "$main $pin"* ]]; then
-  echo "hourly: the last run went to the end on ${main:0:12} (${done_line##* }); nothing to do"
-  row "$main" "${released:--}" "-" "skip: no change"
-  exit 0
+  packs="$(cat "$state/hourly.pack" 2>/dev/null || true)"
+  requests=""
+  if [[ -n "$packs" && -f "$ag/pyproject.toml" ]]; then
+    requests="$(uv run --quiet --locked --project "$ag" mhb publish --worker-requests 2>/dev/null || true)"
+  fi
+  [[ "$requests" =~ ^[0-9]+$ ]] || requests=""
+  if [[ -n "$requests" && "$packs" == on* && "$requests" -gt "${MHB_WORKER_MAX:-80000}" ]]; then
+    switch=off
+    export MHB_PACK=0
+    echo "hourly: the Worker ran $requests requests today, over ${MHB_WORKER_MAX:-80000}; the site again with no packs"
+  elif [[ -n "$requests" && "$packs" == off* && "${MHB_PACK:-1}" != 0 &&
+          "$requests" -le "${MHB_WORKER_WARN:-50000}" ]]; then
+    switch=on
+    echo "hourly: the Worker ran $requests requests today, ${MHB_WORKER_WARN:-50000} or fewer; the site again with packs"
+  else
+    echo "hourly: the last run went to the end on ${main:0:12} (${done_line##* }); nothing to do"
+    row "$main" "${released:--}" "-" "skip: no change${requests:+, $requests Worker requests today}"
+    exit 0
+  fi
 fi
 
 live_is() {   # main tag: does the live /version.json give this commit and this release?
@@ -118,7 +142,9 @@ finish() {    # tag books note: a run that went to the end
 }
 
 mode=release
-if [[ -z "$force" && -n "$released" ]]; then
+if [[ -n "$switch" ]]; then
+  mode=resume
+elif [[ -z "$force" && -n "$released" ]]; then
   if live_is "$main" "$released"; then
     echo "hourly: $released is on main ${main:0:12} and $url serves it; recorded as done"
     finish "$released" "-" "ok: $released already live"
@@ -127,7 +153,9 @@ if [[ -z "$force" && -n "$released" ]]; then
   mode=resume
   echo "hourly: $released is on main ${main:0:12}, but no run deployed and verified it; the site of $released only"
 fi
-if [[ "$mode" == resume ]]; then
+if [[ "$mode" == resume && -z "$released" ]]; then
+  args=(--no-books --ref "$main")
+elif [[ "$mode" == resume ]]; then
   args=(--release "$released" --no-books --ref "$main")
 else
   args=(--release patch)
@@ -138,7 +166,6 @@ if [[ -n "$dry" ]]; then
 fi
 
 # The agent of the pin, in a clone of its own.
-ag="$state/hourly/agent"
 if [[ ! -d "$ag/.git" ]]; then git clone -q "$agent_git" "$ag" || { row "$main" "-" "-" "fail: clone of the agent"; exit 4; }; fi
 if ! { git -C "$ag" fetch -q --tags --force origin && git -C "$ag" checkout -q --detach "$pin"; }; then
   row "$main" "-" "-" "fail: no tag $pin in math3-agent"
@@ -171,6 +198,10 @@ if [[ $rc -eq 3 ]]; then
   exit 0
 fi
 version="$(last_record release)"
+if [[ $rc -eq 0 ]]; then
+  packs="$(last_record pack)"
+  if [[ -n "$packs" ]]; then echo "$packs" >"$state/hourly.pack"; fi
+fi
 books="$(last_record cache | sed -n 's/^books: \([0-9]*\) rebuilt, \([0-9]*\) reused.*/\1\/\2/p')"
 
 # The static files of the site against the limit of Cloudflare Workers Free (20,000 in a deploy): over
@@ -196,7 +227,7 @@ if [[ "$assets" =~ ^[0-9]+$ ]]; then
 fi
 if [[ $rc -eq 0 ]]; then
   if [[ "$mode" == resume ]]; then
-    finish "$released" "-" "ok: the site of $released deployed and verified"
+    finish "$released" "-" "ok: the site of $released deployed and verified${switch:+ (packs $switch)}"
   else
     finish "${version:--}" "${books:--}" "ok"
   fi

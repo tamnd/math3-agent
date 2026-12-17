@@ -10,6 +10,9 @@
 #
 # Without --no-build it first runs build.sh --check; with --no-build it deploys the public/ folder as it is. With
 # --dry-run, wrangler reads the settings and the assets and uploads nothing, and the secrets are not needed.
+#
+# Before wrangler, pack.py puts the pages of each chapter of the reader into one file (pack.txt), which the Worker
+# reads. MHB_PACK=0 deploys each page as a file of its own, as before. A folder that is packed stays as it is.
 set -euo pipefail
 
 tools="$(cd "$(dirname "$0")" && pwd)"
@@ -48,6 +51,8 @@ fi
 if [[ -n "$build" ]]; then
   bash "$tools/build.sh" --check "$root"
 fi
+
+"${PYTHON:-python3}" "$tools/pack.py" "$root/public"
 
 cd "$root"
 if [[ -n "$dry" ]]; then

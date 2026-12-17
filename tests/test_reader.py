@@ -367,6 +367,7 @@ def test_a_new_commit_keeps_the_bytes_of_the_pages(tmp_path):
     z0 = two["z0/index.html"].decode()
     assert sha[:7] not in z0 and 'data-built="Built from math3-handbook {commit} on {date}."' in z0
     assert '<script src="/read/build.js" defer></script>' in z0 and "/version.json" in two["build.js"].decode()
+    assert '<script src="/read/nav.js" defer></script>' in z0 and "mhb-pack" in two["nav.js"].decode()
     own = re.search(r'href="/read/(covers-[0-9a-f]{8}\.css)"', z0)[1]
     assert ".cloth-Z0 {" in two[own].decode() and ".cloth-Z1" not in two[own].decode()
     assert ".cloth-Z1 {" in two[json.loads(two["volumes.json"])["css"][len("/read/"):]].decode()

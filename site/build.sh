@@ -68,6 +68,11 @@ if [[ ! -d "$node_dir/node_modules/katex" ]] || ! cmp -s "$tools/package-lock.js
 fi
 MHB_NODE_DIR="$node_dir" node "$tools/tex.mjs" "$out"
 
+# The Worker, for the URLs with no static file: the pages that pack.py puts into the pack of their chapter (deploy.sh
+# packs them), and the 404 page. .assetsignore keeps the code of the Worker out of the static files.
+cp "$tools/worker.js" "$out/_worker.js"
+printf '_worker.js\n' >"$out/.assetsignore"
+
 # Each link to a style sheet or a script gets the hash of the file (?v=...), so that no browser keeps an old copy.
 "$py" "$tools/fingerprint.py" "$out"
 
