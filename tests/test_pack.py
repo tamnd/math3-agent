@@ -162,6 +162,46 @@ def test_the_worker_gives_each_page_from_its_pack(tmp_path):
                              {"pack": "/vi/read/a1/ch/pack.txt", "key": "one"}, None, None]
 
 
+PREFIX_TEST = r"""
+const {Prefix} = await import(%s);
+const data = new Uint8Array(300000).map((_, i) => i %% 251);
+const plain = () => { let at = 0; return new ReadableStream({pull(c) {
+  if (at >= data.length) return c.close();
+  c.enqueue(data.slice(at, at + 1000)); at += 1000; }}); };
+const out = {};
+for (const [name, mk] of [["byob", () => new Response(data).body], ["plain", plain]]) {
+  const p = new Prefix(mk());
+  const ok = await p.fill(250000);
+  out[name] = {byob: p.byob, ok, same: p.buf.subarray(0, 250000).every((v, i) => v === i %% 251),
+               short: await new Prefix(mk()).fill(400000)};
+}
+const p = new Prefix(new Response(data).body);     // readAtLeast as Workers have it: one call fills the buffer
+let calls = 0;
+const r = p.r;
+r.readAtLeast = async (min, view) => { calls++; let got = 0, buf = view.buffer;
+  while (got < min) {
+    const res = await r.read(new Uint8Array(buf, view.byteOffset + got, view.byteLength - got));
+    buf = res.value.buffer;
+    if (res.done) break;
+    got += res.value.byteLength; }
+  return {done: got === 0, value: new Uint8Array(buf, view.byteOffset, got)}; };
+out.atLeast = {ok: await p.fill(200000), same: p.buf.subarray(0, 200000).every((v, i) => v === i %% 251), calls};
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_worker_reads_the_start_of_a_pack_into_one_buffer(tmp_path):
+    """Prefix: a BYOB reader (with readAtLeast on Workers, one call) or a plain reader fills one buffer; a stream
+    that ends first gives false."""
+    script = tmp_path / "p.mjs"
+    script.write_text(PREFIX_TEST % json.dumps("file://" + os.path.abspath(os.path.join(SITE, "worker.js"))))
+    out = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True, check=True).stdout)
+    assert out["byob"] == {"byob": True, "ok": True, "same": True, "short": False}
+    assert out["plain"] == {"byob": False, "ok": True, "same": True, "short": False}
+    assert out["atLeast"] == {"ok": True, "same": True, "calls": 1}
+
+
 def test_the_reader_loads_nav_js():
     assert 'meta[name="mhb-pack"]' in reader.NAV_SCRIPT and "pushState" in reader.NAV_SCRIPT
     assert 'out.join("\\n")' in reader.NAV_SCRIPT                  # a raw string: the script keeps its escapes
