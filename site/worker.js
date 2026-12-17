@@ -7,8 +7,9 @@
 // (/read/a1/ch/sec/) have no file of their own. This Worker reads the pack of the chapter and gives the page with the
 // same bytes and headers as the file had. Any other URL gets the 404 page.
 //
-// The pack: a first line "MHBPACK 1 <n>", then n bytes of JSON {"pages": {key: [offset, length, sha, full]}}, then
-// the pages one after the other. The key of the chapter page is "", the key of a section page is its folder name.
+// The pack: a first line "MHBPACK 1 <n>", then n bytes of JSON {"headers": {...}, "pages": {key: [offset, length,
+// sha, full]}}, then the pages one after the other. headers are those of _headers for each URL: the security headers
+// come from the response of the pack, else from there. The key of the chapter page is "", the key of a section page is its folder name.
 // The offset counts from the first byte after the JSON. sha is the start of the SHA-256 of the page, the ETag.
 
 const PAGE_HEADERS = ["content-security-policy", "strict-transport-security", "cross-origin-opener-policy",
@@ -57,7 +58,7 @@ async function readHead(reader) {
     }
     if (need >= 0 && buf.length >= start + need) {
       const head = JSON.parse(new TextDecoder().decode(buf.subarray(start, start + need)));
-      return {pages: head.pages || {}, rest: buf.subarray(start + need)};
+      return {pages: head.pages || {}, headers: head.headers || {}, rest: buf.subarray(start + need)};
     }
     const {value, done} = await reader.read();
     if (done) throw new Error("short pack");
@@ -158,7 +159,7 @@ export async function handle(request, env) {
   const [offset, length, sha] = page;
   const headers = new Headers();
   for (const name of PAGE_HEADERS) {
-    const v = r.headers.get(name);
+    const v = r.headers.get(name) || head.headers[name];
     if (v) headers.set(name, v);
   }
   const etag = `"${sha}"`;

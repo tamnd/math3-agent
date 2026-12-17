@@ -9,13 +9,14 @@ page of at least one section, the page of the chapter and the pages of its secti
 to public/_worker.js) gives each page from the pack at its own URL, with the same bytes; nav.js in the browser
 loads the pack of the chapter once and shows the next section with no new request.
 
-The pack: a first line "MHBPACK 1 <n>", then n bytes of JSON {"pages": {key: [offset, length, sha, full]}} with
-sorted keys, then the pages in the order of the keys. The key of the chapter page is "", the key of a section page
-is its folder name. The offset counts from the first byte after the JSON. sha is the first 16 hex digits of the
-SHA-256 of the page (the ETag), and full is 1 when the page has a script in its body (nav.js then loads it as a
-whole page). Each packed page gets <meta name="mhb-pack" content="<the URL path of the pack>"> in its head, which
-tells nav.js that the page is in a pack. The same pages give the same bytes, so a deploy uploads only the packs of
-the chapters that changed.
+The pack: a first line "MHBPACK 1 <n>", then n bytes of JSON {"headers": {...}, "pages": {key: [offset, length, sha,
+full]}} with sorted keys, then the pages in the order of the keys. headers are those that _headers sets on each URL
+(/*), as the security headers, which the Worker sends when the response of the pack lacks them. The key of the
+chapter page is "", the key of a section page is its folder name. The offset counts from the first byte after the
+JSON. sha is the first 16 hex digits of the SHA-256 of the page (the ETag), and full is 1 when the page has a script
+in its body (nav.js then loads it as a whole page). Each packed page gets <meta name="mhb-pack" content="<the URL
+path of the pack>"> in its head, which tells nav.js that the page is in a pack. The same pages give the same bytes,
+so a deploy uploads only the packs of the chapters that changed.
 
 The pages are not packed when MHB_PACK=0, or when wrangler.jsonc next to public/ names no Worker ("main"): with no
 Worker, the URL of a packed page would give 404. --force packs with no check of wrangler.jsonc. A chapter whose pack
@@ -74,15 +75,35 @@ def mark(page: bytes, pack_url: str) -> bytes:
     return page.replace(HEAD_END, tag + HEAD_END, 1)
 
 
-def build(pages: dict[str, bytes]) -> bytes:
-    """The bytes of a pack of these pages (key: bytes)."""
+def site_headers(public: Path) -> dict[str, str]:
+    """The headers that public/_headers sets on each URL (the rule /*), with names in lower case. The Worker sends
+    them with a page when the response of the pack lacks them."""
+    try:
+        lines = (public / "_headers").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    out, rule = {}, ""
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[0].isspace():
+            rule = line.strip()
+        elif rule == "/*" and ":" in line:
+            name, value = line.split(":", 1)
+            out[name.strip().lower()] = value.strip()
+    return out
+
+
+def build(pages: dict[str, bytes], headers: dict[str, str] | None = None) -> bytes:
+    """The bytes of a pack of these pages (key: bytes), with the headers of the site for each page."""
     index, data, at = {}, [], 0
     for key in sorted(pages):
         b = pages[key]
         index[key] = [at, len(b), hashlib.sha256(b).hexdigest()[:16], 1 if BODY_SCRIPT.search(b) else 0]
         data.append(b)
         at += len(b)
-    head = json.dumps({"pages": index}, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    head = json.dumps({"headers": headers or {}, "pages": index}, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode()
     return MAGIC + str(len(head)).encode() + b"\n" + head + b"".join(data)
 
 
@@ -103,7 +124,7 @@ def index(pack: bytes) -> dict[str, list]:
     return json.loads(pack[nl + 1:nl + 1 + n])["pages"]
 
 
-def pack_chapter(public: Path, ch: Path) -> tuple[int, int]:
+def pack_chapter(public: Path, ch: Path, headers: dict[str, str] | None = None) -> tuple[int, int]:
     """Pack one chapter. (pages packed, bytes of the pack); (0, 0) when it stays as it is."""
     pack_url = url_path(public, ch) + NAME
     files = {"": ch / "index.html"}
@@ -111,7 +132,7 @@ def pack_chapter(public: Path, ch: Path) -> tuple[int, int]:
         if (s / "index.html").is_file():
             files[s.name] = s / "index.html"
     pages = {k: mark(f.read_bytes(), pack_url) for k, f in files.items()}
-    data = build(pages)
+    data = build(pages, headers)
     if len(data) > MOST:
         return 0, 0
     tmp = ch / (NAME + ".tmp")
@@ -155,8 +176,9 @@ def main(argv: list[str]) -> int:
         print(f"pack: the pages are not packed ({why})", file=sys.stderr)
         return 0
     packs = pages = size = 0
+    headers = site_headers(public)
     for ch in chapters(public):
-        n, b = pack_chapter(public, ch)
+        n, b = pack_chapter(public, ch, headers)
         if n:
             packs, pages, size = packs + 1, pages + n, size + b
     print(f"pack: {pages} pages in {packs} packs of {size // 1024} KB; "

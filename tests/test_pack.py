@@ -44,6 +44,9 @@ def site(tmp_path, worker: bool = True):
         p = pub / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
+    (pub / "_headers").write_text("# the headers\n/*\n  X-Frame-Options: DENY\n"
+                                  "  Content-Security-Policy: default-src 'self'\n\n"
+                                  "/fonts/*\n  Cache-Control: immutable\n")
     conf = {"name": "math3", "assets": {"directory": "./public", "binding": "ASSETS"}}
     if worker:
         conf["main"] = "public/_worker.js"
@@ -69,6 +72,8 @@ def test_a_chapter_with_sections_goes_into_one_pack(tmp_path):
     assert (pub / "read/a1/index.html").exists() and (pub / "index.html").exists()
     assert set(PACK.read((pub / "vi/read/a1/ch/pack.txt").read_bytes())) == {"", "one"}
     assert b'content="/vi/read/a1/ch/pack.txt"' in PACK.read((pub / "vi/read/a1/ch/pack.txt").read_bytes())["one"]
+    assert json.loads(pack[pack.index(b"\n") + 1:pack.index(b"\n") + 1 + int(pack[10:pack.index(b"\n")])])[
+        "headers"] == {"x-frame-options": "DENY", "content-security-policy": "default-src 'self'"}
     assert PACK.main([str(pub)]) == 0                              # a second run changes nothing
     assert (pub / "read/a1/ch/pack.txt").read_bytes() == pack
 
@@ -138,6 +143,7 @@ def test_the_worker_gives_each_page_from_its_pack(tmp_path):
     assert two["status"] == 200 and two["body"] == pages["two"].decode()
     assert two["headers"]["content-type"] == "text/html; charset=utf-8" and two["headers"]["etag"] == f'"{sha}"'
     assert two["headers"]["content-security-policy"] == "default-src 'none'" and "x-robots-tag" not in two["headers"]
+    assert two["headers"]["x-frame-options"] == "DENY" and "cache-control" in two["headers"]   # from _headers
     assert out["vi"]["body"].startswith("<!doctype html>") and "Một" in out["vi"]["body"]
     assert out["slash"]["status"] == 307 and out["slash"]["headers"]["location"] == "/read/a1/ch/one/?q=1"
     assert out["index"]["status"] == 307 and out["index"]["headers"]["location"] == "/read/a1/ch/one/"
