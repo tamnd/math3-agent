@@ -202,17 +202,19 @@ NAV_SCRIPT = r"""// made by mhb/reader.py of tamnd/math3-agent: the pages of a c
     var main = document.getElementById("main");
     if (main) {
       if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
+      main.style.outline = "none";          // the focus is for screen readers, not a ring around the page
       main.focus({preventScroll: true});
     }
     here = location.pathname;
     document.dispatchEvent(new CustomEvent("mhb:page", {detail: {key: k}}));
   }
 
+  // as a new page does: a jump, not the smooth scroll of the CSS
   function goTo(hash, y) {
     var id = hash ? decodeURIComponent(hash.slice(1)) : "";
     var target = id && document.getElementById(id);
-    if (target) target.scrollIntoView();
-    else window.scrollTo(0, y || 0);
+    if (target) target.scrollIntoView({behavior: "instant"});
+    else window.scrollTo({top: y || 0, left: 0, behavior: "instant"});
   }
 
   function remember() {

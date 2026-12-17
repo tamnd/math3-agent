@@ -47,7 +47,7 @@ def site(tmp_path, worker: bool = True):
     (pub / "_headers").write_text("# the headers\n/*\n  X-Frame-Options: DENY\n"
                                   "  Content-Security-Policy: default-src 'self'\n\n"
                                   "/fonts/*\n  Cache-Control: immutable\n")
-    conf = {"name": "math3", "assets": {"directory": "./public", "binding": "ASSETS"}}
+    conf = {"name": "math3", "assets": {"directory": "./public", "binding": "ASSETS", "not_found_handling": "none"}}
     if worker:
         conf["main"] = "public/_worker.js"
     (tmp_path / "wrangler.jsonc").write_text(json.dumps(conf))
@@ -92,6 +92,12 @@ def test_no_pack_without_a_worker_or_with_mhb_pack_0(tmp_path, monkeypatch):
     assert (pub / "read/a1/ch/one/index.html").exists() and not (pub / "read/a1/ch/pack.txt").exists()
     PACK.main(["--force", str(pub)])
     assert (pub / "read/a1/ch/pack.txt").exists()
+    pub, _ = site(tmp_path / "c")           # Cloudflare would give each packed page the 404 page
+    conf = tmp_path / "c" / "wrangler.jsonc"
+    conf.write_text(conf.read_text().replace('"none"', '"404-page"'))
+    assert "needs \"none\"" in PACK.wanted(pub)
+    PACK.main([str(pub)])
+    assert not (pub / "read/a1/ch/pack.txt").exists()
     monkeypatch.setenv("MHB_PACK", "0")
     pub, _ = site(tmp_path / "b")
     PACK.main([str(pub)])

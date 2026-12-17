@@ -158,6 +158,9 @@ def wanted(public: Path, force: bool = False) -> str:
         return f"no {conf}"
     if not re.search(r'"main"\s*:', text):
         return f"{conf} names no Worker (main)"
+    m = re.search(r'"not_found_handling"\s*:\s*"([^"]*)"', text)
+    if m and m.group(1) != "none":     # Cloudflare gives a navigation with no file the 404 page, not the Worker
+        return f'{conf} has "not_found_handling": "{m.group(1)}", and a packed page needs "none"'
     return ""
 
 

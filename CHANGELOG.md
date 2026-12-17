@@ -4,6 +4,22 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.29] - 2026-12-17
+
+### Changed
+
+- The pages of a chapter of the web reader go into one file, `read/<code>/<chapter>/pack.txt` (and `/vi/read/...`): the page of the chapter and the page of each of its sections. A first line `MHBPACK 1 <n>`, an index of n bytes of JSON (the offset, the length, the start of the SHA-256 and a flag of each page) and then the pages. `site/pack.py` packs `public/` after the checks, in `site/deploy.sh` and in the deploy step of `mhb publish`. A chapter with no section pages stays a file. An unchanged chapter gives a pack with the same bytes, so wrangler uploads only the packs that changed.
+- Each page URL works as before: a URL with no static file goes to a Worker (`site/worker.js`, copied to `public/_worker.js`), which reads the pack of the chapter and gives the page with the same bytes, the security headers of `_headers`, an ETag (and 304), HEAD, and the 307 of `/x` and `/x/index.html` to `/x/`. Other URLs get the 404 page from the Worker: `wrangler.jsonc` of tamnd/math3 has `"not_found_handling": "none"`, because with `"404-page"` Cloudflare gives a navigation with no file the 404 page and does not run the Worker. `pack.py` packs nothing with another value. A request of a static file runs no Worker code and does not count against the 100,000 requests a day of Workers Free. Workers static assets do not give 206 to a Range request (they give 200 and the whole file), so the Worker reads the pack from the start and stops after the page.
+- `nav.js` in each page of the reader loads the pack of the chapter when the browser is idle. A click on a link to another page of that chapter then shows the page from the pack, with no new request: it puts the parts of the new page in place, sets the title, the description, the canonical and language links and the lang, and keeps the back and forward buttons and the `#anchors` working. A page with a script, a page of another build, or a click with a key held goes to the server as before. With no JavaScript, each link is a normal link.
+
+### Added
+
+- `mhb publish` reads the Worker requests of today from the Cloudflare analytics before the deploy. Over 50,000 (`MHB_WORKER_WARN`) it warns. Over 80,000 (`MHB_WORKER_MAX`) it deploys each page as a file of its own (`MHB_PACK=0`), so no page needs the Worker. `mhb publish --worker-requests` gives the count. The verify step also fetches a page from a pack and compares its bytes.
+- The hourly run with nothing new also reads the Worker requests: over `MHB_WORKER_MAX` with packs live it deploys the site of the last release with no packs, and the next day, with `MHB_WORKER_WARN` or fewer, with packs again. `hourly.pack` keeps the choice of the last deploy.
+- Before it builds, the hourly run reads the free space of `/System/Volumes/Data` (`MHB_HOURLY_DISK`). With less than 6 GB (`MHB_HOURLY_MIN_FREE_GB`) it builds nothing, writes `skip: low disk` to `status.tsv` and opens the issue "Hourly release low disk", or adds a comment to it. The next run with enough space closes it. The 07:10 run of 2026-12-17 failed when the disk was full.
+- At the end of a run that is not a dry run, `mhb publish` removes `handbook/.cache/release/` (967 MB for v0.1.20; the books are copies of the books store) and, after a deploy, the site in `site/public/` and `site/site/`.
+- On macOS a figure that comes from the figure store, or goes into it, is an APFS clone of the file, so the clone of the handbook takes no new space for it. Before, `handbook/.cache/figs/` of the publish state kept 742 MB of copies.
+
 ## [0.2.28] - 2026-12-17
 
 ### Changed
@@ -486,7 +502,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.28...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.29...HEAD
+
+[0.2.29]: https://github.com/tamnd/math3-agent/compare/v0.2.28...v0.2.29
 
 [0.2.28]: https://github.com/tamnd/math3-agent/compare/v0.2.27...v0.2.28
 
