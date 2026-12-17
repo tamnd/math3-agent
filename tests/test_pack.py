@@ -162,6 +162,56 @@ def test_the_worker_gives_each_page_from_its_pack(tmp_path):
                              {"pack": "/vi/read/a1/ch/pack.txt", "key": "one"}, None, None]
 
 
+def test_a_large_chapter_goes_into_parts(tmp_path, monkeypatch):
+    """Over MHB_PACK_PART bytes of pages, a chapter is in parts; pack.txt names the part of each other page. A chapter
+    under the limit has no "parts", so its pack keeps the bytes it had."""
+    pub, files = site(tmp_path)
+    monkeypatch.setenv("MHB_PACK_PART", "1")          # one page in each part
+    PACK.main([str(pub)])
+    ch = pub / "read/a1/ch"
+    assert sorted(p.name for p in ch.glob("pack*.txt")) == ["pack-2.txt", "pack-3.txt", "pack.txt"]
+    first = (ch / "pack.txt").read_bytes()
+    assert set(PACK.index(first)) == {""} and PACK.parts(first) == {"one": "pack-2.txt", "two": "pack-3.txt"}
+    third = (ch / "pack-3.txt").read_bytes()
+    assert set(PACK.read(third)) == {"two"} and not PACK.parts(third)
+    mark = '<meta name="mhb-pack" content="/read/a1/ch/pack.txt">\n</head>'
+    assert PACK.read((ch / "pack-2.txt").read_bytes())["one"].decode() == files["read/a1/ch/one/index.html"].replace(
+        "</head>", mark)
+    assert PACK.split({"a": b"x" * 5, "b": b"x" * 5, "c": b"x" * 20, "d": b"x"}, 10) == [["a", "b"], ["c"], ["d"]]
+    monkeypatch.setenv("MHB_PACK_PART", str(1 << 20))
+    pub2, _ = site(tmp_path / "b")
+    PACK.main([str(pub2)])
+    assert not PACK.parts((pub2 / "read/a1/ch/pack.txt").read_bytes())
+    assert not (pub2 / "read/a1/ch/pack-2.txt").exists()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_worker_reads_the_part_of_a_page(tmp_path, monkeypatch):
+    pub, files = site(tmp_path)
+    monkeypatch.setenv("MHB_PACK_PART", "1")
+    PACK.main([str(pub)])
+    ch = pub / "read/a1/ch"
+    sha = PACK.index((ch / "pack-3.txt").read_bytes())["two"][2]
+    script = tmp_path / "t.mjs"
+    script.write_text(NODE_TEST % json.dumps("file://" + os.path.abspath(os.path.join(SITE, "worker.js"))))
+    asks = [["chapter", "/read/a1/ch/"], ["one", "/read/a1/ch/one/"], ["two", "/read/a1/ch/two/"],
+            ["etag", "/read/a1/ch/two/", {"headers": {"if-none-match": f'"{sha}"'}}],
+            ["slash", "/read/a1/ch/two"], ["none", "/read/a1/ch/three/"], ["part", "/read/a1/ch/pack-2.txt/"]]
+    r = subprocess.run(["node", str(script), str(pub), json.dumps(asks)], capture_output=True, text=True, check=True)
+    out = json.loads(r.stdout)
+    for k, rel in (("chapter", "read/a1/ch/index.html"), ("one", "read/a1/ch/one/index.html"),
+                   ("two", "read/a1/ch/two/index.html")):
+        assert out[k]["status"] == 200, k
+        assert out[k]["body"] == files[rel].replace(
+            "</head>", '<meta name="mhb-pack" content="/read/a1/ch/pack.txt">\n</head>'), k
+    assert out["two"]["headers"]["etag"] == f'"{sha}"' and out["two"]["headers"]["x-frame-options"] == "DENY"
+    assert out["etag"]["status"] == 304
+    assert out["slash"]["status"] == 307 and out["slash"]["headers"]["location"] == "/read/a1/ch/two/"
+    assert out["none"]["status"] == 404 and out["part"]["status"] == 404
+    path, sha2 = publish.packed_page(str(pub), ["/read/a1/ch/"])
+    assert (path, sha2) == ("/read/a1/ch/two/", sha)
+
+
 PREFIX_TEST = r"""
 const {Prefix} = await import(%s);
 const data = new Uint8Array(300000).map((_, i) => i %% 251);

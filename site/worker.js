@@ -11,6 +11,9 @@
 // sha, full]}}, then the pages one after the other. headers are those of _headers for each URL: the security headers
 // come from the response of the pack, else from there. The key of the chapter page is "", the key of a section page is its folder name.
 // The offset counts from the first byte after the JSON. sha is the start of the SHA-256 of the page, the ETag.
+// A chapter of more than 1 MiB of pages is in parts (pack.txt, pack-2.txt, ...), and pack.txt has "parts": {key: file}
+// for each page in another part. The Worker then reads the head of pack.txt and that part, never more than one part
+// of pages: the CPU time goes up with the bytes read before the page.
 
 const PAGE_HEADERS = ["content-security-policy", "strict-transport-security", "cross-origin-opener-policy",
   "permissions-policy", "referrer-policy", "x-content-type-options", "x-frame-options"];
@@ -105,7 +108,30 @@ async function readHead(p) {
   if (!(need > 0 && need < MOST_HEAD)) throw new Error("bad pack header");
   if (!(await p.fill(nl + 1 + need))) throw new Error("short pack");
   const head = JSON.parse(new TextDecoder().decode(p.buf.subarray(nl + 1, nl + 1 + need)));
-  return {pages: head.pages || {}, headers: head.headers || {}, data: nl + 1 + need};
+  return {pages: head.pages || {}, headers: head.headers || {}, parts: head.parts || {}, data: nl + 1 + need};
+}
+
+// The response of a pack file and its head, or null when it has no such file.
+async function openPack(env, url, file) {
+  const at = new URL(url);
+  at.pathname = file;
+  at.search = "";
+  const r = await env.ASSETS.fetch(new Request(at, {method: "GET"}));
+  if (r.status !== 200 || !r.body) {
+    if (r.body) r.body.cancel().catch(() => {});
+    return null;
+  }
+  const reader = new Prefix(r.body);
+  try {
+    return {r, reader, head: await readHead(reader)};
+  } catch (e) {
+    reader.cancel();
+    throw e;
+  }
+}
+
+function has(o, k) {
+  return !!o && Object.prototype.hasOwnProperty.call(o, k);
 }
 
 export async function handle(request, env) {
@@ -125,23 +151,21 @@ export async function handle(request, env) {
   const where = locate(path);
   if (!where) return notFound(request, env);
 
-  const packUrl = new URL(url);
-  packUrl.pathname = where.pack;
-  packUrl.search = "";
-  const r = await env.ASSETS.fetch(new Request(packUrl, {method: "GET"}));
-  if (r.status !== 200 || !r.body) {
-    if (r.body) r.body.cancel().catch(() => {});
-    return notFound(request, env);
-  }
-  const reader = new Prefix(r.body);
-  let head;
+  let pack;
   try {
-    head = await readHead(reader);
+    pack = await openPack(env, url, where.pack);
+    if (pack && !has(pack.head.pages, where.key) && has(pack.head.parts, where.key)) {
+      const file = pack.head.parts[where.key];
+      pack.reader.cancel();
+      pack = /^pack-\d+\.txt$/.test(file) ? await openPack(env, url, where.pack.replace(/[^/]*$/, file)) : null;
+      if (!pack) return new Response("The page cannot be read now.\n", {status: 500});
+    }
   } catch (e) {
-    reader.cancel();
     return new Response("The page cannot be read now.\n", {status: 500});
   }
-  const page = Object.prototype.hasOwnProperty.call(head.pages, where.key) ? head.pages[where.key] : null;
+  if (!pack) return notFound(request, env);
+  const {r, reader, head} = pack;
+  const page = has(head.pages, where.key) ? head.pages[where.key] : null;
   if (!page) {
     reader.cancel();
     return notFound(request, env);

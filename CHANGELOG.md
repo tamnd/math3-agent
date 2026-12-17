@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.33] - 2026-12-17
+
+### Changed
+
+- A chapter of the reader with more than 1 MiB of pages (`MHB_PACK_PART`, in bytes) goes into parts: `pack.txt`, `pack-2.txt` and so on, each with 1 MiB of pages or less, in the order of their keys. The head of `pack.txt` has `"parts"`, the file of each page in another part. The Worker reads the head of `pack.txt` and then only the part of the page, so it reads at most 1 MiB before a page. With one buffer (0.2.31), the last page of the largest pack (4.2 MB, 4.1 MB before the page) still took 6.8 ms of CPU time at p50 and 12.1 ms at p99, over the 10 ms of Workers Free. `nav.js` loads all the parts of the chapter when the browser is idle. A chapter under the limit has the same pack as before.
+
 ## [0.2.32] - 2026-12-17
 
 ### Fixed
@@ -527,7 +533,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.32...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.33...HEAD
+
+[0.2.33]: https://github.com/tamnd/math3-agent/compare/v0.2.32...v0.2.33
 
 [0.2.32]: https://github.com/tamnd/math3-agent/compare/v0.2.31...v0.2.32
 

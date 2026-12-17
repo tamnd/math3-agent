@@ -5,12 +5,17 @@
 
 For each chapter folder of the reader (read/<volume>/<chapter>/ and <lang>/read/<volume>/<chapter>/) that has the
 page of at least one section, the page of the chapter and the pages of its sections go into
-<chapter>/pack.txt, and their index.html files are removed. The Worker of the site (worker.js, which build.sh copies
+<chapter>/pack.txt, and their index.html files are removed. When the pages are more than PART bytes (MHB_PACK_PART,
+1 MiB), they go into parts: pack.txt, pack-2.txt, pack-3.txt and so on, each of PART bytes of pages or less (a page
+larger than PART is a part of its own). The CPU time of the Worker goes up with the bytes it reads before the page,
+so it reads at most one part. The Worker of the site (worker.js, which build.sh copies
 to public/_worker.js) gives each page from the pack at its own URL, with the same bytes; nav.js in the browser
 loads the pack of the chapter once and shows the next section with no new request.
 
 The pack: a first line "MHBPACK 1 <n>", then n bytes of JSON {"headers": {...}, "pages": {key: [offset, length, sha,
-full]}} with sorted keys, then the pages in the order of the keys. headers are those that _headers sets on each URL
+full]}, "parts": {key: file}} with sorted keys, then the pages in the order of the keys. The pages go into the parts
+in the order of their keys. Only pack.txt has "parts": the file name of the part (as "pack-2.txt") of each page that
+is not in pack.txt. headers are those that _headers sets on each URL
 (/*), as the security headers, which the Worker sends when the response of the pack lacks them. The key of the
 chapter page is "", the key of a section page is its folder name. The offset counts from the first byte after the
 JSON. sha is the first 16 hex digits of the SHA-256 of the page (the ETag), and full is 1 when the page has a script
@@ -37,6 +42,7 @@ from pathlib import Path
 MAGIC = b"MHBPACK 1 "
 MOST = 20 * 1024 * 1024      # Cloudflare takes static files of at most 25 MiB
 NAME = "pack.txt"
+PART = 1 << 20
 LANG = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]+)?$")
 BODY_SCRIPT = re.compile(rb"<body\b.*<script\b", re.S | re.I)
 HEAD_END = b"</head>"
@@ -94,15 +100,46 @@ def site_headers(public: Path) -> dict[str, str]:
     return out
 
 
-def build(pages: dict[str, bytes], headers: dict[str, str] | None = None) -> bytes:
-    """The bytes of a pack of these pages (key: bytes), with the headers of the site for each page."""
+def part_size() -> int:
+    try:
+        return max(1, int(os.environ.get("MHB_PACK_PART", "") or PART))
+    except ValueError:
+        return PART
+
+
+def part_name(i: int) -> str:
+    """The file of part i (from 0): pack.txt, pack-2.txt, ..."""
+    return NAME if i == 0 else f"pack-{i + 1}.txt"
+
+
+def split(pages: dict[str, bytes], most: int) -> list[list[str]]:
+    """The keys of each part, in the order of the keys: a part takes pages while it has `most` bytes or less."""
+    out: list[list[str]] = []
+    size = 0
+    for key in sorted(pages):
+        n = len(pages[key])
+        if not out or (out[-1] and size + n > most):
+            out.append([])
+            size = 0
+        out[-1].append(key)
+        size += n
+    return out
+
+
+def build(pages: dict[str, bytes], headers: dict[str, str] | None = None,
+          parts: dict[str, str] | None = None) -> bytes:
+    """The bytes of a pack of these pages (key: bytes), with the headers of the site for each page, and for pack.txt
+    the part (a file name) of each page of the chapter in another part."""
     index, data, at = {}, [], 0
     for key in sorted(pages):
         b = pages[key]
         index[key] = [at, len(b), hashlib.sha256(b).hexdigest()[:16], 1 if BODY_SCRIPT.search(b) else 0]
         data.append(b)
         at += len(b)
-    head = json.dumps({"headers": headers or {}, "pages": index}, sort_keys=True, separators=(",", ":"),
+    head = {"headers": headers or {}, "pages": index}
+    if parts:
+        head["parts"] = parts
+    head = json.dumps(head, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False).encode()
     return MAGIC + str(len(head)).encode() + b"\n" + head + b"".join(data)
 
@@ -118,31 +155,45 @@ def read(pack: bytes) -> dict[str, bytes]:
     return {k: data[v[0]:v[0] + v[1]] for k, v in head["pages"].items()}
 
 
-def index(pack: bytes) -> dict[str, list]:
+def head(pack: bytes) -> dict:
     nl = pack.index(b"\n")
     n = int(pack[len(MAGIC):nl])
-    return json.loads(pack[nl + 1:nl + 1 + n])["pages"]
+    return json.loads(pack[nl + 1:nl + 1 + n])
 
 
-def pack_chapter(public: Path, ch: Path, headers: dict[str, str] | None = None) -> tuple[int, int]:
-    """Pack one chapter. (pages packed, bytes of the pack); (0, 0) when it stays as it is."""
+def index(pack: bytes) -> dict[str, list]:
+    return head(pack)["pages"]
+
+
+def parts(pack: bytes) -> dict[str, str]:
+    """The part of each page in another part, from the head of pack.txt."""
+    return head(pack).get("parts", {})
+
+
+def pack_chapter(public: Path, ch: Path, headers: dict[str, str] | None = None,
+                 most: int | None = None) -> tuple[int, int, int]:
+    """Pack one chapter into parts of at most `most` bytes of pages. (pages packed, bytes of the parts, parts);
+    (0, 0, 0) when it stays as it is."""
     pack_url = url_path(public, ch) + NAME
     files = {"": ch / "index.html"}
     for s in sorted(p for p in ch.iterdir() if p.is_dir()):
         if (s / "index.html").is_file():
             files[s.name] = s / "index.html"
     pages = {k: mark(f.read_bytes(), pack_url) for k, f in files.items()}
-    data = build(pages, headers)
-    if len(data) > MOST:
-        return 0, 0
-    tmp = ch / (NAME + ".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, ch / NAME)
+    groups = split(pages, most or part_size())
+    where = {k: part_name(i) for i, keys in enumerate(groups) for k in keys if i}
+    datas = [build({k: pages[k] for k in keys}, headers, where if i == 0 else None) for i, keys in enumerate(groups)]
+    if any(len(d) > MOST for d in datas):
+        return 0, 0, 0
+    for i, data in enumerate(datas):
+        tmp = ch / (part_name(i) + ".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, ch / part_name(i))
     for k, f in files.items():
         f.unlink()
         if k and not any(f.parent.iterdir()):
             f.parent.rmdir()
-    return len(files), len(data)
+    return len(files), sum(len(d) for d in datas), len(datas)
 
 
 def wanted(public: Path, force: bool = False) -> str:
@@ -178,14 +229,15 @@ def main(argv: list[str]) -> int:
     if why:
         print(f"pack: the pages are not packed ({why})", file=sys.stderr)
         return 0
-    packs = pages = size = 0
+    packs = files = pages = size = 0
     headers = site_headers(public)
+    most = part_size()
     for ch in chapters(public):
-        n, b = pack_chapter(public, ch, headers)
+        n, b, k = pack_chapter(public, ch, headers, most)
         if n:
-            packs, pages, size = packs + 1, pages + n, size + b
-    print(f"pack: {pages} pages in {packs} packs of {size // 1024} KB; "
-          f"{max(0, pages - packs)} fewer static files", file=sys.stderr)
+            packs, files, pages, size = packs + 1, files + k, pages + n, size + b
+    print(f"pack: {pages} pages in {packs} packs ({files} files of at most {most // 1024} KB of pages) of "
+          f"{size // 1024} KB; {max(0, pages - files)} fewer static files", file=sys.stderr)
     return 0
 
 

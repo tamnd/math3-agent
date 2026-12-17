@@ -103,11 +103,12 @@ NAV_SCRIPT = r"""// made by mhb/reader.py of tamnd/math3-agent: the pages of a c
   if (net && (net.saveData || /(^|-)2g$/.test(net.effectiveType || ""))) return;
   var packUrl = new URL(meta.getAttribute("content"), location.href);
   var base = packUrl.pathname.replace(/[^/]*$/, "");
-  var pack = null;
+  var pack = null;      // {key: {bytes, start, e}} of the pages loaded so far
   var here = location.pathname;
 
-  function load() {
-    fetch(packUrl.href).then(function (r) {
+  // one file of the pack: its head, and its pages into `pack`
+  function part(href) {
+    return fetch(href).then(function (r) {
       if (!r.ok) throw new Error("pack " + r.status);
       return r.arrayBuffer();
     }).then(function (buf) {
@@ -118,7 +119,26 @@ NAV_SCRIPT = r"""// made by mhb/reader.py of tamnd/math3-agent: the pages of a c
       if (!m) throw new Error("not a pack");
       var n = +m[1];
       var head = JSON.parse(new TextDecoder().decode(bytes.subarray(nl + 1, nl + 1 + n)));
-      pack = {bytes: bytes, start: nl + 1 + n, pages: head.pages || {}};
+      var pages = head.pages || {};
+      pack = pack || {};
+      for (var k in pages) {
+        if (Object.prototype.hasOwnProperty.call(pages, k)) pack[k] = {bytes: bytes, start: nl + 1 + n, e: pages[k]};
+      }
+      return head;
+    });
+  }
+
+  // pack.txt, then the other parts of a large chapter (pack-2.txt, ...), each one file
+  function load() {
+    part(packUrl.href).then(function (head) {
+      var files = {};
+      for (var k in head.parts || {}) {
+        var f = head.parts[k];
+        if (/^pack-\d+\.txt$/.test(f)) files[f] = 1;
+      }
+      Object.keys(files).forEach(function (f) {
+        part(new URL(f, packUrl.href).href).catch(function () {});
+      });
     }).catch(function () { pack = null; });
   }
 
@@ -132,11 +152,11 @@ NAV_SCRIPT = r"""// made by mhb/reader.py of tamnd/math3-agent: the pages of a c
   }
 
   function page(k) {
-    if (!pack || !Object.prototype.hasOwnProperty.call(pack.pages, k)) return null;
-    var e = pack.pages[k];
+    if (!pack || !Object.prototype.hasOwnProperty.call(pack, k)) return null;
+    var p = pack[k], e = p.e;
     if (e[3]) return null;
-    var at = pack.start + e[0];
-    return new DOMParser().parseFromString(new TextDecoder().decode(pack.bytes.subarray(at, at + e[1])), "text/html");
+    var at = p.start + e[0];
+    return new DOMParser().parseFromString(new TextDecoder().decode(p.bytes.subarray(at, at + e[1])), "text/html");
   }
 
   // the files of the site that a page loads: a page that loads others is loaded as a whole page

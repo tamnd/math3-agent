@@ -804,7 +804,8 @@ def pack_choice(run: Run, requests: int | None) -> bool:
 
 def packed_page(public: str, pages: list[str]) -> tuple[str, str]:
     """A page in a pack to check after the deploy: the last page of the pack of the first of `pages` that is in a
-    pack, else of the first pack. (URL path, first 16 hex digits of the SHA-256 of its bytes), or ("", "")."""
+    pack, else of the first pack, which is in the last part of a pack in parts. (URL path, first 16 hex digits of the
+    SHA-256 of its bytes), or ("", "")."""
     from . import website
     pk = website.pack_module()
     packs = [stamp_pack(public, p) for p in pages]
@@ -814,8 +815,12 @@ def packed_page(public: str, pages: list[str]) -> tuple[str, str]:
     if not packs:
         return "", ""
     with open(packs[0], "rb") as f:
-        index = pk.index(f.read())
-    key = sorted(index)[-1]
+        first = f.read()
+    index, parts = pk.index(first), pk.parts(first)
+    key = sorted([*index, *parts])[-1]
+    if key in parts:
+        with open(os.path.join(os.path.dirname(packs[0]), os.path.basename(parts[key])), "rb") as f:
+            index = pk.index(f.read())
     folder = "/" + os.path.relpath(os.path.dirname(packs[0]), public).replace(os.sep, "/") + "/"
     return folder + (f"{key}/" if key else ""), index[key][2]
 
