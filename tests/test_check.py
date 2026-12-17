@@ -134,6 +134,32 @@ def test_volumes_and_link_sections(handbook):
     assert "refers to a Link section" in got[0].msg and "Y9" in got[1].msg
 
 
+def test_prerequisites_are_read_first_wherever_they_stand_in_the_series(handbook):
+    # the series puts Y2 before Y1 (shelf order), but Y2 needs Y1, so Y1 is read first and Y2 may use its concepts
+    series = "title: Math 3.0\nauthor: Duc-Tam Nguyen\nlicense: CC BY-NC-SA 4.0\nvolumes: [Y2, Y1]\n"
+    root = handbook({"content/series.yaml": series, Y2SEC: page("Two sets", "Two [[set|sets]] put together.")})
+    assert found(root) == []
+    # within one volume the order still counts: Y1 uses [[pair]] in its opening, before the home of pair
+    extra = {"content/series.yaml": series,
+             CONCEPTS: SET + "- id: pair\n  term: pair\n  home: Y1/01-small-numbers/02-pairs\n",
+             Y1CH: "title: Small numbers\nbudget: 10\nconcepts: [set, pair]\n",
+             PAIRS: page("Pairs", "A **pair** has two things."),
+             Y1IDX: page("Small numbers", "::: figure fig:dots {fig=y1-dots}\nThree dots.\n:::\n\nYou count the "
+                         "dots of @fig:dots and make a [[pair]]. At the end you can:\n\n- count;\n- make pairs."),
+             Y2SEC: page("Two sets", "Two [[set|sets]] make a [[pair]].")}
+    got = check(Book(handbook(extra)))
+    assert [(d.code, d.path, d.line) for d in got] == [("C003", Y1IDX, 9)]
+    # the other way round: Y1 does not need Y2, so a concept of Y2 is C006 wherever Y2 stands
+    extra = {CONCEPTS: SET + "- id: sum\n  term: sum\n  home: Y2/01-sums/01-two-sets\n",
+             "content/Y2-adding/01-sums/chapter.yaml": "title: Sums\nbudget: 10\nconcepts: [sum]\n",
+             Y2SEC: page("Two sets", "A **sum** puts two sets together."),
+             PAIRS: page("Pairs", "A pair is not a [[sum]].")}
+    for order in ("[Y1, Y2]", "[Y2, Y1]"):
+        series_o = series.replace("[Y2, Y1]", order)
+        got = check(Book(handbook({**extra, "content/series.yaml": series_o})))
+        assert [d.code for d in got] == ["C006"]
+
+
 # ------------------------------------------------------------------ notation
 REGISTRY = """
 - latex: '\\mathbb{N}'

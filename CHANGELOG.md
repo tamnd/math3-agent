@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.36] - 2026-12-17
+
+### Changed
+
+- C003 compares the place of a `[[id]]` with the place of its home only when the home is in the same volume. A concept of a volume in the prerequisite closure of the volume of the text counts as read first, wherever that volume stands in series.yaml. series.yaml is in shelf order, so F6 Category Theory comes before its prerequisites A4 and G1, and every `[[group]]` or `[[ring]]` in F6 was a C003 fault. A concept of a volume that is not a prerequisite is still C006, and a use before the home in the same volume is still C003.
+
 ## [0.2.35] - 2026-12-17
 
 ### Changed
@@ -550,7 +556,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.35...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.36...HEAD
+
+[0.2.36]: https://github.com/tamnd/math3-agent/compare/v0.2.35...v0.2.36
 
 [0.2.35]: https://github.com/tamnd/math3-agent/compare/v0.2.34...v0.2.35
 

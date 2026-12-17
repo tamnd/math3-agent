@@ -511,14 +511,16 @@ class Converter:
             return text
         link = self._link[0] if self._link else []
         if not forward:
-            # a Link section may use the concepts of its volume wherever that volume stands in the series
+            # a Link section may use the concepts of its volume wherever that volume stands in the series. A
+            # prerequisite is read first wherever it stands on the shelf (F6 comes before A4 and G1 in series.yaml),
+            # so the order of the places counts only within the volume.
             if h.volume in link:
                 pass
             elif h.volume not in self.allowed:
                 self.fault(i, "C006", f"the concept {cid} has its home in {h.volume}, which is not a prerequisite of "
                            f"{self.volume.code}", f"add {h.volume} to the prerequisites, or put the text in a Link "
                            f"section: ## Title {{#sec:... link={h.volume}}}")
-            elif h.place > self.place and h.volume in self.codes:
+            elif h.volume == self.volume.code and h.place > self.place and h.volume in self.codes:
                 self.fault(i, "C003", f"the concept {cid} is used before its home {c.home_key}",
                            f"mark the reference forward: [[{cid}>]]")
         if plain or self.collect:

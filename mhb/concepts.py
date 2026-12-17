@@ -16,13 +16,15 @@ Each file is a list of concepts:
 section file without `.md`. A home with only a chapter folder, or with `index`, is the opening of the chapter. A
 concept with no home yet is a promise: the text can name it only with a forward reference `[[id>]]` (C009).
 
-The registry gives the reading order of the homes: the order of the volumes in series.yaml, then the chapters of
-the volume, then the sections, with the opening (index.md) before the first section. The checks of the text (md.py)
-compare the place of each `[[id]]` with the place of its home (C003), and each bold term with the concepts homed in
-its section (C001). This module checks the registry itself: the fields (S003), the ids that `prerequisites` names
-and the cycles of the graph (C005), and that each home is a section of the book (C002). The older name `requires`
-is read as `prerequisites`. `first_met` names the school volume where the reader meets the idea first, when the home
-is in a university volume.
+The registry gives the reading order of the homes: the order of the volumes in series.yaml, then the chapters of the
+volume, then the sections, with the opening (index.md) before the first section. The checks of the text (md.py) compare
+the place of each `[[id]]` with the place of its home in the same volume (C003), and each bold term with the concepts
+homed in its section (C001). A concept of another volume is fine when that volume is in the prerequisite closure of the
+volume of the text, wherever it stands in series.yaml (series.yaml is in shelf order, and F6 needs A4 and G1, which come
+after it); otherwise it is C006. This module checks the registry itself: the fields (S003), the ids that `prerequisites`
+names and the cycles of the graph (C005), and that each home is a section of the book (C002). The older name `requires`
+is read as `prerequisites`. `first_met` names the school volume where the reader meets the idea first, when the home is
+in a university volume.
 """
 
 from __future__ import annotations
