@@ -89,3 +89,13 @@ def test_appendix_groups_the_rows(handbook):
     assert latin < md.index("| $a$ | the radius | [1](#sec-pairs) |") < md.index("$\\mathbf{p}$") < greek
     assert greek < md.index("| $\\alpha$ | an angle |") < other < md.index("$\\partial F$")
     assert md.count("the radius") == 1
+
+
+def test_a_bar_command_is_the_bar():
+    """S011 asks a table for \\lvert and \\rvert, so the symbol of the table is the |x| of the text."""
+    assert notation.norm_math(r"\lvert x\rvert_p") == notation.norm_math("|x|_p") == "|x|_p"
+    assert notation.norm_math(r"T\rvert_U") == notation.norm_math("T|_{U}")
+    assert notation.norm_math(r"a \mid b") == "a|b"
+    assert notation.norm_math(r"\lVert v \rVert") == notation.norm_math(r"\Vert v\Vert") == r"\|v\|"
+    assert notation.norm_math(r"\vartheta") == r"\vartheta"
+    assert notation.symbols(r"$\lvert x\rvert_p$") == ["|x|_p"]

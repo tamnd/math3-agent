@@ -184,6 +184,9 @@ def norm_math(s: str) -> str:
     s = re.sub(r"\\[,;:!]|\\quad|\\qquad|~", "", s)
     s = re.sub(r"\\(?:ldots|cdots|dotsc|dotsb)(?![A-Za-z])", r"\\dots", s)
     s = re.sub(r"\\(?:boldsymbol|bm|symbf)(?![A-Za-z])", r"\\mathbf", s)
+    # a bar: \lvert x \rvert, \vert and \mid are |x| (a table writes them so, see S011), and \lVert, \Vert are \|
+    s = re.sub(r"\\(?:[lr]?vert|mid)(?![A-Za-z])", "|", s)
+    s = re.sub(r"\\[lr]?Vert(?![A-Za-z])", r"\\|", s)
     s = re.sub(r"\s+", "", s)
     s = re.sub(r"([_^])\{(\\?[A-Za-z0-9]+)\}", r"\1\2", s)   # x_{i} is x_i
     # the arguments of a function: B_{i,n}(t) is B_{i,n}(·)

@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.32] - 2026-12-17
+
+### Fixed
+
+- The normal form of a symbol reads `\lvert`, `\rvert`, `\vert` and `\mid` as `|`, and `\lVert`, `\rVert` and `\Vert` as `\|`. S011 asks a row of a table for `$\lvert x\rvert_p$`, and C007 then found no such symbol in the registry (`|x|_p`) and no row for the `|x|_p` of the text.
+
 ## [0.2.31] - 2026-12-17
 
 ### Fixed
@@ -521,7 +527,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.31...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.32...HEAD
+
+[0.2.32]: https://github.com/tamnd/math3-agent/compare/v0.2.31...v0.2.32
 
 [0.2.31]: https://github.com/tamnd/math3-agent/compare/v0.2.30...v0.2.31
 
