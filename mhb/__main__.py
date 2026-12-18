@@ -5,6 +5,7 @@
                [--no-cache] [--jobs N]
     mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL] [--lang vi]
     mhb number [--volume A1|all]
+    mhb figlint [--volume A1|all] [--only NAME] [--lang vi] [--format text|tsv|json] [FILE.svg ...]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
     mhb site build|check|gen|deploy|pages|sync [--site DIR]   (the website, see mhb/website.py)
     mhb release vX.Y.Z [--dry-run]                             (a GitHub release, see mhb/release.py)
@@ -34,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from . import __version__, publish, release, rules, website
+from . import __version__, figlint, publish, release, rules, website
 from .paths import ASSETS, HERE
 
 
@@ -493,6 +494,7 @@ def main(argv=None) -> int:
     release.add_parser(sub, common)
     publish.add_parser(sub, common)
     rules.add_parser(sub, common)
+    figlint.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -500,7 +502,8 @@ def main(argv=None) -> int:
     args.root = getattr(args, "root", "")
     cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
             "site": website.cmd_site, "release": release.cmd_release,
-            "publish": publish.cmd_publish, "rules": rules.cmd_rules}
+            "publish": publish.cmd_publish, "rules": rules.cmd_rules,
+            "figlint": figlint.cmd_figlint}
     return cmds[args.cmd](args)
 
 

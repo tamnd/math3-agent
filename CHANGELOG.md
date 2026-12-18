@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb figlint` checks the layout of the figure pictures: text on lines or fills of the drawing (`text-drawing`), text on text (`text-text`) and text or drawing outside the viewBox (`outside`). Each fault has a score and a place. On the 74 English pictures of the layout PRs 1992, 2002, 2003, 2005, 2009, 2010, 2000 and 1999 of tamnd/math3-handbook, it flags 53 pictures before the fix and 18 after it. See docs/figures.md.
+
 ## [0.2.38] - 2026-12-18
 
 ### Changed

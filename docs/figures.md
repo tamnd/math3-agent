@@ -122,8 +122,32 @@ s1-tally-cars: figs/S1/s1-tally-cars.py:13 (function tally_cars)
 
 The first line of the docstring of each program (or of each decorated function) names the chapter and the label, so that the program also points to the text.
 
+## The layout check
+
+`mhb figlint` looks at the picture of each figure and reports the faults of its layout. It reads the SVG that `mhb figs` writes. It draws the picture without its text (rsvg-convert, or cairosvg when rsvg-convert is not installed) at 4 pixels to the point, puts the glyphs of the text on that drawing, and reports:
+
+- `text-drawing`: the ink of a label touches a line or a fill of the drawing. A label on a white box, or on a region of one even tint, does not count: the check compares the pixels round the label with the colour behind it. Fraction bars and root bars in the math of a label are part of the label.
+- `text-text`: two labels overlap or touch, or two glyphs of one label overlap.
+- `outside`: text or drawing runs outside the viewBox of the picture, or is cut at its edge.
+
+Each fault has a score, the area of the fault in square points, and its place as a box in the points of the viewBox (x and y of its top left corner, w and h, with y down). A fault counts when its score is over its limit: 0.6 for `text-drawing`, 0.3 for `text-text` and 2.0 for `outside`.
+
+```text
+$ mhb figlint figs/G4/g4-vff-sphere-rotation.svg
+figs/G4/g4-vff-sphere-rotation.svg: score 62.96
+  text-drawing 55.16 pt^2 at 307.8,68.0 13.0x8.5
+  text-drawing 5.89 pt^2 at 73.5,10.5 6.0x1.8
+  text-drawing 1.91 pt^2 at 226.0,67.0 4.2x4.2
+mhb figlint: 1 picture, 1 with faults, 0 not read, 0.7 s
+```
+
+With no volume it checks all volumes. `--only NAME` checks one figure, `--lang vi` checks the Vietnamese pictures, and SVG files given on the command line are checked as they are. `--format tsv` gives one line for each fault (volume, figure, kind, score, x, y, w, h) and `--format json` gives a list. `--min-score` hides small faults, and `--jobs` sets the number of processes. The command returns 1 when it finds a fault.
+
+The check finds most faults that a reader sees, but not all of them. A label 1 to 2 points from an arrowhead does not touch it and is not a fault, and a label on a shaded surface or a dense mesh can give a fault that is not one. Look at the picture before you change the program.
+
 ## Tools
 
 - `uv sync --extra plots` installs matplotlib for `backend="mpl"`. The TikZ figures need only numpy, Tectonic and poppler (`pdfseparate`, `pdftocairo`).
 - `uv run python scripts/gallery.py` draws every example of `docs/figures/examples/` into small PNGs in `docs/figures/` and writes [figures/gallery.md](figures/gallery.md).
 - `uv run pytest tests/test_figlib.py` tests the geometry, the depth order, the colour check, the canvas, the kits, the records and F003.
+- `uv run pytest tests/test_figlint.py` tests `mhb figlint` on the small pictures in `testdata/figlint/`.
