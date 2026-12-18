@@ -4,6 +4,15 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.38] - 2026-12-18
+
+### Changed
+
+- The notes and the summary of a chapter that has a page for each section are the last parts of the chapter page, each in a `<section>` with the id `notes` or `summary`, and no longer pages of their own. The list "In this chapter", the contents at the side and each link to a part go to `/read/<code>/<chapter>/#notes` and `#summary`. The exercises keep their page. Each page of a part was a static file, and Cloudflare Workers Free deploys at most 20,000: the site of 2026-12-18 had 583 notes pages and 583 summary pages in each of English and Vietnamese, 2,332 files. The chapter page grows by the two parts, about 4 KB and 5 KB with gzip.
+- `mhb site pages` writes `site/_redirects` with 4 rules, a 301 from the old URLs `/read/<code>/<chapter>/notes/` and `summary/` (and the same in `/vi/read/`) to their place on the chapter page. `build.sh` copies it into `public/`. Cloudflare does not count `_redirects` as a static file.
+- A translated reader links the style sheets and the scripts of the English reader (`/read/code-<hash>.css`, `/read/covers-<hash>.css`, `/read/build.js`, `/read/nav.js`) when they have the same bytes, as it does for the figures, and writes no copy of its own: about 64 fewer static files.
+- Verify after a deploy fetches the old summary URL of the first chapter that it reads, with no redirect followed, and wants a 301 to `#summary` on the chapter page.
+
 ## [0.2.37] - 2026-12-18
 
 ### Fixed
@@ -567,7 +576,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.37...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.38...HEAD
+
+[0.2.38]: https://github.com/tamnd/math3-agent/compare/v0.2.37...v0.2.38
 
 [0.2.37]: https://github.com/tamnd/math3-agent/compare/v0.2.36...v0.2.37
 

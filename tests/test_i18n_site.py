@@ -356,6 +356,20 @@ def test_the_vietnamese_pages(vi_site):
         assert not (vi_site / "vi" / "read" / "z0" / "figs").exists()
 
 
+def test_a_translated_reader_links_the_english_styles(vi_site):
+    """The style sheets and the scripts of the reader are the same in each language: one copy, in /read/."""
+    from mhb import codestyle
+    vi = vi_site / "vi" / "read"
+    assert not list(vi.glob("*.css")) and not list(vi.glob("*.js"))
+    p = (vi / "z0" / "parity" / "index.html").read_text(encoding="utf-8")
+    assert f'href="/read/{codestyle.web_css_name()}"' in p and 'src="/read/nav.js"' in p
+    data = json.loads((vi / "volumes.json").read_text())
+    assert data["css"].startswith("/read/covers-") and (vi_site / data["css"].lstrip("/")).is_file()
+    assert re.search(r'href="/read/covers-[0-9a-f]{8}\.css"', p)
+    rules = [ln for ln in (vi_site / "_redirects").read_text().splitlines() if not ln.startswith("#")]
+    assert len(rules) == 4 and "/vi/read/:code/:chapter/summary/ /vi/read/:code/:chapter/#summary 301" in rules
+
+
 def test_a_figure_without_labels_of_the_language_links_the_english_file(copy, tmp_path, monkeypatch):
     """A picture too large for the page stays a file, and a Vietnamese page links the English file when the bytes
     are the same, so the site has one copy."""

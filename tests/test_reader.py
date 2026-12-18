@@ -394,3 +394,54 @@ def test_a_picture_in_the_page_has_ids_of_its_own():
                             "n", None)
     assert own == ('<svg viewBox="0 0 1 1" class="fig-img" role="img" aria-labelledby="p--t" data-fig="n">'
                    '<title id="p--t">Own</title><desc>More</desc></svg>')
+
+
+@pytest.fixture(scope="module")
+def split_site(tmp_path_factory):
+    """A site folder with the reader of Z0 in site/read/, a page for each section."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    tmp = tmp_path_factory.mktemp("split")
+    root = str(tmp / "handbook")
+    shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns("build", ".cache"))
+    s = tmp / "site"
+    (s / "shell" / "layout").mkdir(parents=True)
+    (s / "shell" / "layout" / "page.html").write_text(LAYOUT)
+    argv = ["site", "pages", "--site", str(s), "--root", root, "--downloads", "no", "--split", "section"]
+    assert main(argv) in (0, 1)
+    return s / "site"
+
+
+def test_the_notes_and_the_summary_are_on_the_chapter_page(split_site):
+    read = split_site / "read"
+    names = sorted(str(p.relative_to(read)) for p in read.rglob("index.html"))
+    assert "z0/parity/exercises/index.html" in names and "z0/parity/even-and-odd/index.html" in names
+    assert not [n for n in names if n.endswith(("/summary/index.html", "/notes/index.html"))]
+    p = page(read, "z0/parity")
+    # the opening, the list of the pages of the chapter, then the notes and the summary as the last parts
+    notes = p.index('<section class="chapter-part" id="notes">')
+    summary = p.index('<section class="chapter-part" id="summary">')
+    assert p.index('href="/read/z0/parity/even-and-odd/"') < min(notes, summary)
+    assert 'href="/read/z0/parity/#notes"' in p and 'href="/read/z0/parity/#summary"' in p
+    assert p.index('href="/read/z0/parity/#summary"') < p.index('href="/read/z0/parity/exercises/"')
+    # the contents at the side of a section page go to the parts on the chapter page
+    sec = page(read, "z0/parity/even-and-odd")
+    assert 'href="/read/z0/parity/#notes"' in sec and 'href="/read/z0/parity/#summary"' in sec
+    # the exercises page keeps the works, and no part is twice in the site
+    assert '<section class="chapter-part"' not in page(read, "z0/parity/exercises")
+    ids = re.findall(r'\sid="([^"]+)"', p)
+    assert len(ids) == len(set(ids))
+
+
+def test_each_link_of_a_split_reader_goes_to_its_page(split_site):
+    test_links_go_to_their_pages(split_site / "read")
+
+
+def test_the_redirects_of_the_old_pages(split_site):
+    from mhb import reader
+    rules = [ln.split() for ln in (split_site / "_redirects").read_text().splitlines() if not ln.startswith("#")]
+    assert ["/read/:code/:chapter/notes/", "/read/:code/:chapter/#notes", "301"] in rules
+    assert ["/read/:code/:chapter/summary/", "/read/:code/:chapter/#summary", "301"] in rules
+    assert len(rules) == 2 * (1 + (split_site / "vi" / "read").is_dir())
+    assert reader.redirects(["/read/", "/vi/read/"]).count("\n/vi/read/:code/:chapter/") == 2
+

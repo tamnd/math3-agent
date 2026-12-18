@@ -15,7 +15,8 @@ The pages, under <out>/ (default <site>/site/read/):
     index.html                       the volumes with written chapters
     <code>/index.html                a volume: its contents and the links to its PDF and EPUB
     <code>/<chapter>/index.html      a chapter: its opening text and its sections (or the whole chapter)
-    <code>/<chapter>/<section>/      a section; notes/, summary/ and exercises/ for the parts of the chapter
+    <code>/<chapter>/<section>/      a section; exercises/ for the exercises of the chapter (the notes and the
+                                     summary are at the end of the chapter page, #notes and #summary)
     <code>/<front or back file>/     the front and back matter
     <code>/notation/, <code>/index/  the appendices Notation and Index
     <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site (a raster
@@ -316,6 +317,7 @@ class Page:
     long_text: str = ""
     html: str = ""
     source: str = ""
+    split: bool = False           # the opening page of a chapter that has a page for each section
 
 
 @dataclasses.dataclass
@@ -750,10 +752,13 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         for x in mine:
             if x.kind == "chapter":
                 chapter_pages.append(Page(curl, "chapter", [x], ch, source=x.source))
-            elif x.kind == "works":
-                chapter_pages[-1].parts.append(x)
+            elif folded(x):             # the notes and the summary: the last parts of the opening page
+                chapter_pages[0].parts.append(x)
+            elif x.kind == "works":     # on the exercises page, else on the opening page
+                (chapter_pages[-1] if chapter_pages[-1].kind == "part" else chapter_pages[0]).parts.append(x)
             else:
                 chapter_pages.append(Page(f"{curl}{x.slug}/", x.kind, [x], ch, source=x.source))
+        chapter_pages[0].split = True
         pages += chapter_pages
 
     titles = {}
@@ -765,12 +770,14 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
             pg.long_text = s("site.of_chapter", part=pg.title_text, num=pg.chapter.num)
         if pg.kind == "chapter":
             titles[pg.chapter.num] = pg.title_html
-        body = "\n".join(in_english(x.html, s.lang) if x.english else x.html for x in pg.parts)
+        own = [x for x in pg.parts if not (pg.split and folded(x))]
+        body = "\n".join(part_html(x, s.lang) for x in own)
         top = re.search(r"<h([12])", body)
         if top and top.group(1) == "2":
             body = shift(body, 1)
-        if pg.kind == "chapter" and len(pg.parts) == 1:
+        if pg.split:                    # the opening, the pages of the chapter, then the notes and the summary
             body += "\n" + in_chapter(pg, pages, s)
+            body += "".join("\n" + part_html(x, s.lang) for x in pg.parts if folded(x))
         body = re.sub(r"<!-- mhb-after (\S+) -->", details(blocks, s), body)
         pg.html = stars(lean(anchors(levels(codestyle.web_html(body, SOURCE_URL)))))
 
@@ -835,6 +842,32 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline)
 
 
+# The parts of a chapter that go on its opening page, at its end, when the chapter has a page for each section: they
+# are short, and a page of their own would cost a static file each (the host takes at most 20,000). Each is in a
+# <section> with the id of its name, so /read/<code>/<chapter>/#summary is the summary of a chapter. The _redirects
+# of the site (redirects()) send the old URLs /read/<code>/<chapter>/summary/ and notes/ there.
+FOLDED = ("notes", "summary")
+
+
+def folded(x: Part) -> bool:
+    return x.kind == "part" and x.slug in FOLDED
+
+
+def part_html(x: Part, lang: str) -> str:
+    """The HTML of a part in its page; a folded part is in a <section> with the id of its name."""
+    text = in_english(x.html, lang) if x.english else x.html
+    return f'<section class="chapter-part" id="{x.slug}">\n{text}\n</section>' if folded(x) else text
+
+
+def redirects(prefixes: list[str]) -> str:
+    """The rules of _redirects that send the old pages of the folded parts to their place on the chapter page, for
+    the reader of each language (its URL path, as /read/ and /vi/read/)."""
+    lines = ["# made by mhb/reader.py of tamnd/math3-agent: the notes and the summary of a chapter are on its page"]
+    for p in prefixes:
+        lines += [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for name in FOLDED]
+    return "\n".join(lines) + "\n"
+
+
 def in_english(text: str, lang: str) -> str:
     """The HTML of a file that stays English in a translated page, marked as English; its note is in the language."""
     text = text.replace('<div class="untranslated">', f'<div class="untranslated" lang="{lang}">')
@@ -843,10 +876,12 @@ def in_english(text: str, lang: str) -> str:
 
 def in_chapter(pg: Page, pages: list[Page], s) -> str:
     """The list of the pages of a chapter, at the end of its opening page."""
-    rows = [x for x in pages if x.chapter is pg.chapter and x is not pg]
+    rows = [(x.url, heading(x.parts[0])[0]) for x in pages if x.chapter is pg.chapter and x is not pg]
+    at = next((i for i, (u, _) in enumerate(rows) if u.endswith("/exercises/")), len(rows))
+    rows[at:at] = [(f"{pg.url}#{x.slug}", heading(x)[0]) for x in pg.parts if folded(x)]
     if not rows:
         return ""
-    items = "\n".join(f'<li><a href="{x.url}">{heading(x.parts[0])[0]}</a></li>' for x in rows)
+    items = "\n".join(f'<li><a href="{u}">{t}</a></li>' for u, t in rows)
     return f'<nav class="in-chapter" aria-label="{s("site.in_chapter")}">\n<p class="label">' \
            f'{s("site.in_chapter")}</p>\n<ol>\n{items}\n</ol>\n</nav>'
 
@@ -919,11 +954,14 @@ def toc(w: Web, current: Page | None, s, with_head: bool = True) -> str:
         cmark = ' aria-current="page"' if head is current else ""
         sub = ""
         if current is not None and current.chapter is pg.chapter:
-            items = [x for x in w.pages if x.chapter is pg.chapter and x is not head]
+            items = [(x.url, x.title_html, x is current) for x in w.pages if x.chapter is pg.chapter and x is not head]
+            if head.split:              # the notes and the summary, on the opening page, before the exercises
+                at = next((i for i, x in enumerate(items) if x[0].endswith("/exercises/")), len(items))
+                items[at:at] = [(f"{head.url}#{x.slug}", heading(x)[0], False) for x in head.parts if folded(x)]
             if items:
                 sub = "<ol>" + "".join(
-                    f'<li><a href="{x.url}"{" aria-current=\"page\"" if x is current else ""}>{x.title_html}</a></li>'
-                    for x in items) + "</ol>"
+                    f'<li><a href="{u}"{" aria-current=\"page\"" if cur else ""}>{t}</a></li>'
+                    for u, t, cur in items) + "</ol>"
         rows.append(f'<li class="toc-chapter"><a href="{head.url}"{cmark}>{head.title_html}</a>{sub}</li>')
     top = f'<p class="toc-head"><a href="{w.url}">{html.escape(w.volume.code)} {html.escape(w.volume.title)}</a></p>'
     return (top if with_head else "") + f'<ol class="toc-list">{"".join(rows)}</ol>'
@@ -1119,7 +1157,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     the languages (each page links the same page in the others), `home` is the home page of this language, and
     `splits` the choice of the English reader for each chapter of each volume (one page or a page for each
     section), so that a translated reader has the URLs of English. `shared` is the folder and the URL path of the
-    English reader, written before: a figure with the same bytes links the English file (one copy in the site)."""
+    English reader, written before: a figure, a style sheet or a script with the same bytes links the English file
+    (one copy in the site)."""
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
@@ -1128,33 +1167,41 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     if os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(out)
-    css = codestyle.web_css_name()   # the style of the code listings, from mhb/codestyle.py
-    with open(os.path.join(out, css), "w", encoding="utf-8") as f:
-        f.write(codestyle.web_css())
-    with open(os.path.join(out, BUILD_JS), "w", encoding="utf-8") as f:
-        f.write(BUILD_SCRIPT)
-    with open(os.path.join(out, NAV_JS), "w", encoding="utf-8") as f:
-        f.write(NAV_SCRIPT)
 
-    def shelf_file(codes) -> str:
-        """Write covers-<hash>.css with the cloth of these volumes; return its name."""
-        text = covers.shelf_css(codes)
-        name = f"covers-{hashlib.sha256(text.encode()).hexdigest()[:8]}.css"
+    def asset(name: str, text: str) -> str:
+        """Write a style sheet or a script of the reader; return its URL. When the English reader (`shared`) has
+        a file of the same name and bytes, link that one: the site then has one copy."""
+        if shared:
+            try:
+                with open(os.path.join(shared[0], name), encoding="utf-8") as f:
+                    if f.read() == text:
+                        return shared[1] + name
+            except OSError:
+                pass
         if not os.path.exists(os.path.join(out, name)):
             with open(os.path.join(out, name), "w", encoding="utf-8") as f:
                 f.write(text)
-        return name
+        return prefix + name
+
+    css_url = asset(codestyle.web_css_name(), codestyle.web_css())   # the style of the code, mhb/codestyle.py
+    build_url = asset(BUILD_JS, BUILD_SCRIPT)
+    nav_url = asset(NAV_JS, NAV_SCRIPT)
+
+    def shelf_file(codes) -> str:
+        """Write covers-<hash>.css with the cloth of these volumes; return its URL."""
+        text = covers.shelf_css(codes)
+        return asset(f"covers-{hashlib.sha256(text.encode()).hexdigest()[:8]}.css", text)
 
     # the list of volumes and the home page show the cover of each volume, so they take the cloth of each volume
     # of the series; a page of a volume takes only its own, so that a new volume in the series changes 4 pages
     # and not each page of the site
-    shelf_name = shelf_file(list(book.series.volumes))
+    shelf_url = shelf_file(list(book.series.volumes))
 
     def css_link(code: str) -> str:
-        return (f'<link rel="stylesheet" href="{prefix}{css}">\n'
-                f'<link rel="stylesheet" href="{prefix}{shelf_file([code]) if code else shelf_name}">\n'
-                f'<script src="{prefix}{BUILD_JS}" defer></script>\n'
-                f'<script src="{prefix}{NAV_JS}" defer></script>\n')
+        return (f'<link rel="stylesheet" href="{css_url}">\n'
+                f'<link rel="stylesheet" href="{shelf_file([code]) if code else shelf_url}">\n'
+                f'<script src="{build_url}" defer></script>\n'
+                f'<script src="{nav_url}" defer></script>\n')
     ready = convert_all(book, chosen)
     webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared)
             for v in chosen]
@@ -1302,6 +1349,6 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         "pager": "", "page_class": "shelf-page",
     })
     with open(os.path.join(out, "volumes.json"), "w", encoding="utf-8") as f:
-        json.dump({"commit": sha, "date": date, "lang": lang, "css": prefix + shelf_name, "volumes": summary,
+        json.dump({"commit": sha, "date": date, "lang": lang, "css": shelf_url, "volumes": summary,
                    "next": upcoming}, f, indent=1, ensure_ascii=False)
     return webs, faults

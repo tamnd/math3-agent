@@ -325,6 +325,62 @@ def test_verify_in_a_dry_run_does_not_compare_the_build():
     assert publish.verify("https://x.test", "B2", ["/read/"], live_only=True, get=get, sleep=lambda s: None) == []
 
 
+def test_the_old_summary_page_of_a_chapter_must_redirect():
+    pages = ["/read/", "/read/z0/", "/read/z0/parity/"]
+    assert publish.moved_page(pages) == ("/read/z0/parity/summary/", "/read/z0/parity/#summary")
+    assert publish.moved_page(["/read/", "/read/z0/"]) == ("", "")
+    get, _ = fake_server("B2")
+    seen = []
+
+    def moved(where):
+        def g(url, method="GET", follow=True):
+            if url.endswith("/summary/"):
+                seen.append(follow)
+                return publish.Response(301, {"location": where})
+            return get(url, method)
+        return g
+    ok = publish.verify("https://x.test", "B2", pages, get=moved("/read/z0/parity/#summary"), sleep=lambda s: None,
+                        moved=publish.moved_page(pages))
+    assert ok == [] and seen == [False]
+    bad = publish.verify("https://x.test", "B2", pages, get=moved("/read/z0/"), tries=2, sleep=lambda s: None,
+                         moved=publish.moved_page(pages))
+    assert bad == ["https://x.test/read/z0/parity/summary/: status 301 /read/z0/, not a redirect to "
+                   "/read/z0/parity/#summary"]
+    # a dry run reads the live site, which can be older: it says what it saw, and it is not a problem
+    assert publish.verify("https://x.test", "B2", pages, get=moved("/read/z0/"), live_only=True, sleep=lambda s: None,
+                          moved=publish.moved_page(pages)) == []
+
+
+def test_http_can_keep_a_redirect():
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.endswith("/summary/"):
+                self.send_response(301)
+                self.send_header("Location", "/read/z0/parity/#summary")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/read/z0/parity/summary/"
+    try:
+        kept, followed = publish.http(url, follow=False), publish.http(url)
+    finally:
+        srv.shutdown()
+    assert kept.status == 301 and kept.headers["location"] == "/read/z0/parity/#summary"
+    assert followed.status == 200 and followed.body == "ok"
+
+
 # ---------------------------------------------------------------- release on its commit
 
 

@@ -381,10 +381,17 @@ def unbeacon(body: str) -> str:
     return BEACON.sub("", body)
 
 
-def http(url: str, method: str = "GET", timeout: int = 30) -> Response:
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """Give a redirect back as it is (an HTTPError with its status and Location), and do not follow it."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def http(url: str, method: str = "GET", timeout: int = 30, follow: bool = True) -> Response:
     req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Cache-Control": "no-cache"})
+    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(_Stay)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with opener.open(req, timeout=timeout) as r:
             body = r.read().decode("utf-8", "replace") if method == "GET" else ""
             return Response(r.status, {k.lower(): v for k, v in r.headers.items()}, body)
     except urllib.error.HTTPError as e:
@@ -419,13 +426,23 @@ def reader_paths(site: str, most: int = 3) -> list[str]:
     return [u for u in dict.fromkeys(out) if u][: most + 1]
 
 
+def moved_page(pages: list[str]) -> tuple[str, str]:
+    """(old URL path, new URL path) of the summary of the first chapter in pages: the summary had a page of its own
+    (/read/<code>/<chapter>/summary/), and _redirects sends it to its place on the chapter page (#summary)."""
+    for p in pages:
+        if len(p.strip("/").split("/")) == 3:      # read/<code>/<chapter>
+            return f"{p}summary/", f"{p}#summary"
+    return "", ""
+
+
 def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo: str = "", tag: str = "",
            live_only: bool = False, tries: int = 18, wait: float = 5.0, get=None, sleep=time.sleep,
-           packed: tuple[str, str] = ("", "")) -> list[str]:
+           packed: tuple[str, str] = ("", ""), moved: tuple[str, str] = ("", "")) -> list[str]:
     """Check the deployed site and the release over HTTPS; print each result and return the problems. Each
     check is tried again for a while, because the edge can give the old version.json or the old copy of a page
     for some seconds after a deploy. With live_only (a dry run) the build id is not compared and nothing waits.
-    packed is (URL path, sha) of a page in a pack (packed_page): the Worker must give its bytes, with the CSP."""
+    packed is (URL path, sha) of a page in a pack (packed_page): the Worker must give its bytes, with the CSP.
+    moved is (old URL path, new URL path) of a page that moved (moved_page): the old one must give a 301 to the new."""
     from . import csp, stamp
     get = get or http
     problems: list[str] = []
@@ -494,6 +511,22 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
             problems += faults
             if not faults:
                 say(f"{url}: the CSP that the Worker sends allows what the page loads")
+
+    if moved[0]:
+        url = base + moved[0]
+        for i in range(1 if live_only else tries):
+            r = get(url, follow=False)
+            where = r.headers.get("location", "")
+            if r.status in (301, 308) and where in (moved[1], base + moved[1]):
+                break
+            if i < tries - 1 and not live_only:
+                sleep(wait)
+        if r.status in (301, 308) and where in (moved[1], base + moved[1]):
+            say(f"{url}: {r.status} to {moved[1]}")
+        elif live_only:
+            say(f"{url}: {r.status} {where}, not a redirect to {moved[1]} (yet)".rstrip())
+        else:
+            problems.append(f"{url}: status {r.status} {where or r.error}, not a redirect to {moved[1]}".rstrip())
 
     def head(url: str) -> Response:
         for i in range(max(1, tries // 3)):
@@ -888,7 +921,7 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     assets = [os.path.basename(f) for f in ctx["files"]] if args.release and not args.dry_run else []
     packed = packed_page(public, pages) if pack else ("", "")
     problems = verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], live_only=args.dry_run,
-                      packed=packed)
+                      packed=packed, moved=moved_page(pages))
     if problems and pack and not args.dry_run and limited(problems):
         problems = unpack_and_deploy(args, run, site_dir, ctx, pages, assets, problems)
     if args.dry_run:
@@ -923,7 +956,7 @@ def unpack_and_deploy(args, run: Run, site_dir: str, ctx: dict, pages: list[str]
         raise Stop(DEPLOY, "wrangler failed, in the deploy with no packs after the daily limit of the Workers")
     run.note("deploy", f"deployed again to {args.url} with no packs (the daily limit of the Workers), {n} static "
                        f"files")
-    return verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"])
+    return verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], moved=moved_page(pages))
 
 
 # ---------------------------------------------------------------- the build on a server

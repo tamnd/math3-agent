@@ -1,6 +1,6 @@
 [project]
 name = "mhb"
-version = "0.2.37"
+version = "0.2.38"
 description = "The builder of Math 3.0: checks the source of the handbook and writes its volumes as PDF and EPUB"
 readme = "README.md"
 requires-python = ">=3.14"

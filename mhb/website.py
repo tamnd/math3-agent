@@ -224,6 +224,10 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
                                       home=x.url, splits=splits, shared=(out, "/read/"), **kw)
             bad = report(webs, faults, x.tag) or bad
             outs[x.tag] = lout
+        # the old pages of the notes and the summary of a chapter go to their place on the chapter page; build.sh
+        # copies <site>/site/_redirects into public/
+        with open(os.path.join(os.path.dirname(out), "_redirects"), "w", encoding="utf-8") as f:
+            f.write(reader.redirects(["/read/"] + [f"{x.url}read/" for x, _, _ in others]))
         if others:
             n = reader.fix_alternates(alts, outs)
             if n:
