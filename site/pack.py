@@ -2,6 +2,7 @@
 """Put the pages of each chapter of the reader into one file, so that the site has far fewer static files.
 
     python3 pack.py [--force] <site>/public
+    python3 pack.py --unpack <site>/public      the pages back in their index.html files, the packs removed
 
 For each chapter folder of the reader (read/<volume>/<chapter>/ and <lang>/read/<volume>/<chapter>/) that has the
 page of at least one section, the page of the chapter and the pages of its sections go into
@@ -79,6 +80,40 @@ def mark(page: bytes, pack_url: str) -> bytes:
     if b'name="mhb-pack"' in page or HEAD_END not in page:
         return page
     return page.replace(HEAD_END, tag + HEAD_END, 1)
+
+
+def unmark(page: bytes) -> bytes:
+    """The page as it was before mark()."""
+    return re.sub(rb'<meta name="mhb-pack" content="[^"]*">\n(?=</head>)', b"", page, count=1)
+
+
+def unpack_chapter(ch: Path) -> int:
+    """Put the pages of the pack of a chapter (and of its parts) back into their index.html files, as a build with
+    MHB_PACK=0 has them, and remove the pack files. The number of pages."""
+    first = (ch / NAME).read_bytes()
+    pages = read(first)
+    for name in sorted(set(parts(first).values())):
+        pages.update(read((ch / os.path.basename(name)).read_bytes()))
+    for key, page in pages.items():
+        folder = ch / key if key else ch
+        folder.mkdir(exist_ok=True)
+        tmp = folder / "index.html.tmp"
+        tmp.write_bytes(unmark(page))
+        os.replace(tmp, folder / "index.html")
+    for f in ch.glob("pack*.txt"):
+        if f.name == NAME or re.fullmatch(r"pack-\d+\.txt", f.name):
+            f.unlink()
+    return len(pages)
+
+
+def unpack(public: Path) -> tuple[int, int]:
+    """Unpack each chapter of the reader in public/: (packs, pages)."""
+    packs = pages = 0
+    for read_dir in readers(public):
+        for first in sorted(read_dir.glob(f"*/*/{NAME}")):
+            pages += unpack_chapter(first.parent)
+            packs += 1
+    return packs, pages
 
 
 def site_headers(public: Path) -> dict[str, str]:
@@ -217,7 +252,8 @@ def wanted(public: Path, force: bool = False) -> str:
 
 def main(argv: list[str]) -> int:
     force = "--force" in argv
-    args = [a for a in argv if a != "--force"]
+    undo = "--unpack" in argv
+    args = [a for a in argv if a not in ("--force", "--unpack")]
     if len(args) != 1:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
@@ -225,6 +261,10 @@ def main(argv: list[str]) -> int:
     if not public.is_dir():
         print(f"pack: {public} is not a folder", file=sys.stderr)
         return 1
+    if undo:
+        packs, pages = unpack(public)
+        print(f"pack: {pages} pages of {packs} packs back in their index.html files", file=sys.stderr)
+        return 0
     why = wanted(public, force)
     if why:
         print(f"pack: the pages are not packed ({why})", file=sys.stderr)

@@ -272,10 +272,15 @@ def test_the_worker_requests_of_today_decide_the_packs(monkeypatch, tmp_path):
 
     def post(body):
         sent.append(json.loads(body))
-        return {"data": {"viewer": {"accounts": [{"workersInvocationsAdaptive": [{"sum": {"requests": 70}},
-                                                                                 {"sum": {"requests": 5}}]}]}}}
-    assert publish.worker_requests(day="2026-12-17", post=post) == 75
-    assert sent[0]["variables"] == {"acct": "acct-of-the-test", "script": "math3", "day": "2026-12-17"}
+        return {"data": {"viewer": {"accounts": [{"workersInvocationsAdaptive": [
+            {"sum": {"requests": 70}, "dimensions": {"scriptName": "math3"}},
+            {"sum": {"requests": 5}, "dimensions": {"scriptName": "math3"}},
+            {"sum": {"requests": 900}, "dimensions": {"scriptName": "another"}}]}]}}}
+    # Workers Free takes 100,000 requests a day for all the Workers of the account together
+    assert publish.worker_requests(day="2026-12-17", post=post) == 975
+    assert sent[0]["variables"] == {"acct": "acct-of-the-test", "day": "2026-12-17"}
+    assert "scriptName" not in sent[0]["query"].split("filter")[1].split("}")[0]
+    assert publish.worker_requests("math3", day="2026-12-17", post=post) == 75
     assert publish.worker_requests(post=lambda b: {"errors": ["no"]}) is None
     monkeypatch.setenv("MATH3_ENV", str(tmp_path / "none"))
     assert publish.worker_requests(post=post) is None
@@ -345,3 +350,72 @@ def test_pack_runs_as_a_script(tmp_path):
     pub, _ = site(tmp_path)
     r = subprocess.run([sys.executable, os.path.join(SITE, "pack.py"), str(pub)], capture_output=True, text=True)
     assert r.returncode == 0 and "pack: 5 pages in 2 packs" in r.stderr and "3 fewer static files" in r.stderr
+
+
+def tree(pub):
+    return {p.relative_to(pub).as_posix(): p.read_bytes() for p in sorted(pub.rglob("*")) if p.is_file()}
+
+
+@pytest.mark.parametrize("part", ["1", str(1 << 20)])
+def test_unpack_gives_back_the_files_of_a_site_with_no_packs(tmp_path, monkeypatch, part):
+    """After the 1027 of Cloudflare, the run puts the pages back in their files: the same bytes as MHB_PACK=0."""
+    monkeypatch.setenv("MHB_PACK_PART", part)
+    pub, _ = site(tmp_path)
+    before = tree(pub)
+    assert PACK.main([str(pub)]) == 0 and tree(pub) != before
+    assert PACK.main(["--unpack", str(pub)]) == 0
+    assert tree(pub) == before
+
+
+def test_a_429_or_the_1027_page_is_the_daily_limit_of_the_workers():
+    assert publish.limited(["https://x.test/read/a/: status 429 HTTP Error 429: Too Many Requests"])
+    assert publish.limited(["https://x.test/read/a/: status 503 HTTP Error 503 (Cloudflare 1027: the Worker "
+                            "requests of the day are used up)"])
+    assert not publish.limited(["https://x.test/read/a/: status 404 HTTP Error 404: Not Found"])
+    assert publish.CF_1027.search("<title>This website has been temporarily rate limited</title> <h1>Error 1027</h1>")
+    assert publish.CF_1027.search("<span>Error code: 1027</span>")
+    assert not publish.CF_1027.search("Error 10270")
+
+
+def test_verify_at_the_daily_limit_deploys_again_with_no_packs(tmp_path, monkeypatch):
+    pub, _ = site(tmp_path)
+    before = tree(pub)
+    PACK.main([str(pub)])
+    monkeypatch.setenv("MHB_PACK", "1")
+    calls = []
+    monkeypatch.setattr(website, "deploy", lambda site_dir, no_build=False, dry_run=False: calls.append(
+        ("deploy", os.environ["MHB_PACK"], tree(pub) == before)) or 0)
+    monkeypatch.setattr(publish, "verify", lambda *a, **k: calls.append(("verify",)) or [])
+
+    class Args:
+        url, repo = "https://x.test", "o/r"
+    run = publish.Run("r", str(tmp_path), str(tmp_path / "log"), False)
+    run.data["pack"] = "on"
+    problems = publish.unpack_and_deploy(Args, run, str(tmp_path), {"build": "B", "tag": ""}, [], [],
+                                         ["https://x.test/read/a1/ch/one/: status 429 HTTP Error 429"])
+    assert problems == [] and calls == [("deploy", "0", True), ("verify",)]
+    assert run.data["pack"] == "off: 1027" and run.data["assets"] == len(before) - 1     # no _headers
+    assert "daily limit" in run.warnings[0]
+
+
+def test_http_reads_the_1027_page_of_cloudflare():
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"<title>This website has been temporarily rate limited</title><h1>Error 1027</h1>"
+            self.send_response(429)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = publish.http(f"http://127.0.0.1:{srv.server_address[1]}/read/a1/ch/one/")
+    finally:
+        srv.shutdown()
+    assert r.status == 429 and "Cloudflare 1027" in r.error and "Error 1027" in r.body

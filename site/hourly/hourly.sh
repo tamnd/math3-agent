@@ -23,9 +23,11 @@
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
 #   math3-handbook; the next run that goes to the end closes it.
 # - The Worker: the pages of a chapter are in one pack, and each request for one of them runs Worker code, which
-#   Workers Free allows 100,000 times a day (from 00:00 UTC). Each run reads the Worker requests of today at its
-#   start, and mhb publish reads them again just before the deploy. Over MHB_WORKER_MAX (50000), the deploy has each
-#   page as a file of its own (MHB_PACK=0, no Worker code). A run with nothing new deploys the site of the last
+#   Workers Free allows 100,000 times a day (from 00:00 UTC) for all the Workers of the account together. Each run
+#   reads the Worker requests of the account today at its start, and mhb publish reads them again just before the
+#   deploy. Over MHB_WORKER_MAX (75000), the deploy has each page as a file of its own (MHB_PACK=0, no Worker code).
+#   When verify meets a 429 or the 1027 page of Cloudflare (the limit), mhb publish deploys again at once with no
+#   packs, and status.tsv gives "(packs off: 1027)". A run with nothing new deploys the site of the last
 #   release with MHB_PACK=0 when packs are live and the count is over MHB_WORKER_MAX, and with packs again when no
 #   packs are live and a new UTC day began since they went off. status.tsv gives each switch ("packs off: ..." and
 #   "packs on: ..."). <state>/hourly.pack keeps the choice of the last deploy: "on|off <UTC day> <reason>".
@@ -110,7 +112,7 @@ switch=""
 # The Worker requests of today (UTC), at the start of each run. hourly.pack: "on|off <UTC day> <reason>" of the
 # last deploy (an older file has "on" or "off: <reason>" only).
 today="$(date -u +%F)"
-most="${MHB_WORKER_MAX:-50000}"
+most="${MHB_WORKER_MAX:-75000}"
 pack_line="$(head -1 "$state/hourly.pack" 2>/dev/null || true)"
 packs="${pack_line%%[ :]*}"
 pack_day="$(awk '{ print $2 }' <<<"$pack_line")"
@@ -120,12 +122,12 @@ if [[ -f "$ag/pyproject.toml" ]]; then
   requests="$(uv run --quiet --locked --project "$ag" mhb publish --worker-requests 2>/dev/null || true)"
 fi
 [[ "$requests" =~ ^[0-9]+$ ]] || requests=""
-echo "hourly: Worker requests today ($today UTC): ${requests:-unknown}; packs ${packs:-unknown}${pack_day:+ since $pack_day}"
+echo "hourly: Worker requests of the account today ($today UTC): ${requests:-unknown}; packs ${packs:-unknown}${pack_day:+ since $pack_day}"
 forced=""
 if [[ -n "$requests" && "$requests" -gt "$most" ]]; then
   forced="$requests Worker requests on $today, over $most"
   export MHB_PACK=0
-  echo "hourly: the Worker ran $requests requests today, over $most; this run deploys with no packs"
+  echo "hourly: the Workers of the account ran $requests requests today, over $most; this run deploys with no packs"
 fi
 if [[ -z "$force" && "$done_line" == "$main $pin"* ]]; then
   if [[ -n "$forced" && "$packs" == on ]]; then

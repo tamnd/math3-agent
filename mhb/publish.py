@@ -367,6 +367,15 @@ class Response:
 BEACON = re.compile(r'<script[^>]*\bsrc="https://static\.cloudflareinsights\.com/[^"]*"[^>]*>\s*</script>\s*(?=</body>)')
 
 
+# The page of Cloudflare when the Workers of the account used up their requests of the day: "Error 1027", 429.
+CF_1027 = re.compile(r"\bError\s*(?:code:?\s*)?1027\b", re.I)
+
+
+def limited(problems: list[str]) -> bool:
+    """Whether verify met the daily limit of the Workers: a 429, or the 1027 page of Cloudflare."""
+    return any(": status 429" in p or "Cloudflare 1027" in p for p in problems)
+
+
 def unbeacon(body: str) -> str:
     """The page without the beacon that the edge put in it."""
     return BEACON.sub("", body)
@@ -379,7 +388,13 @@ def http(url: str, method: str = "GET", timeout: int = 30) -> Response:
             body = r.read().decode("utf-8", "replace") if method == "GET" else ""
             return Response(r.status, {k.lower(): v for k, v in r.headers.items()}, body)
     except urllib.error.HTTPError as e:
-        return Response(e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, "", str(e))
+        try:
+            body = e.read(200000).decode("utf-8", "replace") if method == "GET" else ""
+        except (OSError, ValueError):
+            body = ""
+        error = str(e) + (" (Cloudflare 1027: the Worker requests of the day are used up)"
+                          if CF_1027.search(body) else "")
+        return Response(e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, body, error)
     except (OSError, ValueError) as e:
         return Response(0, {}, "", str(e))
 
@@ -737,32 +752,36 @@ def asset_count(public: str) -> int:
                if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js")))
 
 
-# The pages of a chapter go into one pack (site/pack.py), which the Worker of the site reads (site/worker.js). A
-# static file runs no Worker code, but each request for a page in a pack does, and Workers Free takes 100,000 such
-# requests a day (the day starts at 00:00 UTC): over that, the pages in packs fail until the next day, and the static
-# files still work. Over WORKER_WARN requests today the run warns. Over WORKER_MAX, the run deploys each page as a
-# file of its own (MHB_PACK=0), which runs no Worker code. MHB_WORKER_WARN and MHB_WORKER_MAX change them. The run
-# reads the requests just before the pack, so a release that takes an hour decides with the count of that time.
+# The pages of a chapter go into one pack (site/pack.py), which the Worker of the site (math3) reads (site/worker.js).
+# A static file runs no Worker code, but each request for a page in a pack does. Workers Free takes 100,000 such
+# requests a day for the whole account, all its Workers together (the day starts at 00:00 UTC). Over that, Cloudflare
+# answers each request that would run Worker code with 429 (Error 1027), so the pages in packs fail until the next
+# day, and the static files still work. So the run counts the requests of all the Workers of the account: over
+# WORKER_WARN it warns, and over WORKER_MAX it deploys each page as a file of its own (MHB_PACK=0), which runs no
+# Worker code. MHB_WORKER_WARN and MHB_WORKER_MAX change them. The run reads the requests just before the pack, so a
+# release that takes an hour decides with the count of that time. The analytics of Cloudflare can lag, so verify
+# also takes a 429 or a 1027 as the limit: the run then deploys again at once with no packs.
 WORKER_NAME = "math3"
 WORKER_LIMIT = 100000
-WORKER_WARN = 40000
-WORKER_MAX = 50000
+WORKER_WARN = 60000
+WORKER_MAX = 75000
 GRAPHQL = "https://api.cloudflare.com/client/v4/graphql"
-WORKER_QUERY = """query ($acct: String!, $script: String!, $day: Date!) { viewer { accounts(filter: {accountTag: $acct})
-{ workersInvocationsAdaptive(limit: 1000, filter: {scriptName: $script, date: $day}) { sum { requests } } } } }"""
+WORKER_QUERY = """query ($acct: String!, $day: Date!) { viewer { accounts(filter: {accountTag: $acct})
+{ workersInvocationsAdaptive(limit: 1000, filter: {date: $day}) { sum { requests } dimensions { scriptName } } } } }"""
 
 
-def worker_requests(script: str = WORKER_NAME, day: str = "", post=None) -> int | None:
-    """The requests of the Worker code of `script` on `day` (UTC, default today), from the GraphQL API of Cloudflare
-    with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (the environment, else the env file). None when they cannot
-    be read. The token goes only to api.cloudflare.com."""
+def worker_requests(script: str = "", day: str = "", post=None) -> int | None:
+    """The requests of the Worker code of all the Workers of the account on `day` (UTC, default today), or of the
+    Worker `script` only, from the GraphQL API of Cloudflare with CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
+    (the environment, else the env file). None when they cannot be read. The token goes only to
+    api.cloudflare.com."""
     have = read_env_file(env_file())
     token = os.environ.get("CLOUDFLARE_API_TOKEN") or have.get("CLOUDFLARE_API_TOKEN", "")
     acct = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or have.get("CLOUDFLARE_ACCOUNT_ID", "")
     if not token or not acct:
         return None
     day = day or datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
-    body = json.dumps({"query": WORKER_QUERY, "variables": {"acct": acct, "script": script, "day": day}}).encode()
+    body = json.dumps({"query": WORKER_QUERY, "variables": {"acct": acct, "day": day}}).encode()
 
     def default_post(data: bytes) -> dict:
         req = urllib.request.Request(GRAPHQL, data=data, method="POST", headers={
@@ -774,7 +793,8 @@ def worker_requests(script: str = WORKER_NAME, day: str = "", post=None) -> int 
         data = (post or default_post)(body)
         accounts = data["data"]["viewer"]["accounts"]
         rows = accounts[0]["workersInvocationsAdaptive"] if accounts else []
-        return sum(int(r["sum"]["requests"]) for r in rows or [])
+        return sum(int(r["sum"]["requests"]) for r in rows or []
+                   if not script or (r.get("dimensions") or {}).get("scriptName") == script)
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return None
 
@@ -794,13 +814,14 @@ def pack_choice(run: Run, requests: int | None) -> bool:
         return True
     run.data["worker_requests"] = requests
     if requests > most:
-        run.warnings.append(f"the Worker ran {requests} requests today (UTC), over {most} (Workers Free takes "
-                            f"{WORKER_LIMIT} a day): this deploy has each page as a file of its own (MHB_PACK=0)")
+        run.warnings.append(f"the Workers of the account ran {requests} requests today (UTC), over {most} (Workers "
+                            f"Free takes {WORKER_LIMIT} a day): this deploy has each page as a file of its own "
+                            f"(MHB_PACK=0)")
         run.data["pack"] = f"off: {requests} Worker requests today, over {most}"
         return False
     if requests > warn:
-        run.warnings.append(f"the Worker ran {requests} requests today (UTC), over {warn}; Workers Free takes "
-                            f"{WORKER_LIMIT} a day, and over {most} the run deploys with no packs")
+        run.warnings.append(f"the Workers of the account ran {requests} requests today (UTC), over {warn}; Workers "
+                            f"Free takes {WORKER_LIMIT} a day, and over {most} the run deploys with no packs")
     run.data["pack"] = "on"
     return True
 
@@ -868,6 +889,8 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     packed = packed_page(public, pages) if pack else ("", "")
     problems = verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], live_only=args.dry_run,
                       packed=packed)
+    if problems and pack and not args.dry_run and limited(problems):
+        problems = unpack_and_deploy(args, run, site_dir, ctx, pages, assets, problems)
     if args.dry_run:
         run.warnings += [f"live site: {p}" for p in problems]
         run.note("verify", "read the live site only (dry run)")
@@ -876,6 +899,31 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     else:
         extra = f", {len(assets)} release files download" if assets else ""
         run.note("verify", f"{args.url} serves build {ctx['build']}{extra}")
+
+
+def unpack_and_deploy(args, run: Run, site_dir: str, ctx: dict, pages: list[str], assets: list[str],
+                      problems: list[str]) -> list[str]:
+    """Verify met the daily limit of the Workers (429 or 1027) on a site with packs: put the pages back into their
+    files, deploy again at once with no packs (MHB_PACK=0) and verify again. The problems of the second verify."""
+    from . import website
+    public = os.path.join(site_dir, "public")
+    run.warnings.append("verify met the daily limit of the Workers of the account (429 or Cloudflare 1027): "
+                        + "; ".join(problems[:2]) + ". The run deploys again with each page as a file of its own")
+    os.environ["MHB_PACK"] = "0"
+    run.data["pack"] = "off: 1027"
+    run.data["pack_day"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
+    if website.unpack(site_dir) != 0:
+        raise Stop(DEPLOY, "the unpack of the pages failed, after verify met the daily limit of the Workers")
+    n = run.data["assets"] = asset_count(public)
+    most = int(os.environ.get("MHB_ASSET_MAX") or ASSET_MAX)
+    if n > most:
+        raise Stop(DEPLOY, f"verify met the daily limit of the Workers, and the site with no packs has {n} static "
+                           f"files, over {most}: not deployed again")
+    if website.deploy(site_dir, no_build=True) != 0:
+        raise Stop(DEPLOY, "wrangler failed, in the deploy with no packs after the daily limit of the Workers")
+    run.note("deploy", f"deployed again to {args.url} with no packs (the daily limit of the Workers), {n} static "
+                       f"files")
+    return verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"])
 
 
 # ---------------------------------------------------------------- the build on a server

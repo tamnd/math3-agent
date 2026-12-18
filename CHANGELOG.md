@@ -4,6 +4,17 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.37] - 2026-12-18
+
+### Fixed
+
+- The daily switch to `MHB_PACK=0` counts the Worker requests of all the Workers of the account, not of the math3 Worker only. Workers Free takes 100,000 requests a day for the whole account. On 2026-12-18 the other Workers of the account had used the limit, Cloudflare answered each page in a pack with 429 (Error 1027), and the count of math3 alone was 11,142. `mhb publish --worker-requests` prints the count of the account.
+- Verify takes a 429, or the 1027 page of Cloudflare, as the daily limit of the Workers. On a site with packs the run then puts the pages back into their files (`site/pack.py --unpack`, the same bytes as a build with `MHB_PACK=0`), deploys again at once, verifies again and records `off: 1027`. status.tsv gives `(packs off: 1027)`.
+
+### Changed
+
+- The warning comes over 60,000 Worker requests of the account in a UTC day (`MHB_WORKER_WARN`), and the switch to `MHB_PACK=0` over 75,000 (`MHB_WORKER_MAX`).
+
 ## [0.2.36] - 2026-12-17
 
 ### Changed
@@ -556,7 +567,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.36...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.37...HEAD
+
+[0.2.37]: https://github.com/tamnd/math3-agent/compare/v0.2.36...v0.2.37
 
 [0.2.36]: https://github.com/tamnd/math3-agent/compare/v0.2.35...v0.2.36
 

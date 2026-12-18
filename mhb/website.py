@@ -103,6 +103,11 @@ def pack(site: str) -> int:
     return run([sys.executable, tool("pack.py"), os.path.join(site, "public")])
 
 
+def unpack(site: str) -> int:
+    """Put the pages of the packs in public/ back into their index.html files (site/pack.py --unpack)."""
+    return run([sys.executable, tool("pack.py"), "--unpack", os.path.join(site, "public")])
+
+
 def pack_module():
     """site/pack.py as a module: read() and index() of a pack."""
     import importlib.util

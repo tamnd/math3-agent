@@ -116,10 +116,10 @@ def test_too_many_worker_requests_deploy_the_site_with_no_packs_and_a_new_day_pa
     hourly.tag("v0.1.12")
     p, calls, rows = hourly(requests="40000")
     assert len(calls) == 1 and rows[-1].endswith("skip: no change, 40000 Worker requests today")
-    p, calls, rows = hourly(requests="50001")
+    p, calls, rows = hourly(requests="75001")
     assert p.returncode == 0, p.stdout + p.stderr
     assert calls[-1] == f"--release v0.1.12 --no-books --ref {MAIN} MHB_PACK=0"
-    off = f"50001 Worker requests on {today}, over 50000"
+    off = f"75001 Worker requests on {today}, over 75000"
     assert (hourly.state / "hourly.pack").read_text().strip() == f"off {today} off: {off}"
     assert rows[-1].endswith(f"ok: the site of v0.1.12 deployed and verified (packs off: {off})")
     p, calls, rows = hourly(requests="90000")
@@ -139,9 +139,9 @@ def test_a_release_reads_the_worker_requests_at_its_start(hourly):
     today = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
     hourly(release="v0.1.12")
     (hourly.state / "hourly" / "agent" / "pyproject.toml").write_text("")
-    p, calls, rows = hourly("--force", release="v0.1.13", requests="70000")
+    p, calls, rows = hourly("--force", release="v0.1.13", requests="80000")
     assert calls[-1] == "--release patch MHB_PACK=0"
-    assert rows[-1].endswith(f"\tok (packs off: 70000 Worker requests on {today}, over 50000)")
+    assert rows[-1].endswith(f"\tok (packs off: 80000 Worker requests on {today}, over 75000)")
     (hourly.state / "hourly.pack").write_text("off: 81000 Worker requests today\n")     # an older file, no day
     p, calls, rows = hourly("--force", release="v0.1.14", requests="30")
     assert calls[-1] == "--release patch"
