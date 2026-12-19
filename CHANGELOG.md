@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.41] - 2026-12-20
+
 ### Added
 
 - figlib: `point`, `brace` and `arrow3` (also `linalg.arrow3`) take `halo=True`, which puts their label on a white box, and `point` takes `gap`, the distance of its label from the dot. `axes` takes `halo`, the names of single numbers that get a halo (as `"x4"`, `"y-1"` or `"0"`), or `True` for all numbers and the letters, and `bare`, the names of numbers to leave out (the tick stays). Each figure had its own helper for these. `HALO` is the style of the white box.
@@ -13,6 +15,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Changed
 
+- figlib changed, and its source is a part of the cache key of a figure, so each figure drawn with figlib is due for a redraw once a handbook pins this version. The owners of the volumes redraw them, one volume at a time.
 - `axes` of figlib puts the letter of the y axis above the tip of the axis. It was at the lower left of the tip when the x range goes left of the y axis, where it hit the top number on a small plane.
 - The canvas of figlib draws the lines of `axes()` and `number_line()` in a new layer `AXES` (1.5), over the fills and under the main lines. They were in the back layer, so a region hid the axes under it. The layers 0 to 4 keep their numbers, and the items in space stay over the axes. A program that draws its axes with `path(..., layer=0)` keeps them in the back.
 
@@ -614,7 +617,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.40...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.41...HEAD
+
+[0.2.41]: https://github.com/tamnd/math3-agent/compare/v0.2.40...v0.2.41
 
 [0.2.40]: https://github.com/tamnd/math3-agent/compare/v0.2.39...v0.2.40
 
