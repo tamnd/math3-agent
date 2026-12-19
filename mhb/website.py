@@ -55,10 +55,11 @@ def run(cmd: list[str]) -> int:
     return subprocess.run(cmd, env=env).returncode
 
 
-def build(site: str, check: bool = False, build_id: str = "", root: str = "") -> int:
+def build(site: str, check: bool = False, build_id: str = "", root: str = "", move: bool = False) -> int:
     """Assemble public/ with build.sh; with build_id, mark with it the pages that the check after a deploy fetches
-    (stamp.py); with check, run check()."""
-    rc = run(["bash", tool("build.sh"), site])
+    (stamp.py); with check, run check(). With move, build.sh moves the generated pages into public/ (build.sh
+    --move): the disk holds one copy of the site."""
+    rc = run(["bash", tool("build.sh"), *(["--move"] if move else []), site])
     if rc:
         return rc
     if build_id:
@@ -164,7 +165,7 @@ def pages(args, site: str) -> int:
 
 
 def sync(site: str, root: str, volume: str = "all", split: str = "auto", downloads: str = "auto",
-         build_site: bool = True, data: dict | None = None, lang: str = "all") -> int:
+         build_site: bool = True, data: dict | None = None, lang: str = "all", move: bool = False) -> int:
     """The steps of `mhb site sync` after the fetch, which `mhb publish` runs too: the figures and the reader of
     the handbook in `root`, site/version.json, then the build of public/ with the pages marked, and its checks."""
     from . import stamp
@@ -173,7 +174,7 @@ def sync(site: str, root: str, volume: str = "all", split: str = "auto", downloa
         return rc
     data = data or stamp.info(_head(root), _head(site))
     stamp.write_version(site, data)
-    return build(site, check=True, build_id=data["build"], root=root)
+    return build(site, check=True, build_id=data["build"], root=root, move=move)
 
 
 def _head(folder: str) -> str:

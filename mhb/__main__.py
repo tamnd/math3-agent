@@ -27,7 +27,6 @@ import glob
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -339,7 +338,7 @@ def cmd_build(args) -> int:
         for ext in exts:
             src = os.path.join(src_dir, f"main.{ext}")
             if os.path.exists(src):
-                shutil.copyfile(src, os.path.join(out, f"{name}.{ext}"))
+                figs.copy(src, os.path.join(out, f"{name}.{ext}"))     # a clone of the store on APFS: no new space
                 info[ext] = os.path.join(out, f"{name}.{ext}")
         if "pdf" in info and (n := latex.pdf_pages(info["pdf"])):
             info["pages"] = n

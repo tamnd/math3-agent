@@ -683,3 +683,12 @@ def test_a_run_removes_the_outputs_that_no_later_run_reads(tmp_path, monkeypatch
     assert main(["publish"]) == publish.DEPLOY
     assert left() == ["figs", "public", "site"]                     # a failed run keeps the site, to look at
     assert publish.prune_outputs(str(tmp_path), True) == 200
+
+
+def test_the_pages_to_verify_come_from_public_after_a_move(tmp_path):
+    """build.sh --move takes site/read/volumes.json into public/: the pages to fetch after the deploy are read there."""
+    vols = [{"url": "/read/a1/", "written": [{"url": "/read/a1/c1/"}]}]
+    (tmp_path / "public" / "read").mkdir(parents=True)
+    (tmp_path / "public" / "read" / "volumes.json").write_text(json.dumps(vols))
+    assert publish.reader_paths(str(tmp_path)) == ["/read/", "/read/a1/", "/read/a1/c1/"]
+    assert publish.reader_paths(str(tmp_path / "nothing")) == []
