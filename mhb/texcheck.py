@@ -9,8 +9,9 @@ the site (site/texrender.mjs), so a pull request shows the fault.
 KaTeX comes from npm, as in site/build.sh: `npm ci` of site/package-lock.json into $MHB_NODE_DIR (else
 ~/.cache/mhb/node), once for each version of the lock file. A formula that rendered is kept by its hash in
 check_store(), with the version of KaTeX and the code of the render, so the next check renders only new formulas.
-With no node or npm, the check falls back to a rule of thumb, as a warning: a letter that KaTeX does not know (not
-Latin, nor Vietnamese on a page of that language) inside `\\text{...}`.
+With no node or npm, the check prints "P003 skipped: no node" once and falls back to a rule of thumb, as a warning:
+a letter that KaTeX does not know (not Latin, nor Vietnamese on a page of that language) inside `\\text{...}`. With
+MHB_KATEX=need, as `mhb release` and `mhb publish` set it, no KaTeX is a fault: a release always renders each formula.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ TEXT = re.compile(r"\\text(?:rm|it|bf|sf|tt|normal)?\s*\{([^{}]*)\}")
 VI = re.compile(r"[\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9]")
 HINT = ("write the symbol as TeX: $\\delta$ inside \\text{...}, or \\delta in the math; the site renders the "
         "formula with KaTeX in strict mode (site/texrender.mjs)")
+
+
+_said = False        # the line "P003 skipped" goes out once in a check
 
 
 @dataclasses.dataclass
@@ -159,7 +163,16 @@ def check(read: str, root: str, store: str) -> list[tuple[str, int, str, str, bo
         return []
     out = []
     d = katex_dir()
+    if d is None and os.environ.get("MHB_KATEX", "") == "need":
+        return [("", 0, "no KaTeX to render the formulas as the site does: node or npm is missing, or npm ci failed",
+                 "install node and npm; a release renders each formula with the KaTeX of the site", True)]
     if d is None:
+        global _said
+        if not _said:
+            _said = True
+            print("mhb check: P003 skipped: no node (or npm ci failed), so no KaTeX; only a rule of thumb for letters "
+                  "inside \\text, as warnings. Install node and npm to check each formula as the site renders it.",
+                  file=sys.stderr)
         for f in items:
             why = guess(f)
             if why:

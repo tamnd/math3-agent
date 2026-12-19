@@ -343,6 +343,20 @@ def test_with_no_katex_a_letter_in_text_is_a_warning(tmp_path, web):
     assert 'the letter "δ" (U+03B4) inside \\text{...}' in found[0].msg
 
 
+def test_with_no_katex_the_check_says_so_and_a_release_stops(tmp_path, web, monkeypatch, capsys):
+    """A writer with no node sees one line "P003 skipped: no node"; a release (MHB_KATEX=need) gets a fault."""
+    from mhb import texcheck
+    monkeypatch.setattr(texcheck, "_said", False)
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    root = _copy(tmp_path)
+    assert _p003(root) == []
+    assert capsys.readouterr().err.count("P003 skipped: no node") == 1
+    monkeypatch.setenv("MHB_KATEX", "need")
+    found = _p003(root)
+    assert [(d.level, d.msg.split(":")[0]) for d in found] == [("fault", "no KaTeX to render the formulas as the "
+                                                                          "site does")]
+
+
 def test_texcheck_renders_as_the_site(tmp_path):
     """site/texcheck.mjs takes the code of the site (texrender.mjs): the fault of 2026-12-19 and the Vietnamese
     words of a translated page. It needs the KaTeX of the site, installed before (no npm in the tests)."""

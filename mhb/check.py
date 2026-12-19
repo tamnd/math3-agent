@@ -410,6 +410,12 @@ def check_builder_hash() -> str:
     return h.hexdigest()
 
 
+def texcheck_needed() -> bool:
+    """MHB_KATEX=need (mhb release and mhb publish set it): P003 must run with KaTeX, and with no node or npm it is a
+    fault, not the rule of thumb."""
+    return os.environ.get("MHB_KATEX", "") == "need"
+
+
 def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     """What a check reads: mhb and pandoc, the arguments, the files of the handbook, the page counts of the budgets
     (budget.py, in the clone and in the shared store), and the names of the drawn pictures in .cache/figs/ (the dry
@@ -421,6 +427,11 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     web = web_pages and os.environ.get("MHB_NO_WEB", "") in ("", "0") and shutil.which("pandoc") is not None
     for part in (check_builder_hash(), book.lang.tag if book.lang else "", ",".join(codes or ["*"]), str(web)):
         h.update(part.encode() + b"\0")
+    if web:     # P003: the KaTeX of the site, and whether it runs or the rule of thumb stands in for it
+        from .paths import asset
+        for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):
+            h.update(open(asset("site", f), "rb").read() + b"\0")
+        h.update(f"node={shutil.which('node') is not None} need={texcheck_needed()}".encode() + b"\0")
     for rel in _handbook_files(book.root):
         p = os.path.join(book.root, rel)
         if os.path.isfile(p):
@@ -587,7 +598,7 @@ def _web_key(b: Book, v, prefix: str) -> str:
     files += [os.path.join(b.root, "i18n", "languages.yaml")]
     for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):     # the KaTeX of P003
         h.update(f.encode() + b"\0" + open(asset("site", f), "rb").read())
-    h.update(b"node" if shutil.which("node") else b"no node")      # a pass with the rule of thumb is not one of KaTeX
+    h.update(f"node={shutil.which('node') is not None} need={texcheck_needed()}".encode())   # rule of thumb or KaTeX
     if b.lang is not None:
         files += [os.path.join(b.root, "i18n", b.lang.folder, "strings.yaml")]
     for f in sorted(files):
