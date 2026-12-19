@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120pt" height="60pt" viewBox="0 0 120 60">
+<!-- a figlint fixture: a tinted region drawn before the two axes -->
+<path fill="#d9d2ec" stroke="none" d="M 20 15 L 90 15 L 90 45 L 20 45 Z M 20 15 "/>
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 5 30 L 115 30 "/>
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 60 55 L 60 5 "/>
+</svg>

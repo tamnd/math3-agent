@@ -603,3 +603,16 @@ def test_the_copy_of_a_figure_replaces_the_old_one_and_leaves_the_store_as_it_wa
     assert dst.read_text() == "<svg>store</svg>"
     dst.write_text("<svg>changed</svg>")          # a clone on APFS: the store keeps its bytes
     assert src.read_text() == "<svg>store</svg>"
+
+
+def test_a_region_never_hides_the_axes():
+    c = Canvas(aspect="auto")
+    c.axes(-8, 12, -8, 32, xlabel="S", ylabel="P", grid=True)
+    c.region([(-8, 16), (11, 30), (11, -8), (-8, -8)], color="accent")
+    c.path([(0, 0), (1, 1)], layer=1)                 # a program that gives the number of the fill layer
+    items = [it for it in c.all_items() if it["kind"] == "path"]
+    kinds = ["axis" if it["color"] == "ink" and it["arrow"] else "fill" if it["fill"] else
+             "grid" if it["color"] == "light" else "line" for it in items]
+    first_axis = kinds.index("axis")
+    assert all(k in ("grid", "fill", "line") for k in kinds[:first_axis])
+    assert kinds[first_axis:].count("fill") == 0 and kinds[first_axis:] == ["axis", "axis"]

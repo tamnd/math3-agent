@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120pt" height="60pt" viewBox="0 0 120 60">
+<!-- a figlint fixture: bars that stand on an axis, a tick under a bar, and a point on the axis -->
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 5 30 L 115 30 "/>
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 60 55 L 60 5 "/>
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 30 30 L 30 32.5 "/>
+<path fill="#d9d2ec" stroke-width="0.797" stroke="#422c96" d="M 20 30 L 40 30 L 40 10 L 20 10 Z M 20 30 "/>
+<path fill="#8b2252" stroke="none" d="M 92 30 C 92 31.2 91 32.2 89.8 32.2 C 88.6 32.2 87.6 31.2 87.6 30 C 87.6 28.8 88.6 27.8 89.8 27.8 C 91 27.8 92 28.8 92 30 Z "/>
+</svg>

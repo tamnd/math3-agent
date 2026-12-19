@@ -15,10 +15,16 @@ Then it measures, in square points (pt^2) of the picture:
   on a white box (a halo) is clean, and a line, a curve, an arrow, a point or a region edge under the label counts.
 - ``text-text``: the ink of two labels, each grown by GROW, that overlap: the two labels touch or cover each other.
 - ``outside``: ink of the drawing or of a label outside the viewBox (beyond EDGE), which the picture cuts off.
+- ``fill-axis``: a fill drawn after an axis, that hides a part of it. An axis is a long dark straight line, level or
+  upright, at least AXIS_MIN of the width or height of the picture; figlint draws it again on top and measures the
+  length of the axis where it changes to the colour of a later fill, in runs of at least RUN pt, and the drawing SIDE
+  pt away on both sides has one colour that is not white. So a region that only ends at the axis (a bar on it, with
+  its ticks below), a curve or a point on the axis, and a white fill (a halo, a hollow point) do not count. Its score
+  is that length in pt, not an area.
 
-A fault is reported when its area is above the limit of its kind (LIMIT). The score of a fault is its area in pt^2;
-the score of a picture is the sum of its faults. The location is the box of the fault in the coordinates of the
-viewBox (pt, y down), so a writer can find the label in a PNG of the picture.
+A fault is reported when its score is above the limit of its kind (LIMIT). The score of a fault is its area in pt^2
+(its length in pt for fill-axis); the score of a picture is the sum of its faults. The location is the box of the
+fault in the coordinates of the viewBox (pt, y down), so a writer can find the label in a PNG of the picture.
 """
 
 from __future__ import annotations
@@ -53,14 +59,20 @@ EDGE = 0.75         # pt outside the viewBox that does not count (line caps, ant
 INK = 80            # the least difference of a channel (0 to 255) from the background that counts as drawn
 CHAIN = 2.6         # pt: two glyphs this close, and at most WINDOW apart in the file, are in one label
 WINDOW = 16
-LIMIT = {"text-drawing": 0.6, "text-text": 0.3, "outside": 2.0}   # pt^2 above which a fault is reported
+# the score above which a fault is reported: an area in pt^2, but a length in pt for fill-axis
+LIMIT = {"text-drawing": 0.6, "text-text": 0.3, "outside": 2.0, "fill-axis": 3.0}
+AXIS_MIN = 0.25     # an axis is at least this part of the width (or height) of the picture
+PAPER = 245         # a pixel with each channel at least this is white paper (or a halo)
+HUE = 16            # the most difference of a channel between the two sides of an axis under one fill
+RUN = 6.0           # pt: the shortest piece of an axis under a fill that counts (a point on an axis does not)
+SIDE = 1.5          # pt: a fill hides an axis where the drawing this far on both sides of it has its colour
 RULE = 1.0          # pt: a short level line thinner than this, over glyphs of its colour, is a TeX rule
 
 
 @dataclass
 class Fault:
-    kind: str           # text-drawing, text-text or outside
-    score: float        # the area of the fault in pt^2
+    kind: str           # text-drawing, text-text, outside or fill-axis
+    score: float        # the area of the fault in pt^2 (the length in pt for fill-axis)
     x: float            # the box of the fault, in pt of the viewBox, y down
     y: float
     w: float
@@ -68,6 +80,9 @@ class Fault:
 
     def where(self) -> str:
         return f"{self.x:.1f},{self.y:.1f} {self.w:.1f}x{self.h:.1f}"
+
+    def unit(self) -> str:
+        return "pt" if self.kind == "fill-axis" else "pt^2"
 
 
 # ---------------------------------------------------------------- outlines
@@ -219,6 +234,43 @@ def _rect(d: str):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _line(p):
+    """The ends (ax, ay, bx, by) in the viewBox of a path that is one straight segment, else None. Only the transform
+    of the path itself counts: pdftocairo puts no transform on the groups round a line."""
+    m = re.fullmatch(r"\s*M ([-\d.e]+) ([-\d.e]+) L ([-\d.e]+) ([-\d.e]+)\s*", p.get("d", ""))
+    if not m:
+        return None
+    ax, ay, bx, by = (float(v) for v in m.groups())
+    t = p.get("transform", "")
+    if t:
+        tm = re.fullmatch(r"\s*matrix\(([^)]*)\)\s*", t)
+        if not tm:
+            return None
+        a, b, c, d, e, f = (float(v) for v in tm.group(1).replace(",", " ").split())
+        ax, ay, bx, by = a * ax + c * ay + e, b * ax + d * ay + f, a * bx + c * by + e, b * bx + d * by + f
+    return ax, ay, bx, by
+
+
+def _runs(a: np.ndarray, n: int) -> np.ndarray:
+    """a (bool, 1D) with only its runs of True of length at least n."""
+    out = np.zeros_like(a)
+    d = np.diff(np.concatenate(([0], a.astype(np.int8), [0])))
+    for s, e in zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0], strict=True):
+        if e - s >= n:
+            out[s:e] = True
+    return out
+
+
+def _attr(parents, e, name: str) -> str:
+    """The value of a presentation attribute of e, from e or the nearest group round it that sets it."""
+    while e is not None:
+        v = e.get(name)
+        if v is not None:
+            return v
+        e = parents.get(e)
+    return ""
+
+
 class Picture:
     """An SVG of pdftocairo, read into its glyphs and its drawing."""
 
@@ -265,9 +317,10 @@ class Picture:
     def to_pt(self, px: float, py: float) -> tuple[float, float]:
         return px / self.scale + self.vb[0] - MARGIN, py / self.scale + self.vb[1] - MARGIN
 
-    def drawing_svg(self) -> str:
+    def drawing_svg(self, top=None) -> str:
         """The picture without its text, on the canvas with the margin, with the clips at the page edge moved out
-        to the canvas edge, and without the TeX rules (fraction bars, roots) that belong to the labels."""
+        to the canvas edge, and without the TeX rules (fraction bars, roots) that belong to the labels. `top`, a
+        path of the picture, is drawn again at the end, over everything (in the groups round it, with no clip)."""
         root = copy.deepcopy(self.root)
         parents = {c: p for p in root.iter() for c in p}
         used = {id(u) for u in self.uses}
@@ -293,6 +346,13 @@ class Picture:
             par = parents.get(p)
             if par is not None and par.tag != f"{{{SVG}}}clipPath" and self.is_rule(p):
                 par.remove(p)
+        if top is not None:
+            node, up = copy.deepcopy(top), self.parents.get(top)
+            while up is not None and up is not self.root:
+                g = ET.Element(up.tag, {k: v for k, v in up.attrib.items() if k != "clip-path"})
+                g.append(node)
+                node, up = g, self.parents.get(up)
+            root.append(node)
         root.set("viewBox", f"{x0 - MARGIN} {y0 - MARGIN} {w + 2 * MARGIN} {h + 2 * MARGIN}")
         root.set("width", str(self.width))
         root.set("height", str(self.height))
@@ -305,19 +365,10 @@ class Picture:
         width = float(p.get("stroke-width") or 0)
         if not 0 < width < RULE or p.get("fill") not in (None, "none") or p.get("stroke-dasharray"):
             return False
-        m = re.fullmatch(r"\s*M ([-\d.e]+) ([-\d.e]+) L ([-\d.e]+) ([-\d.e]+)\s*", p.get("d", ""))
-        if not m:
+        line = _line(p)
+        if line is None:
             return False
-        ax, ay, bx, by = (float(v) for v in m.groups())
-        t = p.get("transform", "")
-        if t:
-            tm = re.fullmatch(r"\s*matrix\(([^)]*)\)\s*", t)
-            if not tm:
-                return False
-            a, b, c, d, e, f = (float(v) for v in tm.group(1).replace(",", " ").split())
-            if abs(b) > 1e-6 or abs(c) > 1e-6:
-                return False
-            ax, ay, bx, by = a * ax + e, d * ay + f, a * bx + e, d * by + f
+        ax, ay, bx, by = line
         if abs(ay - by) > 0.01:
             return False
         x0, x1, y = min(ax, bx), max(ax, bx), ay
@@ -329,6 +380,38 @@ class Picture:
         if not under:
             return False
         return max(g.x1 for g in under) - min(g.x0 for g in under) >= 0.4 * (x1 - x0)
+
+    def axes(self) -> list:
+        """The paths that look like axes (a long dark straight line, level or upright, with no dash) and that have an
+        opaque fill after them in the file, which can hide them: (path, ends, the colours of the fills after it)."""
+        order = [e for e in self.root.iter(f"{{{SVG}}}path")
+                 if not any(a.tag in (f"{{{SVG}}}clipPath", f"{{{SVG}}}defs") for a in self._ups(e))]
+        filled = [i for i, e in enumerate(order) if _attr(self.parents, e, "fill") not in ("", "none")
+                  and float(_attr(self.parents, e, "fill-opacity") or 1) >= 0.9
+                  and min(_rgb(_attr(self.parents, e, "fill"))) < PAPER]
+        if not filled:
+            return []
+        out = []
+        for i, e in enumerate(order[:filled[-1]]):
+            if _attr(self.parents, e, "fill") not in ("none",) or _attr(self.parents, e, "stroke-dasharray"):
+                continue
+            stroke = _attr(self.parents, e, "stroke")
+            if not stroke or stroke == "none" or max(_rgb(stroke)) > 110:
+                continue
+            line = _line(e)
+            if line is None:
+                continue
+            ax, ay, bx, by = line
+            w, h = abs(bx - ax), abs(by - ay)
+            if (h < 0.5 and w >= AXIS_MIN * self.vb[2]) or (w < 0.5 and h >= AXIS_MIN * self.vb[3]):
+                out.append((e, line, {_rgb(_attr(self.parents, order[j], "fill")) for j in filled if j > i}))
+        return out
+
+    def _ups(self, e):
+        e = self.parents.get(e)
+        while e is not None:
+            yield e
+            e = self.parents.get(e)
 
     def labels(self) -> list[list[int]]:
         """The glyphs grouped into labels. Two glyphs are in one label when they are at most WINDOW glyphs apart in
@@ -516,6 +599,45 @@ def lint_svg(svg: str, scale: float = SCALE, limits: dict | None = None) -> list
             if n * area > limits["text-text"]:
                 faults.append(Fault("text-text", round(n * area, 2), *_box(both, pic, (x0, y0))))
 
+    # an axis under a fill: draw it again on top, and measure the length of it that changes where the drawing is
+    # not white on both sides of it (a region that only ends at the axis covers half its width, and is not a fault)
+    for e, (ax, ay, bx, by), fills in pic.axes():
+        again = render(pic.drawing_svg(top=e)).astype(np.int16)
+        if again.shape[:2] != rgba.shape[:2]:
+            fix = np.zeros(rgba.shape, dtype=np.int16)
+            h, w = min(H, again.shape[0]), min(W, again.shape[1])
+            fix[:h, :w] = again[:h, :w]
+            again = fix
+        a2 = again[..., 3:4] / 255.0
+        rgb2 = (again[..., :3] * a2 + 255 * (1 - a2)).astype(np.int16)
+        hid = (np.abs(rgb2 - rgb).max(axis=2) >= INK) & (rgb.min(axis=2) < PAPER)
+        S, off = pic.scale, int(round(SIDE * pic.scale))
+        level = abs(by - ay) < abs(bx - ax)
+        a, b = sorted((ax, bx) if level else (ay, by))
+        c = (ay + by) / 2 if level else (ax + bx) / 2
+        o = pic.vb[0] - MARGIN if level else pic.vb[1] - MARGIN     # along
+        q = pic.vb[1] - MARGIN if level else pic.vb[0] - MARGIN     # across
+        n, cross = (W, H) if level else (H, W)
+        i0, i1 = max(0, int((a - o) * S)), min(n, int((b - o) * S) + 1)
+        k = int((c - q) * S)
+        if not off <= k < cross - off or i1 <= i0:
+            continue
+        band = hid[k - 2:k + 3, i0:i1] if level else hid[i0:i1, k - 2:k + 3].T
+        lo = rgb[k - off, i0:i1] if level else rgb[i0:i1, k - off]
+        hi = rgb[k + off, i0:i1] if level else rgb[i0:i1, k + off]
+        same = (lo.min(axis=1) < PAPER) & (hi.min(axis=1) < PAPER) & (np.abs(lo - hi).max(axis=1) <= HUE)
+        mid = (rgb[k, i0:i1] if level else rgb[i0:i1, k])[:, None, :]
+        tint = (np.abs(mid - np.array(sorted(fills))[None]).max(axis=2) <= HUE).any(axis=1)
+        cut = _runs(band.any(axis=0) & same & tint, int(RUN * S))
+        length = cut.sum() / S
+        if length > limits["fill-axis"]:
+            mask = np.zeros(hid.shape, dtype=bool)
+            if level:
+                mask[k - 2:k + 3, i0:i1] = cut
+            else:
+                mask[i0:i1, k - 2:k + 3] = cut[:, None]
+            faults.append(Fault("fill-axis", round(float(length), 2), *_box(mask, pic)))
+
     # the drawing outside the viewBox
     drawn = (rgba[..., 3] > 64) & ~inside
     n = int(drawn.sum())
@@ -606,7 +728,7 @@ def cmd_figlint(args) -> int:
         for s, rel, fs in rows:
             print(f"{rel}: score {s}")
             for f in fs:
-                print(f"  {f.kind} {f.score} pt^2 at {f.where()}")
+                print(f"  {f.kind} {f.score} {f.unit()} at {f.where()}")
     n = len(paths)
     print(f"mhb figlint: {n} picture{'' if n == 1 else 's'}, {len(rows)} with faults, {errors} not read, "
           f"{time.time() - t0:.1f} s", file=sys.stderr)

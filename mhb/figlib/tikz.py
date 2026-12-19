@@ -5,9 +5,9 @@ canvas finds the box of everything drawn, scales it to the size of the figure, t
 aspect="auto", and writes TikZ in centimetres. Line widths, dot sizes, arrow tips and gaps of labels are in points, so
 they keep their print size whatever the scale. Labels are TeX: math by default, in the fonts of the book.
 
-Items go into layers, drawn in this order whatever the order of the calls: the back (grids, axes), fills (regions),
-the main lines (curves, segments, vectors), marks (points) and labels. So a grid never covers a curve and a label is
-never under a line.
+Items go into layers, drawn in this order whatever the order of the calls: the back (grids), fills (regions), the
+axes, the main lines (curves, segments, vectors), marks (points) and labels. So a grid never covers a curve, a region
+never hides an axis, and a label is never under a line.
 
 A label with pos="auto" (the default for points) is put where it is clearest: the canvas tries eight places round the
 point and takes the one farthest from the lines and from the other labels, preferring above right.
@@ -25,6 +25,8 @@ from .geom import fmt
 from .space import Camera, Poly3, Seg3, order
 
 BACK, FILL, MAIN, MARK, LABEL = range(5)
+AXES = 1.5         # the lines of axes() and number_line(): over the fills, under the main lines (layer=0 to 4 keep
+                   # their place in the programs that give the number)
 CM = 2.54          # centimetres in an inch
 PT = 2.54 / 72.27  # centimetres in a TeX point
 
@@ -105,7 +107,7 @@ class Canvas:
         """Fix the window of the drawing instead of fitting it to the shapes. Lines outside are clipped."""
         self.window = (x0, x1, y0, y1)
 
-    def _add(self, layer: int, kind: str, **kw):
+    def _add(self, layer: float, kind: str, **kw):
         kw.update(layer=layer, kind=kind)
         self.items.append(kw)
         return kw
@@ -286,8 +288,8 @@ class Canvas:
                     self.path([(x0, y), (x1, y)], color="light", width=style.GRID, layer=BACK)
             else:
                 self.grid(x0, x1, y0, y1, float(grid))
-        self.path([(x0, oy), (x1 + over, oy)], color="ink", width=style.AXIS, arrow="->", layer=BACK)
-        self.path([(ox, y0), (ox, y1 + over)], color="ink", width=style.AXIS, arrow="->", layer=BACK)
+        self.path([(x0, oy), (x1 + over, oy)], color="ink", width=style.AXIS, arrow="->", layer=AXES)
+        self.path([(ox, y0), (ox, y1 + over)], color="ink", width=style.AXIS, arrow="->", layer=AXES)
         if xlabel:
             self.label((x1 + over, oy), xlabel, pos="below left" if y0 < oy else "right", gap=2)
         if ylabel:
@@ -312,7 +314,7 @@ class Canvas:
     def number_line(self, a: float, b: float, step: float = 1.0, y: float = 0.0, labels=True, every: int = 1,
                     over: float = 0.4, arrows: str = "<->", size: str = "footnotesize", color="ink"):
         """A number line from a to b at height y, a tick at each step and a number at every `every`-th tick."""
-        self.path([(a - over, y), (b + over, y)], color=color, width=style.AXIS, arrow=arrows, layer=BACK)
+        self.path([(a - over, y), (b + over, y)], color=color, width=style.AXIS, arrow=arrows, layer=AXES)
         for k, x in enumerate(_range(a, b, step)):
             self.tick((x, y), (0, 1), length=4.0 if k % every == 0 else 2.5)
             if labels and k % every == 0:
@@ -453,10 +455,10 @@ def _range(a: float, b: float, step: float) -> list[float]:
 
 
 def _merge(items: list[dict], space: list[dict]) -> list[dict]:
-    """The items sorted by layer, with the items in space after the 2D fills and before the main lines."""
-    out = [it for it in items if it["layer"] <= FILL]
+    """The items sorted by layer, with the items in space after the 2D fills and axes and before the main lines."""
+    out = [it for it in items if it["layer"] <= AXES]
     out = sorted(out, key=lambda it: it["layer"]) + space
-    return out + sorted([it for it in items if it["layer"] > FILL], key=lambda it: it["layer"])
+    return out + sorted([it for it in items if it["layer"] > AXES], key=lambda it: it["layer"])
 
 
 def _dir(name_or_angle):
@@ -705,7 +707,7 @@ def _write(items, T, clip) -> str:
         elif k == "raw":
             line = it["code"]
         if line:
-            if clipped is not None and it["layer"] in (BACK, FILL, MAIN) and k in ("path", "angle"):
+            if clipped is not None and it["layer"] in (BACK, FILL, AXES, MAIN) and k in ("path", "angle"):
                 clipped.append(line)
             else:
                 out.append(line)

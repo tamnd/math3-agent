@@ -52,7 +52,7 @@ The width in the text is a fraction of the text block, and `\mhbfig` makes a fig
 
 `@figure(name, size=(w, h), panels=1, cols=None, ratios=None, share=True, view=None, target=(0, 0, 0), aspect="equal", backend="tikz", alt="")` registers a figure. One module can register several figures. The function gets one `Canvas` for each panel; with `view=(azimuth, elevation)` the canvases have a camera for figures in space. With `share=True` the panels have one scale; `ratios` gives the relative widths of the columns. With `backend="mpl"` the function gets a matplotlib `Figure` in the style of the book (`mhb.figlib.mpl`).
 
-The canvas (`mhb.figlib.tikz.Canvas`) works in the units of the drawing and fits them to the size of the figure. It writes TikZ in layers, so that fills are under lines and labels are on top, and it places each label where it is clear of the lines, the points and the other labels.
+The canvas (`mhb.figlib.tikz.Canvas`) works in the units of the drawing and fits them to the size of the figure. It writes TikZ in layers, so that fills are under the axes, the axes are under the lines and labels are on top, and it places each label where it is clear of the lines, the points and the other labels.
 
 | Group | Methods |
 | --- | --- |
@@ -129,8 +129,9 @@ The first line of the docstring of each program (or of each decorated function) 
 - `text-drawing`: the ink of a label touches a line or a fill of the drawing. A label on a white box, also on a filled region, or on a region of one even tint, does not count: the check compares the pixels round the label with the colour that is most of the area under it. Fraction bars and root bars in the math of a label are part of the label.
 - `text-text`: two labels overlap or touch, or two glyphs of one label overlap. A label drawn twice at the same place is not a fault.
 - `outside`: text or drawing runs outside the viewBox of the picture, or is cut at its edge.
+- `fill-axis`: a filled or tinted region drawn after an axis covers a part of the axis. An axis is a long dark straight line, level or upright, that is at least a quarter of the width or height of the picture. The check draws the axis again on top and finds where it shows: the length of the axis, in runs of at least 6 pt, that a fill covers with the same colour on both sides. A region that only ends at the axis, such as a bar that stands on it, and a point or a curve on the axis do not count. The canvas draws the axes above the fills (see "The library in short"), so the fix is to draw the figure again.
 
-Each fault has a score, the area of the fault in square points, and its place as a box in the points of the viewBox (x and y of its top left corner, w and h, with y down). A fault counts when its score is over its limit: 0.6 for `text-drawing`, 0.3 for `text-text` and 2.0 for `outside`.
+Each fault has a score, the area of the fault in square points (for `fill-axis`, the length of the axis that is hidden, in points), and its place as a box in the points of the viewBox (x and y of its top left corner, w and h, with y down). A fault counts when its score is over its limit: 0.6 for `text-drawing`, 0.3 for `text-text`, 2.0 for `outside` and 3.0 for `fill-axis`.
 
 ```text
 $ mhb figlint figs/G4/g4-vff-sphere-rotation.svg

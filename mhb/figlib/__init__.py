@@ -27,9 +27,9 @@ from . import geom, style
 from .geom import fmt
 from .space import Camera
 from .style import FULL, HALF, MARGIN, MAX_HEIGHT, TEXT_WIDTH, WIDE
-from .tikz import BACK, FILL, LABEL, MAIN, MARK, Canvas, render, tint
+from .tikz import AXES, BACK, FILL, LABEL, MAIN, MARK, Canvas, render, tint
 
-__all__ = ["BACK", "Camera", "Canvas", "FILL", "FULL", "Fig", "HALF", "LABEL", "MAIN", "MARGIN", "MARK",
+__all__ = ["AXES", "BACK", "Camera", "Canvas", "FILL", "FULL", "Fig", "HALF", "LABEL", "MAIN", "MARGIN", "MARK",
            "MAX_HEIGHT", "TEXT_WIDTH", "WIDE", "figure", "fmt", "geom", "make", "picture", "render", "style", "tint"]
 
 
