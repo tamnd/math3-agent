@@ -48,6 +48,10 @@ UV = r"""#!/usr/bin/env bash
 echo "${FAKE_REQUESTS:-unknown}"
 """
 
+NOTIFY = r"""#!/usr/bin/env bash
+printf '%s|%s\n' "$1" "$2" >>"$FAKE/notify.log"
+"""
+
 PUBLISH = r"""#!/usr/bin/env bash
 echo "$*${MHB_PACK:+ MHB_PACK=$MHB_PACK}" >>"$FAKE/publish.log"
 state="${MHB_PUBLISH_DIR}"
@@ -69,7 +73,7 @@ def hourly(tmp_path):
     state = tmp_path / "state"
     for d in (fake, bin_, state):
         d.mkdir()
-    for name, text in (("git", GIT), ("gh", GH), ("curl", CURL), ("uv", UV)):
+    for name, text in (("git", GIT), ("gh", GH), ("curl", CURL), ("uv", UV), ("notify", NOTIFY)):
         (bin_ / name).write_text(text)
         (bin_ / name).chmod(0o755)
     (fake / "publish.sh").write_text(PUBLISH)
@@ -79,7 +83,8 @@ def hourly(tmp_path):
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE": str(fake), "FAKE_MAIN": MAIN,
                "MHB_HOURLY_DISK": str(tmp_path), "MHB_HOURLY_MIN_FREE_GB": free_gb or "0",
                "MHB_PUBLISH_DIR": str(state), "FAKE_RC": str(rc), "FAKE_RELEASE": release,
-               "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "MHB_HOURLY_REMOTE": "", "FAKE_REQUESTS": requests}
+               "FAKE_ERROR": error, "FAKE_ASSETS": str(assets), "MHB_HOURLY_REMOTE": "", "FAKE_REQUESTS": requests,
+               "MHB_HOURLY_NOTIFY": str(bin_ / "notify")}
         env.pop("MHB_PACK", None)
         p = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=60)
         calls = (fake / "publish.log").read_text().splitlines() if (fake / "publish.log").exists() else []
@@ -199,6 +204,36 @@ def test_a_fault_before_the_tag_runs_the_site_alone(hourly):
 def test_a_fault_of_the_check_runs_nothing_more(hourly):
     p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
     assert calls == ["--release patch"]
+
+
+def test_two_failed_runs_in_a_row_on_one_commit_give_an_alert(hourly):
+    """The runs of 2026-12-19: each run failed on the same commit for 19 hours, and only a row of status.tsv and a
+    comment on the issue said so. From the second failed run on one commit, a row "alert" and a notification."""
+    note = hourly.fake / "notify.log"
+    p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
+    assert rows[-1].split("\t")[5].startswith("fail (1)") and not note.exists()
+    p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
+    assert p.returncode == 1
+    assert rows[-2].split("\t")[5].startswith("fail (1)")
+    assert rows[-1].split("\t")[5] == f"alert: 2 failed runs in a row on {MAIN[:12]}: mhb check gives 1 fault"
+    assert note.read_text() == (f"Math 3.0: hourly release failing|2 failed runs in a row on {MAIN[:12]}: "
+                                "mhb check gives 1 fault\n")
+    assert "This is failed run 2 in a row on this commit" in (hourly.fake / "gh.log").read_text()
+    p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
+    assert rows[-1].split("\t")[5].startswith("alert: 3 failed runs in a row")
+    assert len(note.read_text().splitlines()) == 2
+    with open(hourly.state / "status.tsv", "a") as f:        # a run that went to the end breaks the row
+        f.write(f"2026-12-19 01:00:00\t{MAIN[:12]}\tv0.1.12\t-\t1.0\tok\n")
+    p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
+    assert rows[-1].split("\t")[5].startswith("fail (1)") and len(note.read_text().splitlines()) == 2
+
+
+def test_failed_runs_on_two_commits_give_no_alert(hourly):
+    with open(hourly.state / "status.tsv", "w") as f:
+        f.write("time\tcommit\tversion\tbooks\tminutes\tresult\n")
+        f.write(f"2026-12-19 01:00:00\t{'b' * 12}\t-\t-\t1.0\tfail (1): mhb check gives 1 fault\n")
+    p, calls, rows = hourly(rc=1, error="mhb check gives 1 fault")
+    assert rows[-1].split("\t")[5].startswith("fail (1)") and not (hourly.fake / "notify.log").exists()
 
 
 def test_force_makes_a_release_on_a_main_that_is_done(hourly):

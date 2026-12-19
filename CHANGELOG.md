@@ -4,9 +4,13 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.39] - 2026-12-20
+
 ### Added
 
-- `mhb figlint` checks the layout of the figure pictures: text on lines or fills of the drawing (`text-drawing`), text on text (`text-text`) and text or drawing outside the viewBox (`outside`). Each fault has a score and a place. On the 74 English pictures of the layout PRs 1992, 2002, 2003, 2005, 2009, 2010, 2000 and 1999 of tamnd/math3-handbook, it flags 52 pictures before the fix and 17 after it. A label on a white box on a filled region, and a label drawn twice at the same place, are not faults. See docs/figures.md.
+- `mhb check` renders each formula of the web reader with KaTeX as the site renders it (P003). The dry run of the reader (P001) gives the formulas of its pages to `site/texcheck.mjs`, which uses the code of `site/tex.mjs`, now in `site/texrender.mjs`: strict mode, the Vietnamese letters and the plain words of a translated page. A formula that KaTeX refuses is a fault at its file and line, so a pull request shows it. On 2026-12-19 a `δ` inside `\text{...}` in N6 passed `mhb check` and stopped the site build of each hourly run for 19 hours. KaTeX comes from the lock file of the site, as in `build.sh`, in `$MHB_NODE_DIR` (else `~/.cache/mhb/node`). A formula that rendered is kept by its hash in the check store, so the next check renders only new formulas. With no node or npm, a rule of thumb gives a warning for a letter that KaTeX does not know inside `\text{...}`.
+- The hourly run alerts from the second failed run in a row on the same commit of main: a row `alert: <n> failed runs in a row on <commit>: <reason>` in `status.tsv`, a notification on the screen of the Mac (or the command `$MHB_HOURLY_NOTIFY <title> <text>`), and a line in the comment on the issue "Hourly release failing".
+- `mhb figlint` checks the layout of the figure pictures: text on lines or fills of the drawing (`text-drawing`), text on text (`text-text`) and text or drawing outside the viewBox (`outside`). Each fault has a score and a place. On the 74 English pictures of the layout PRs 1992, 2002, 2003, 2005, 2009, 2010, 2000 and 1999 of tamnd/math3-handbook, it flags 52 pictures before the fix and 17 after it. A label on a white box on a filled region, and a label drawn twice at the same place, are not faults. See docs/figures.md. It reads the colour behind a label from the area under the label, and keeps one copy of a glyph drawn twice (tamnd/math3-agent#70).
 
 ## [0.2.38] - 2026-12-18
 
@@ -580,7 +584,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.38...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.39...HEAD
+
+[0.2.39]: https://github.com/tamnd/math3-agent/compare/v0.2.38...v0.2.39
 
 [0.2.38]: https://github.com/tamnd/math3-agent/compare/v0.2.37...v0.2.38
 

@@ -15,8 +15,9 @@
 `mhb publish` (mhb/publish.py) runs the same functions: sync() after the fetch of gitsync.py, then deploy().
 
 The site checkout holds only the static sources (shell/ and wrangler.jsonc). The tools are the files of site/ in
-this repository (in an installed wheel, mhb/assets/site/): build.sh, deploy.sh, gen.py, check_site.py, tex.mjs, the
-package files of KaTeX, pack.py and worker.js. Each one also runs without mhb, with the site folder as its argument.
+this repository (in an installed wheel, mhb/assets/site/): build.sh, deploy.sh, gen.py, check_site.py, tex.mjs (with
+texrender.mjs), the package files of KaTeX, pack.py and worker.js. Each one also runs without mhb, with the site
+folder as its argument.
 Without --site the folder is $MATH3_SITE, else the current folder.
 
 The languages. English is at / and /read/. Each language of i18n/languages.yaml in the state active or released has

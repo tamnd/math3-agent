@@ -551,6 +551,7 @@ def _web_key(b: Book, v, prefix: str) -> str:
     the volumes that changed."""
     import glob
     import hashlib
+    import shutil
 
     from .__main__ import web_builder_hash
     from .paths import asset
@@ -561,6 +562,7 @@ def _web_key(b: Book, v, prefix: str) -> str:
     files += [os.path.join(b.root, "i18n", "languages.yaml")]
     for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):     # the KaTeX of P003
         h.update(f.encode() + b"\0" + open(asset("site", f), "rb").read())
+    h.update(b"node" if shutil.which("node") else b"no node")      # a pass with the rule of thumb is not one of KaTeX
     if b.lang is not None:
         files += [os.path.join(b.root, "i18n", b.lang.folder, "strings.yaml")]
     for f in sorted(files):

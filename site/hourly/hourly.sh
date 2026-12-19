@@ -21,7 +21,9 @@
 #   When the release was made but a later step failed, the next run resumes as above. When the fault came before
 #   the release and is not one of mhb check, a run of the site alone follows, which deploys if its own checks pass.
 #   A failed run writes its reason to status.tsv and opens (or adds to) one issue "Hourly release failing" in
-#   math3-handbook; the next run that goes to the end closes it.
+#   math3-handbook; the next run that goes to the end closes it. From the second failed run in a row on the same
+#   commit of main, each failed run also writes a row "alert: <n> failed runs in a row on <commit>: <reason>" and
+#   puts a notification on the screen (macOS, or the command $MHB_HOURLY_NOTIFY <title> <text>).
 # - The Worker: the pages of a chapter are in one pack, and each request for one of them runs Worker code, which
 #   Workers Free allows 100,000 times a day (from 00:00 UTC) for all the Workers of the account together. Each run
 #   reads the Worker requests of the account today at its start, and mhb publish reads them again just before the
@@ -71,6 +73,18 @@ row() {   # commit version books result
   local mins
   mins=$(awk -v s="$started" -v e="$(date +%s)" 'BEGIN { printf "%.1f", (e - s) / 60 }')
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "${1:0:12}" "$2" "$3" "$mins" "$4" | tr -d '\r' >>"$status"
+}
+
+# A notice on the screen of the publishing computer: $MHB_HOURLY_NOTIFY <title> <text> when it is set, else the
+# notification of macOS (osascript; none on other systems). The words go as arguments, never as AppleScript.
+notify() {
+  [[ -n "$dry" ]] && return 0
+  if [[ -n "${MHB_HOURLY_NOTIFY:-}" ]]; then
+    "$MHB_HOURLY_NOTIFY" "$1" "${2:0:240}" || true
+  elif command -v osascript >/dev/null; then
+    osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' \
+      -e 'end run' "$1" "${2:0:240}" >/dev/null 2>&1 || true
+  fi
 }
 
 lock="$state/hourly.lock"
@@ -311,7 +325,18 @@ elif [[ -n "$version" || "$mode" == resume ]]; then
   result="$result; the next run deploys and verifies ${version:-$released} without a new tag"
 fi
 row "$main" "${version:-${released:--}}" "${books:--}" "$result"
-body="The hourly release of $(date '+%F %T') failed on ${main:0:12} (agent $pin) with exit $rc: ${error:-see the log}. The log is $log on the publishing computer. The next run that goes to the end closes this issue."
+# The failed runs in a row on this same commit, this one too (a row of "skip" or "alert" is not a run that built).
+fails="$(awk -F'\t' -v c="${main:0:12}" 'NR > 1 { k[++n] = $2; r[n] = $6 }
+  END { m = 0; for (i = n; i > 0; i--) { if (r[i] ~ /^(skip|alert)/) continue; if (k[i] == c && r[i] ~ /^fail/) m++; else break }; print m }' "$status")"
+again=""
+if (( fails >= 2 )); then
+  alert="$fails failed runs in a row on ${main:0:12}: ${error:-see $log}"
+  echo "hourly: alert: $alert"
+  row "$main" "${version:-${released:--}}" "-" "alert: $alert"
+  notify "Math 3.0: hourly release failing" "$fails failed runs in a row on ${main:0:12}: ${error:-see the log}"
+  again=" This is failed run $fails in a row on this commit: a new commit on main must fix it."
+fi
+body="The hourly release of $(date '+%F %T') failed on ${main:0:12} (agent $pin) with exit $rc: ${error:-see the log}.$again The log is $log on the publishing computer. The next run that goes to the end closes this issue."
 num="$(gh issue list --repo "$repo" --state open --search 'in:title "Hourly release failing"' --json number --jq '.[0].number' 2>/dev/null)"
 if [[ -n "$num" ]]; then
   gh issue comment "$num" --repo "$repo" --body "$body" >/dev/null
