@@ -110,8 +110,9 @@ def _num(x: float) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- space
-def arrow3(c: Canvas, p, q, label: str | None = None, color: str = "ink", width: float = style.VECTOR, pos="auto"):
-    c.arrow3(p, q, color=color, width=width, label=label, pos=pos)
+def arrow3(c: Canvas, p, q, label: str | None = None, color: str = "ink", width: float = style.VECTOR, pos="auto",
+           halo: bool = False):
+    c.arrow3(p, q, color=color, width=width, label=label, pos=pos, halo=halo)
 
 
 def planes_meet(c: Canvas, rows, half: float = 1.9, center=(0, 0, 0), color: str = "accent",

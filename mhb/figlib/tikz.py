@@ -29,6 +29,7 @@ AXES = 1.5         # the lines of axes() and number_line(): over the fills, unde
                    # their place in the programs that give the number)
 CM = 2.54          # centimetres in an inch
 PT = 2.54 / 72.27  # centimetres in a TeX point
+HALO = ["fill=white", "fill opacity=0.85", "text opacity=1", "rounded corners=1pt"]   # a label on a white box
 
 SIZES = {"scriptsize": 7, "footnotesize": 8, "small": 9, "normalsize": 10, "large": 12, "Large": 14.4, "LARGE": 17.28}
 DASH = {"solid": "", "dashed": "dash pattern=on 2.4pt off 1.8pt", "dotted": "dash pattern=on 0.5pt off 1.5pt",
@@ -210,12 +211,14 @@ class Canvas:
 
     # ------------------------------------------------------------------------------------------ points and labels
     def point(self, p, label: str | None = None, pos="auto", color="ink", hollow: bool = False, r: float = 1.7,
-              lcolor=None, size: str = ""):
-        """A dot (r in points), with an optional label in math."""
+              lcolor=None, size: str = "", halo: bool = False, gap: float | None = None):
+        """A dot (r in points), with an optional label in math, `gap` points from the dot (r + 1.6 by default), on a
+        white box with halo=True."""
         q = self.P(p)
         self._add(MARK, "dot", p=q, color=color, hollow=hollow, r=r)
         if label:
-            self.label(p, label, pos=pos, color=lcolor or color, size=size, gap=r + 1.6)
+            self.label(p, label, pos=pos, color=lcolor or color, size=size, gap=r + 1.6 if gap is None else gap,
+                       halo=halo)
 
     def points(self, pts, labels=None, pos="auto", **kw):
         for i, p in enumerate(pts):
@@ -246,12 +249,13 @@ class Canvas:
         """The square mark of a right angle at v between the rays toward a and b; s in points."""
         self._add(MAIN, "right", v=self.P(v), a=self.P(a), b=self.P(b), s=s, color=color, width=width)
 
-    def brace(self, p, q, label: str = "", color="ink", math: bool = True, amplitude: float = 4.0, size: str = ""):
+    def brace(self, p, q, label: str = "", color="ink", math: bool = True, amplitude: float = 4.0, size: str = "",
+              halo: bool = False):
         """A curly brace from p to q, with the tip on the left of the direction p to q, and its label beyond the
-        tip. Swap p and q to put it on the other side."""
+        tip (on a white box with halo=True). Swap p and q to put it on the other side."""
         t = f"${label}$" if math and label else label
         self._add(MAIN, "brace", p=self.P(p), q=self.P(q), text=t, color=color, amp=amplitude,
-                  size=size or self.size)
+                  size=size or self.size, halo=halo)
 
     def tick(self, p, direction=(0, 1), length: float = 3.0, color="ink", width: float = style.AXIS):
         """A short mark at p across the direction, length in points."""
@@ -272,10 +276,12 @@ class Canvas:
 
     def axes(self, x0: float, x1: float, y0: float, y1: float, xlabel: str = "x", ylabel: str = "y",
              xticks=None, yticks=None, xticklabels=None, yticklabels=None, grid: bool | float = False,
-             origin=(0.0, 0.0), zero: str = "0", over: float = 0.35):
+             origin=(0.0, 0.0), zero: str = "0", over: float = 0.35, halo=(), bare=()):
         """Axes with arrows over [x0, x1] x [y0, y1]. xticks and yticks are lists, or None for nice steps, or ()
         for none. grid=True draws the light grid at the ticks (or at a given step). The axes go `over` units past
-        the range so that the arrow tips do not sit on the last tick."""
+        the range so that the arrow tips do not sit on the last tick. The letter of the y axis is above its tip.
+        halo names the tick numbers that get a white box, as "x4", "y-1" or "0" (the number at the origin), or
+        halo=True for all of them and the letters; bare names the numbers to leave out (the tick stays)."""
         from .geom import ticks as nice
         ox, oy = origin
         xt = nice(x0, x1) if xticks is None else list(xticks)
@@ -290,26 +296,31 @@ class Canvas:
                 self.grid(x0, x1, y0, y1, float(grid))
         self.path([(x0, oy), (x1 + over, oy)], color="ink", width=style.AXIS, arrow="->", layer=AXES)
         self.path([(ox, y0), (ox, y1 + over)], color="ink", width=style.AXIS, arrow="->", layer=AXES)
+        every = halo is True
+        halo = (halo,) if isinstance(halo, str) else () if every else tuple(halo)
+        bare = (bare,) if isinstance(bare, str) else tuple(bare)
         if xlabel:
-            self.label((x1 + over, oy), xlabel, pos="below left" if y0 < oy else "right", gap=2)
+            self.label((x1 + over, oy), xlabel, pos="below left" if y0 < oy else "right", gap=2, halo=every)
         if ylabel:
-            self.label((ox, y1 + over), ylabel, pos="below left" if x0 < ox else "above", gap=2)
+            self.label((ox, y1 + over), ylabel, pos="above", gap=2, halo=every)
         for i, x in enumerate(xt):
             if abs(x - ox) < 1e-9 and y0 < oy:
                 continue
             self.tick((x, oy), (0, 1))
             lab = xticklabels[i] if xticklabels else fmt(x)
-            if lab != "":
-                self.label((x, oy), lab, pos="below", size="footnotesize", gap=2.6)
+            if lab != "" and f"x{fmt(x)}" not in bare:
+                self.label((x, oy), lab, pos="below", size="footnotesize", gap=2.6,
+                           halo=every or f"x{fmt(x)}" in halo)
         for i, y in enumerate(yt):
             if abs(y - oy) < 1e-9 and x0 < ox:
                 continue
             self.tick((ox, y), (1, 0))
             lab = yticklabels[i] if yticklabels else fmt(y)
-            if lab != "":
-                self.label((ox, y), lab, pos="left", size="footnotesize", gap=2.6)
-        if zero and x0 < ox and y0 < oy:
-            self.label((ox, oy), zero, pos="below left", size="footnotesize", gap=2.6)
+            if lab != "" and f"y{fmt(y)}" not in bare:
+                self.label((ox, y), lab, pos="left", size="footnotesize", gap=2.6,
+                           halo=every or f"y{fmt(y)}" in halo)
+        if zero and x0 < ox and y0 < oy and "0" not in bare:
+            self.label((ox, oy), zero, pos="below left", size="footnotesize", gap=2.6, halo=every or "0" in halo)
 
     def number_line(self, a: float, b: float, step: float = 1.0, y: float = 0.0, labels=True, every: int = 1,
                     over: float = 0.4, arrows: str = "<->", size: str = "footnotesize", color="ink"):
@@ -336,10 +347,12 @@ class Canvas:
         self._segs3.append(Seg3(np.asarray(p, float), np.asarray(q, float),
                                 {"color": color, "width": width, "dash": dash}, arrow))
 
-    def arrow3(self, p, q, color="ink", width: float = style.VECTOR, label: str | None = None, pos="auto"):
+    def arrow3(self, p, q, color="ink", width: float = style.VECTOR, label: str | None = None, pos="auto",
+               halo: bool = False):
+        """An arrow in space from p to q, with an optional label at its tip (on a white box with halo=True)."""
         self.segment3(p, q, color=color, width=width, arrow=True)
         if label:
-            self.label(q, label, pos=pos, color=color)
+            self.label(q, label, pos=pos, color=color, halo=halo)
 
     def axes3(self, length=1.0, labels=("x", "y", "z"), origin=(0, 0, 0), color="muted"):
         o = np.asarray(origin, float)
@@ -701,7 +714,8 @@ def _write(items, T, clip) -> str:
             if it["text"]:
                 m = (p + q) / 2 + nrm * (it["amp"] + 2.2) * PT
                 font = it.get("size", "small")
-                out.append(f"\\node[anchor={_anchor(*nrm)},inner sep=1pt,font=\\{font}] at {_c(m)} {{{it['text']}}};")
+                o = [f"anchor={_anchor(*nrm)}", "inner sep=1pt", f"font=\\{font}"] + (HALO if it.get("halo") else [])
+                out.append(f"\\node[{','.join(o)}] at {_c(m)} {{{it['text']}}};")
         elif k == "label":
             continue
         elif k == "raw":
@@ -735,7 +749,7 @@ def _write(items, T, clip) -> str:
         anchor = _anchor(dx, dy)
         o = [f"anchor={anchor}", "inner sep=1.5pt", f"font=\\{it['size']}", f"text={tc(it['color'])}"]
         if it["halo"]:
-            o += ["fill=white", "fill opacity=0.85", "text opacity=1", "rounded corners=1pt"]
+            o += HALO
         labels.append(f"\\node[{','.join(o)}] at {_c(q)} {{{it['text']}}};")
     head = []
     if clipped:

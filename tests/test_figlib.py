@@ -670,3 +670,52 @@ def test_a_region_never_hides_the_axes():
     first_axis = kinds.index("axis")
     assert all(k in ("grid", "fill", "line") for k in kinds[:first_axis])
     assert kinds[first_axis:].count("fill") == 0 and kinds[first_axis:] == ["axis", "axis"]
+
+
+def _labels(c: Canvas) -> dict[str, dict]:
+    return {it["text"]: it for it in c.items if it["kind"] == "label"}
+
+
+def test_point_brace_and_arrow3_take_a_halo():
+    c = Canvas()
+    c.point((0, 0), "P", halo=True, gap=5)
+    c.point((1, 0), "Q")
+    c.brace((0, 0), (2, 0), "n", halo=True)
+    c.brace((0, 1), (2, 1), "m")
+    got = _labels(c)
+    assert got["$P$"]["halo"] and got["$P$"]["gap"] == 5
+    assert not got["$Q$"]["halo"] and got["$Q$"]["gap"] == pytest.approx(1.7 + 1.6)
+    t = figlib.picture(c, 2.5, 1.6)
+    assert sum("fill=white" in line for line in t.splitlines() if "$n$" in line) == 1
+    assert not any("fill=white" in line for line in t.splitlines() if "$m$" in line)
+    s = Canvas(camera=figlib.Camera(30, 20))
+    s.arrow3((0, 0, 0), (1, 0, 0), label="u", halo=True)
+    assert _labels(s)["$u$"]["halo"]
+
+
+def test_axes_halo_or_leave_out_single_numbers():
+    c = Canvas()
+    c.axes(-1, 3, -2, 2, xticks=range(-1, 4), yticks=range(-2, 3), halo=("x2", "y-1", "0"), bare="x1")
+    labels = [it for it in c.items if it["kind"] == "label"]
+
+    def on(pos):
+        return [(it["text"], it["halo"]) for it in sorted(labels, key=lambda it: tuple(it["p"])) if it["pos"] == pos]
+
+    assert on("below") == [("$-1$", False), ("$2$", True), ("$3$", False)]     # x: no 1, a halo on 2
+    assert on("left") == [("$-2$", False), ("$-1$", True), ("$1$", False), ("$2$", False)]
+    assert ("$0$", True) in on("below left")
+    assert _labels(c)["$y$"]["pos"] == "above"                 # the letter y is above the tip of its axis
+    c = Canvas()
+    c.axes(-1, 3, -2, 2, halo=True)
+    assert all(it["halo"] for it in c.items if it["kind"] == "label")
+
+
+def test_a_program_knows_the_language_it_is_drawn_in(tmp_path):
+    root = book(tmp_path)
+    write(root, {"figs/T1/t1-lang.py": "from mhb import figlib\n\n\ndef tikz():\n"
+                                       "    return '\\\\node {%s};' % figlib.lang()\n"})
+    p = next(p for p in figs.programs(root, "T1") if p.name == "t1-lang")
+    base = os.path.join(root, "t1-lang")
+    assert figs._produce(p, {}, base, {}) == "\\node {en};"
+    assert figs._produce(p, {}, base, {}, {}, None, lang="vi") == "\\node {vi};"
+    assert figlib.lang() == "en"

@@ -6,11 +6,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Added
 
+- figlib: `point`, `brace` and `arrow3` (also `linalg.arrow3`) take `halo=True`, which puts their label on a white box, and `point` takes `gap`, the distance of its label from the dot. `axes` takes `halo`, the names of single numbers that get a halo (as `"x4"`, `"y-1"` or `"0"`), or `True` for all numbers and the letters, and `bare`, the names of numbers to leave out (the tick stays). Each figure had its own helper for these. `HALO` is the style of the white box.
+- `figlib.lang()` gives the language a figure is drawn in: `"en"`, or the code of the translation under `mhb figs --lang`.
 - `mhb figs` writes a picture over 100 KB in a compact form (`compact_svg`): a run of paths that share a colour, a width, a mitre limit or a transform gets one `<g>` with them, a clip path with the same shape as an earlier one is left out, and the move at the end of a closed path goes. On the 133 SVG pictures of the handbook over 300 KB (F006, English and Vietnamese), the bytes go from 95.2 MB to 50.9 MB (0.53), with 0 different pixels in rsvg-convert at 2x, and figlint gives the same faults. A picture gets the compact form when it is drawn again.
 - `mhb figlint` reports a filled or tinted region that is drawn after an axis and hides a part of it (`fill-axis`), such as the tint over the S axis of s15-vieta-sp-plane. figlint draws each axis again on top and measures the length that a fill covers with one colour on both sides, in runs of at least 6 pt; the score is that length in pt and the limit is 3 pt. A bar that stands on an axis, a point or a curve on an axis and a white halo do not count. On 108 English pictures with axes and fills (every fourth of 434), it flags 13, and each of the 13 has an axis under a fill.
 
 ### Changed
 
+- `axes` of figlib puts the letter of the y axis above the tip of the axis. It was at the lower left of the tip when the x range goes left of the y axis, where it hit the top number on a small plane.
 - The canvas of figlib draws the lines of `axes()` and `number_line()` in a new layer `AXES` (1.5), over the fills and under the main lines. They were in the back layer, so a region hid the axes under it. The layers 0 to 4 keep their numbers, and the items in space stay over the axes. A program that draws its axes with `path(..., layer=0)` keeps them in the back.
 
 ### Fixed

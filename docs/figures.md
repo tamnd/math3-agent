@@ -59,7 +59,7 @@ The canvas (`mhb.figlib.tikz.Canvas`) works in the units of the drawing and fits
 | Lines | `segment`, `helper` (dashed grey), `construction`, `line` (cut to the window), `polyline`, `curve`, `function`, `path` |
 | Shapes | `polygon`, `region` (a light tint), `circle`, `arc`, `rounded_rect` |
 | Arrows and points | `arrow`, `vector`, `point`, `points` |
-| Text | `label` (pos `auto`, a direction name or an angle), `text` |
+| Text | `label` (pos `auto`, a direction name or an angle; `halo=True` puts it on a white box), `text` |
 | Marks | `angle`, `right_angle`, `brace`, `tick`, `equal_marks` |
 | Frames | `axes` (nice ticks, grid, arrows), `grid`, `number_line`, `view` (a window that clips) |
 | Space | `polygon3`, `segment3`, `arrow3`, `axes3`; points in space go through the camera, and polygons and segments are drawn in depth order (a BSP tree); a segment on a polygon, as the line where two planes meet, is drawn over the polygons it touches |
@@ -73,6 +73,10 @@ Other modules:
 - `school`: `kid`, counters and `dots`, `die`, `ten_frame`, `tally`, `base_ten`, `number_track` and `jumps`, `hundred_square`, `bar` and `compare_bars`, `balance`, `machine` and `machine_box`, `array`, `fraction_strip`, `fraction_circle`, `coordinate_grid`, and the icons `car`, `road`, `apple` and `coin`. Each one takes numbers and draws from them.
 - `linalg`: `parallelogram`, `lattice`, `combination`, `unit_square` (the image of the unit square and its area), `planes_meet` (three planes in depth order, cut to a box, each in its own light tint and with its own outline through `edges`, the meeting set in the accent), `row_reduction` and `complex_plane`.
 - `mpl`: `setup`, `new`, `save` and `accent` for matplotlib, with the fonts of the book and output that is the same at each run.
+
+A label on lines or on a grid can stand on a white box, a halo: `label(..., halo=True)`, and the same for the label of `point`, `brace` and `arrow3`. `point(..., gap=g)` puts its label g points from the dot. `axes(..., halo=("x4", "y-1", "0"))` gives a halo to single numbers of the axes (x4 is the number 4 on the x axis, 0 the number at the origin), and `halo=True` to all of them and to the letters; `bare=("x1",)` leaves out the number 1 of the x axis and keeps its tick. The letter of the y axis is above the tip of the axis, clear of the top number.
+
+`figlib.lang()` gives the language a figure is drawn in: `"en"`, or `"vi"` when `mhb figs --lang vi` draws the Vietnamese picture. A figure can use it to make room for a longer label. Read it in the figure function, not at the top of the module: the module runs once, and its figures are drawn again for each language.
 
 The old forms of a program still work: a module with a function `tikz()` that gives back the body of a TikZ picture, or with `draw(base)` that writes `base.pdf` and `base.svg` (or `base.png`) itself. `picture(canvas, w, h)` gives the TikZ of a canvas for a `tikz()` function.
 

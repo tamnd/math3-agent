@@ -734,10 +734,18 @@ def _png_replace(data: bytes, old: str, new: str) -> bytes | None:
 
 # ---------------------------------------------------------------------------------------------- the run
 def _produce(p: Program, loaded: dict, base: str, alts: dict[str, str], words: dict[str, str] | None = None,
-             found: list[str] | None = None) -> str | None:
+             found: list[str] | None = None, lang: str = "en") -> str | None:
     """Draw the figure of a program into base.pdf and base.svg (or base.png), or give back its TikZ picture for
     compile_tikz. With `words` (a translation map), each label of the map is in its translation, and `found` gets the
-    labels that need one."""
+    labels that need one. The program draws with figlib.lang() == lang."""
+    from . import figlib
+
+    with figlib.drawing_in(lang):
+        return _produce_in(p, loaded, base, alts, words, found)
+
+
+def _produce_in(p: Program, loaded: dict, base: str, alts: dict[str, str], words: dict[str, str] | None,
+                found: list[str] | None) -> str | None:
     from .figlib import i18n
 
     capture = words is not None or found is not None
@@ -966,7 +974,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             continue
         os.makedirs(os.path.dirname(base), exist_ok=True)
         try:
-            t = _produce(p, loaded, base, {}, i18n.load(side))
+            t = _produce(p, loaded, base, {}, i18n.load(side), lang=lang)
         except Exception as e:
             print(f"figure {p.code}/{p.name} ({folder}): {type(e).__name__}: {e}", file=sys.stderr)
             failed.append(f"{p.code}/{p.name}")
@@ -1016,7 +1024,7 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
             try:
                 # an entry of the sidecar that is the exact text of a label counts, even a single letter
                 words = i18n.load(side)
-                _produce(p, loaded, os.path.join(tmp, p.name), {}, words, found)    # the labels go to found
+                _produce(p, loaded, os.path.join(tmp, p.name), {}, words, found, lang=lang)    # labels to found
             except Exception:
                 continue
             by_file.setdefault(side, []).extend(found)

@@ -19,6 +19,7 @@ program, and into .cache/figs/<code>/ for the build. See docs/figures.md.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import re
 from dataclasses import dataclass, field
@@ -27,10 +28,11 @@ from . import geom, style
 from .geom import fmt
 from .space import Camera
 from .style import FULL, HALF, MARGIN, MAX_HEIGHT, TEXT_WIDTH, WIDE
-from .tikz import AXES, BACK, FILL, LABEL, MAIN, MARK, Canvas, render, tint
+from .tikz import AXES, BACK, FILL, HALO, LABEL, MAIN, MARK, Canvas, render, tint
 
-__all__ = ["AXES", "BACK", "Camera", "Canvas", "FILL", "FULL", "Fig", "HALF", "LABEL", "MAIN", "MARGIN", "MARK",
-           "MAX_HEIGHT", "TEXT_WIDTH", "WIDE", "figure", "fmt", "geom", "make", "picture", "render", "style", "tint"]
+__all__ = ["AXES", "BACK", "Camera", "Canvas", "FILL", "FULL", "Fig", "HALF", "HALO", "LABEL", "MAIN", "MARGIN", "MARK",
+           "MAX_HEIGHT", "TEXT_WIDTH", "WIDE", "drawing_in", "figure", "fmt", "geom", "lang", "make", "picture",
+           "render", "style", "tint"]
 
 
 @dataclass
@@ -57,6 +59,25 @@ class Fig:
 # mhb.figs sets this to a list before it runs a module, and reads the figures the module registered
 _collect: list[Fig] | None = None
 _registry: dict[str, Fig] = {}
+_lang = "en"
+
+
+def lang() -> str:
+    """The language the figure is drawn in: "en", or the code of a translation, as "vi" under `mhb figs --lang vi`.
+    Read it in the figure function (or in tikz() or draw(base)), not at the top of the module: the module runs once,
+    and its figures are drawn again for each language."""
+    return _lang
+
+
+@contextlib.contextmanager
+def drawing_in(code: str):
+    """lang() is `code` inside the block (mhb figs draws a translated picture in it)."""
+    global _lang
+    old, _lang = _lang, code
+    try:
+        yield
+    finally:
+        _lang = old
 
 
 def figure(name: str, size: tuple[float, float] = (WIDE, 2.2), panels: int = 1, cols: int | None = None,
