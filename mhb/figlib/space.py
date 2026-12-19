@@ -9,6 +9,13 @@ point, each plane is in front of the others in some part. `order()` builds a bin
 of the polygons as cuts (the method of Fuchs, Kedem and Naylor, 1980): each polygon and segment is cut where it
 crosses another plane, and the pieces come out from back to front. Light translucent fills drawn in that order show
 every meeting line at its true depth.
+
+The partition is right for planes, but a curved surface of many small cells needs no cuts: each segment crosses the
+planes of many cells, and the pieces, each a path of its own, make the picture large. `painter()` is the painter's
+order for that case (a canvas with `painter=True`): each polygon is one path with its fill and its outline, in the
+order of the depth of its centre, and each segment is cut into pieces about as long as a cell, each at the depth of
+its middle. It is right for one surface seen from one side (a graph, a torus, a sphere), not for planes that cut
+each other. `hidden()` finds the opaque cells that the cells drawn after them cover, so a picture can leave them out.
 """
 
 from __future__ import annotations
@@ -44,6 +51,7 @@ class Camera:
 class Poly3:
     pts: np.ndarray
     style: dict = field(default_factory=dict)
+    seq: int = 0               # the order of the calls, which breaks ties of depth in the painter's order
 
 
 @dataclass
@@ -52,6 +60,7 @@ class Seg3:
     q: np.ndarray
     style: dict = field(default_factory=dict)
     tip: bool = False          # an arrow tip at q (only the piece that ends at the true end keeps it)
+    seq: int = 0
 
 
 def _plane(poly: np.ndarray) -> tuple[np.ndarray, float]:
@@ -174,6 +183,55 @@ def order(polys: list[Poly3], segs: list[Seg3], cam: Camera, eps: float = 1e-7) 
     out: list = []
     _walk(root, cam.eye, out)
     return out
+
+
+def painter(polys: list[Poly3], segs: list[Seg3], cam: Camera, cull: bool = False) -> list:
+    """The polygons and the pieces of the segments from back to front, by the depth of their centres (the painter's
+    order). A segment is cut into pieces no longer than the median size of a polygon, so that each piece comes after
+    the cells behind it; style["bias"] moves a segment toward the eye. Ties keep the order of the calls. With
+    cull=True the opaque polygons (opacity None or 1) that the later opaque polygons cover are left out."""
+    sizes = [float(np.max(np.linalg.norm(p.pts - p.pts.mean(axis=0), axis=1))) * 2 for p in polys]
+    step = float(np.median(sizes)) if sizes else 0.0
+    items = [(float(cam.depth(p.pts.mean(axis=0))), p.seq, 0, p) for p in polys]
+    for s in segs:
+        n = max(1, math.ceil(float(np.linalg.norm(s.q - s.p)) / step)) if step > EPS else 1
+        bias = s.style.get("bias", 0.0)
+        for i in range(n):
+            a, b = s.p + (s.q - s.p) * i / n, s.p + (s.q - s.p) * (i + 1) / n
+            piece = Seg3(a, b, s.style, s.tip and i == n - 1, s.seq)
+            items.append((float(cam.depth((a + b) / 2)) + bias, s.seq, i, piece))
+    out = [it[3] for it in sorted(items, key=lambda it: it[:3])]
+    if cull:
+        solid = [k for k, it in enumerate(out) if isinstance(it, Poly3) and (it.style.get("opacity") or 1) >= 1]
+        gone = {solid[k] for k in hidden([cam.project(out[k].pts) for k in solid])}
+        out = [it for k, it in enumerate(out) if k not in gone]
+    return out
+
+
+def hidden(polys, res: int = 3000) -> set[int]:
+    """The indices of the polygons (2D, in the order of drawing from back to front, all opaque) that the later ones
+    cover. It paints them in a grid of res pixels across; a polygon that owns no pixel at the end is hidden."""
+    if not polys:
+        return set()
+    allp = np.concatenate([np.asarray(p, float) for p in polys])
+    lo, hi = allp.min(axis=0), allp.max(axis=0)
+    s = res / max(float(np.max(hi - lo)), EPS)
+    w, h = int((hi[0] - lo[0]) * s) + 2, int((hi[1] - lo[1]) * s) + 2
+    owner = np.full((h, w), -1, int)
+    for n, poly in enumerate(polys):
+        P = (np.asarray(poly, float) - lo) * s
+        x0, y0 = np.floor(P.min(axis=0)).astype(int)
+        x1, y1 = np.ceil(P.max(axis=0)).astype(int)
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        inside = np.zeros(xs.shape, bool)
+        for (ax, ay), (bx, by) in zip(P, np.roll(P, -1, axis=0)):   # the crossing number
+            if ay == by:
+                continue
+            c = (ay > ys) != (by > ys)
+            inside ^= c & (xs < ax + (ys - ay) * (bx - ax) / (by - ay))
+        sub = owner[y0:y1 + 1, x0:x1 + 1]
+        sub[inside[:sub.shape[0], :sub.shape[1]]] = n
+    return set(range(len(polys))) - set(np.unique(owner).tolist())
 
 
 def box_edges(lo, hi) -> list[tuple[np.ndarray, np.ndarray]]:

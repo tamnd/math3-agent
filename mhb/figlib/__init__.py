@@ -47,6 +47,7 @@ class Fig:
     ratios: tuple[float, ...] | None = None
     backend: str = "tikz"
     alt: str = ""
+    painter: bool = False                       # the painter's order in space (space.painter), not the partition
     labels: list[str] = field(default_factory=list)   # set by make(): the labels the figure drew
 
     @property
@@ -61,12 +62,15 @@ _registry: dict[str, Fig] = {}
 
 def figure(name: str, size: tuple[float, float] = (WIDE, 2.2), panels: int = 1, cols: int | None = None,
            aspect: str = "equal", view: tuple[float, float] | None = None, target=(0.0, 0.0, 0.0),
-           share: bool = True, ratios: tuple[float, ...] | None = None, backend: str = "tikz", alt: str = ""):
+           share: bool = True, ratios: tuple[float, ...] | None = None, backend: str = "tikz", alt: str = "",
+           painter: bool = False):
     """Register the decorated function as the figure `name`. The name is the one a text uses in {fig=name}: the
     code of the volume in lower case, a hyphen, and words (s1-tally-cars). size is (width, height) in inches; a
     figure is at most 3.6 in high. panels is the number of canvases the function gets, in `cols` columns (one row by
     default) with relative widths `ratios`; share=True draws them at one scale. With view=(azimuth, elevation) the
-    canvases get a camera, for figures in space. alt is the text for readers who cannot see the picture."""
+    canvases get a camera, for figures in space. painter=True draws the polygons and segments in space in the
+    painter's order, for a curved surface of many cells (see space.painter); the default cuts them where they cross,
+    which is right for planes. alt is the text for readers who cannot see the picture."""
     if size[1] > MAX_HEIGHT + 1e-9:
         raise ValueError(f"figure {name}: the height {size[1]} in is more than {MAX_HEIGHT} in")
     if size[0] > TEXT_WIDTH + 1e-9:
@@ -75,7 +79,8 @@ def figure(name: str, size: tuple[float, float] = (WIDE, 2.2), panels: int = 1, 
         raise ValueError(f"figure {name}: the backend is tikz or mpl, not {backend}")
 
     def wrap(fn):
-        f = Fig(name, fn, tuple(size), panels, cols, aspect, view, tuple(target), share, ratios, backend, alt)
+        f = Fig(name, fn, tuple(size), panels, cols, aspect, view, tuple(target), share, ratios, backend, alt,
+                painter)
         if _collect is not None:
             _collect.append(f)
         _registry[name] = f
@@ -88,6 +93,7 @@ def _canvases(f: Fig) -> list[Canvas]:
     out = []
     for _ in range(f.panels):
         c = Canvas(aspect=f.aspect)
+        c.painter = f.painter
         if f.view:
             c.camera = Camera(f.view[0], f.view[1], f.target)
         out.append(c)

@@ -22,7 +22,7 @@ import numpy as np
 
 from . import style
 from .geom import fmt
-from .space import Camera, Poly3, Seg3, order
+from .space import Camera, Poly3, Seg3, order, painter
 
 BACK, FILL, MAIN, MARK, LABEL = range(5)
 CM = 2.54          # centimetres in an inch
@@ -90,6 +90,8 @@ class Canvas:
         self.size = "small"        # the size of labels (9 pt); the school kit uses normalsize or large
         self._polys3: list[Poly3] = []
         self._segs3: list[Seg3] = []
+        self.painter = False       # the painter's order in space (space.painter), for a curved surface of cells
+        self.cull = False          # with the painter's order: leave out the opaque cells that later cells cover
 
     # ------------------------------------------------------------------------------------------ coordinates
     def P(self, p) -> np.ndarray:
@@ -322,17 +324,25 @@ class Canvas:
     def polygon3(self, pts, fill="accent", k: float = 0.8, opacity: float = 0.75, edge="muted",
                  width: float = style.CONSTR):
         """A flat polygon in space (a patch of a plane), filled with a light tint and drawn in depth order with the
-        other polygons and segments in space."""
+        other polygons and segments in space. With the painter's order it is one path with its outline."""
         pts = np.asarray(pts, float)
-        self._polys3.append(Poly3(pts, {"fill": tint(fill, k), "opacity": opacity}))
+        n = len(self._polys3) + len(self._segs3)
+        if self.painter:
+            self._polys3.append(Poly3(pts, {"fill": tint(fill, k), "opacity": opacity, "edge": edge or None,
+                                            "width": width}, n))
+            return
+        self._polys3.append(Poly3(pts, {"fill": tint(fill, k), "opacity": opacity}, n))
         if edge:
             for i in range(len(pts)):
                 self.segment3(pts[i], pts[(i + 1) % len(pts)], color=edge, width=width)
 
-    def segment3(self, p, q, color="ink", width: float = style.VECTOR, dash: str = "solid", arrow: bool = False):
-        """A segment in space, in depth order with the polygons in space. arrow=True puts a tip at q."""
+    def segment3(self, p, q, color="ink", width: float = style.VECTOR, dash: str = "solid", arrow: bool = False,
+                 bias: float = 0.0):
+        """A segment in space, in depth order with the polygons in space. arrow=True puts a tip at q. With the
+        painter's order, bias moves it toward the eye (a line on a surface comes after the cells that it is on)."""
         self._segs3.append(Seg3(np.asarray(p, float), np.asarray(q, float),
-                                {"color": color, "width": width, "dash": dash}, arrow))
+                                {"color": color, "width": width, "dash": dash, "bias": bias}, arrow,
+                                len(self._polys3) + len(self._segs3)))
 
     def arrow3(self, p, q, color="ink", width: float = style.VECTOR, label: str | None = None, pos="auto"):
         self.segment3(p, q, color=color, width=width, arrow=True)
@@ -360,16 +370,26 @@ class Canvas:
         if self.camera is None:
             self.camera = Camera()
         out = []
-        for it in order(self._polys3, self._segs3, self.camera):
+        items = (painter(self._polys3, self._segs3, self.camera, self.cull) if self.painter
+                 else order(self._polys3, self._segs3, self.camera))
+        for it in items:
             if isinstance(it, Poly3):
-                out.append(dict(layer=FILL, kind="path", pts=self.camera.project(it.pts), color=None,
-                                width=0.0, dash="solid", closed=True, fill=it.style["fill"],
-                                opacity=it.style["opacity"], arrow="", smooth=False, z=True))
-            else:
-                s = it.style
-                out.append(dict(layer=FILL, kind="path", pts=self.camera.project(np.array([it.p, it.q])),
-                                color=s["color"], width=s["width"], dash=s["dash"], closed=False, fill=None,
-                                opacity=None, arrow="->" if it.tip else "", smooth=False, z=True))
+                out.append(dict(layer=FILL, kind="path", pts=self.camera.project(it.pts),
+                                color=it.style.get("edge"), width=it.style.get("width", 0.0), dash="solid",
+                                closed=True, fill=it.style["fill"], opacity=it.style["opacity"], arrow="",
+                                smooth=False, z=True))
+                continue
+            s, pts = it.style, self.camera.project(np.array([it.p, it.q]))
+            last = out[-1] if out else None
+            if (self.painter and last and not last["closed"] and not last["arrow"] and last["color"] == s["color"]
+                    and last["width"] == s["width"] and last["dash"] == s["dash"]
+                    and np.allclose(last["pts"][-1], pts[0])):    # the next piece of the same line: one path
+                last["pts"] = np.vstack([last["pts"], pts[1:]])
+                last["arrow"] = "->" if it.tip else ""
+                continue
+            out.append(dict(layer=FILL, kind="path", pts=pts, color=s["color"], width=s["width"], dash=s["dash"],
+                            closed=False, fill=None, opacity=None, arrow="->" if it.tip else "", smooth=False,
+                            z=True))
         return out
 
     def all_items(self) -> list[dict]:
