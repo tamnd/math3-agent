@@ -82,12 +82,13 @@ def link(input_key: str, output_key: str) -> None:
 
 def put(key: str, files: list[str]) -> None:
     """Keep the files of a built book under `key`, through a temporary folder. A failure to write is no fault."""
+    from . import figs
     store, tmp = root(), ""
     try:
         os.makedirs(store, exist_ok=True)
         tmp = tempfile.mkdtemp(prefix=".new-", dir=store)
         for f in files:
-            shutil.copyfile(f, os.path.join(tmp, os.path.basename(f)))
+            figs.copy(f, os.path.join(tmp, os.path.basename(f)))     # a clone on APFS: no new space
         if os.path.isdir(entry(key)):
             shutil.rmtree(entry(key), ignore_errors=True)
         os.rename(tmp, entry(key))

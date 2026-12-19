@@ -408,11 +408,16 @@ def http(url: str, method: str = "GET", timeout: int = 30, follow: bool = True) 
 
 def reader_paths(site: str, most: int = 3) -> list[str]:
     """Some pages of the reader to fetch after a deploy: /read/, the first volume, its first chapter, and a chapter
-    of the last volume."""
-    p = os.path.join(site, "site", "read", "volumes.json")
-    try:
-        vols = json.load(open(p, encoding="utf-8"))
-    except (OSError, ValueError):
+    of the last volume. The list of the volumes is in site/ (the generated pages), or in public/ after the build
+    moved it there."""
+    vols = None
+    for p in (os.path.join(site, "site", "read", "volumes.json"), os.path.join(site, "public", "read", "volumes.json")):
+        try:
+            vols = json.load(open(p, encoding="utf-8"))
+            break
+        except (OSError, ValueError):
+            continue
+    if vols is None:
         return []
     if isinstance(vols, dict):
         vols = vols.get("volumes", [])
@@ -764,7 +769,7 @@ def site_step(args, run: Run, ctx: dict) -> None:
                       languages=ctx["langs"])
     run.data["build"] = ctx["build"] = data["build"]
     site_dir = ctx["site_dir"]
-    if website.sync(site_dir, ctx["hb_dir"], data=data) != 0:
+    if website.sync(site_dir, ctx["hb_dir"], data=data, move=True) != 0:     # one copy of the site on the disk
         raise Stop(FAULT, "the site build or its checks fail (the lines above and the log give the faults)")
     pages = sum(1 for _, _, names in os.walk(os.path.join(site_dir, "public")) for n in names if n.endswith(".html"))
     run.note("site", f"{pages} pages, build {data['build']}, the checks pass")

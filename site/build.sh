@@ -4,7 +4,10 @@
 # of tamnd/math3. It needs Python 3, rsync, and Node with npm.
 #
 #   mhb site build [--check] [--site DIR]
-#   bash build.sh [--check] [DIR]       the same without mhb (DIR defaults to $MATH3_SITE, else .)
+#   bash build.sh [--check] [--move] [DIR]   the same without mhb (DIR defaults to $MATH3_SITE, else .)
+#
+# --move (mhb publish) moves the generated pages of <site>/site/ into public/ instead of copying them, so that the
+# disk holds one copy of the site, not two; <site>/site/ keeps only the files that a file of the shell replaces.
 #
 # KaTeX is installed with npm ci from package-lock.json next to this script into $MHB_NODE_DIR (default
 # ~/.cache/mhb/node), once for each version of the lock file.
@@ -12,10 +15,12 @@ set -euo pipefail
 
 tools="$(cd "$(dirname "$0")" && pwd)"
 check=""
+move=""
 root=""
 for a in "$@"; do
   case "$a" in
     --check) check=1 ;;
+    --move) move=1 ;;
     -*) echo "build: unknown option $a" >&2; exit 2 ;;
     *) root="$a" ;;
   esac
@@ -34,7 +39,22 @@ mkdir -p "$out"
 # The shell, without the templates of the builder.
 rsync -a --exclude 'layout/' --exclude '.DS_Store' "$root/shell/" "$out/"
 # The generated pages. They may not replace a file of the shell.
-if [[ -d "$root/site" ]]; then
+if [[ -d "$root/site" && -n "$move" ]]; then
+  "$py" - "$root/site" "$out" <<'EOF'
+import os
+import sys
+
+src, out = sys.argv[1:3]
+for top, _, names in os.walk(src):
+    for n in names:
+        if n in (".gitkeep", ".DS_Store"):
+            continue
+        dst = os.path.join(out, os.path.relpath(os.path.join(top, n), src))
+        if not os.path.lexists(dst):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.replace(os.path.join(top, n), dst)
+EOF
+elif [[ -d "$root/site" ]]; then
   rsync -a --ignore-existing --exclude '.gitkeep' --exclude '.DS_Store' "$root/site/" "$out/"
 fi
 

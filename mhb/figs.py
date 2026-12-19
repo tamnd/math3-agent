@@ -138,7 +138,8 @@ _CLONE = None
 
 def copy(src: str, dst: str) -> None:
     """Copy src to dst. On macOS (APFS) the copy is a clone: it shares the blocks of src until one of the two
-    changes, so a clone of the handbook that takes its figures from the store takes no new space for them."""
+    changes, so a clone of the handbook that takes its figures from the store takes no new space for them, and the
+    books of a release (release.py) take none for their copies of the books store."""
     global _CLONE
     if sys.platform == "darwin":
         if _CLONE is None:

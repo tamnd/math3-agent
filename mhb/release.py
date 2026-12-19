@@ -32,6 +32,8 @@ import shutil
 import subprocess
 import sys
 
+from . import figs
+
 DEFAULT_REPO = "tamnd/math3-handbook"
 
 
@@ -184,7 +186,7 @@ def build_files(book, vols, version: str, out: str, date: str = "", jobs: int = 
             if src and os.path.exists(src):
                 dst = os.path.join(out, f"{row['name']}.{ext}")
                 if os.path.abspath(src) != os.path.abspath(dst):
-                    shutil.copy(src, dst)
+                    figs.copy(src, dst)     # a clone on APFS: the books take no new space
                 files.append(dst)
                 row[ext] = dst
         rows.append(row)
@@ -309,7 +311,7 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
                 src = info.get(ext)
                 if src and os.path.exists(src):
                     dst = os.path.join(out, f"{row['name']}.{ext}")
-                    shutil.copy(src, dst)
+                    figs.copy(src, dst)     # a clone on APFS: the books take no new space
                     files.append(dst)
                     row[ext] = dst
     return out_langs

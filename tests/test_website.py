@@ -223,3 +223,46 @@ def test_the_csp_check_keeps_what_each_page_loads(tmp_path):
     (pub / "_headers").write_text("/*\n  Content-Security-Policy: default-src 'self' https://example.org\n",
                                   encoding="utf-8")
     assert csp.check_tree(str(pub), cache=cache) == []
+
+
+def _build(tmp_path, *opts):
+    """Run build.sh on a small site, with a node that does nothing (no KaTeX)."""
+    site = tmp_path / "math3"
+    (site / "shell").mkdir(parents=True)
+    (site / "shell" / "index.html").write_text("<p>the shell</p>\n")
+    gen = site / "site"
+    (gen / "read" / "a1").mkdir(parents=True)
+    (gen / "read" / "a1" / "index.html").write_text("<p>a chapter</p>\n")
+    (gen / "index.html").write_text("<p>generated</p>\n")       # a file of the shell wins
+    (gen / ".gitkeep").write_text("")
+    node = tmp_path / "node"
+    (node / "node_modules" / "katex").mkdir(parents=True)
+    for f in ("package.json", "package-lock.json"):
+        (node / f).write_bytes(open(website.tool(f), "rb").read())
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "node").write_text("#!/bin/sh\nexit 0\n")
+    (bin_ / "node").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "MHB_NODE_DIR": str(node),
+           "PYTHON": sys.executable}
+    r = subprocess.run(["bash", website.tool("build.sh"), *opts, str(site)], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return site
+
+
+def test_the_build_copies_the_generated_pages(tmp_path):
+    site = _build(tmp_path)
+    assert (site / "public" / "read" / "a1" / "index.html").read_text() == "<p>a chapter</p>\n"
+    assert (site / "site" / "read" / "a1" / "index.html").exists()
+    assert "the shell" in (site / "public" / "index.html").read_text()
+
+
+def test_the_build_of_a_publish_moves_the_generated_pages(tmp_path):
+    """build.sh --move (mhb publish): one copy of the site on the disk. A page of the shell still wins, and the
+    generated file that it replaces stays where it was."""
+    site = _build(tmp_path, "--move")
+    assert (site / "public" / "read" / "a1" / "index.html").read_text() == "<p>a chapter</p>\n"
+    assert not (site / "site" / "read" / "a1" / "index.html").exists()
+    assert "the shell" in (site / "public" / "index.html").read_text()
+    assert (site / "site" / "index.html").exists()
+    assert not (site / "public" / ".gitkeep").exists()

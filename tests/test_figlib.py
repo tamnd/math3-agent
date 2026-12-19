@@ -529,6 +529,61 @@ def test_a_new_clone_takes_the_figures_from_the_store(tmp_path):
     assert figs.prune_store(days=0) >= 2 and figs.run(a, "T3") == (0, [])    # the cache of the clone stays
 
 
+SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="10pt" height="10pt" viewBox="0 0 10 10">
+<defs>
+<g id="glyph-0-0">
+<path d="M 1 1 L 2 2 Z"/>
+<path d="M 1 1 L 2 2 Z"/>
+<path d="M 1 1 L 2 2 Z"/>
+</g>
+<clipPath id="clip-0">
+<path clip-rule="nonzero" d="M 0 0 L 5 0 L 5 5 Z"/>
+</clipPath>
+<clipPath id="clip-1">
+<path clip-rule="nonzero" d="M 0 0 L 5 0 L 5 5 Z"/>
+</clipPath>
+</defs>
+<path fill="#aabbcc" stroke-width="0.05" stroke="#6b7280" @M d="M 1 1 L 2 1 L 2 2 Z M 1 1 " @T/>
+<path fill="#ccbbaa" stroke-width="0.05" stroke="#6b7280" @M d="M 2 1 L 3 1 L 3 2 Z M 2 1 " @T/>
+<path fill="none" stroke-width="0.5" stroke="#1d4ed8" @M d="M 1 1 L 3 3 " @T/>
+<path fill="none" stroke-width="0.5" stroke="#1d4ed8" @M d="M 3 3 L 4 3 " @T/>
+<path fill="#aabbcc" fill-opacity="0.5" opacity="0.5" stroke-linecap="round" d="M 1 1 L 2 2 Z M 1 1 " @T/>
+<g clip-path="url(#clip-1)">
+<path fill="none" stroke="#000000" d="M 0 0 L 1 1 "/>
+</g>
+</svg>""".replace("@M", 'stroke-miterlimit="10"').replace("@T", 'transform="matrix(1, 0, 0, -1, 0, 10)"')
+
+
+def test_a_heavy_picture_is_written_smaller_with_the_same_pixels():
+    """compact_svg: the attributes that paths side by side share go once on a <g> (pdftocairo repeats the colour,
+    the width and the transform on each path: g3-ccs-revolution.svg went from 1.95 MB to 0.80 MB, and its PNG at 3x
+    is the same in every pixel). Opacity stays on its path, <defs> stays as it was, a second clip of the same shape
+    goes, and the move at the end of a closed path goes."""
+    out = figs.compact_svg(SVG)
+    defs = out[:out.index("</defs>")]
+    assert defs.count('<path d="M 1 1 L 2 2 Z"/>') == 3 and "<g " not in defs.replace('<g id="glyph-0-0">', "")
+    assert 'id="clip-1"' not in out and 'clip-path="url(#clip-0)"' in out and "clip-1" not in out
+    body = out[out.index("</defs>"):]
+    assert body.count('transform="matrix(1, 0, 0, -1, 0, 10)"') == 1
+    assert '<g stroke-width="0.05" stroke="#6b7280">' in body
+    assert '<path fill="#aabbcc" d="M 1 1 L 2 1 L 2 2 Z"/>' in body
+    assert '<g fill="none" stroke-width="0.5" stroke="#1d4ed8">' in body
+    assert 'opacity="0.5" stroke-linecap="round" d="M 1 1 L 2 2 Z M 1 1 "' in body    # a round cap: the move stays
+    assert body.count("<g") == body.count("</g>")
+    assert figs.compact_svg(out) == out
+
+
+def test_only_a_heavy_picture_is_written_with_compact_svg(tmp_path, monkeypatch):
+    root = str(tmp_path)
+    write(root, {"figs/T3/t3-square.py": 'def tikz():\n    return r"\\draw (0,0) rectangle (1,1);"\n'})
+    calls = []
+    real = figs.compact_svg
+    monkeypatch.setattr(figs, "compact_svg", lambda s: calls.append(1) or real(s))
+    assert figs.run(root, "T3") == (1, []) and not calls
+    monkeypatch.setattr(figs, "COMPACT", 10)
+    assert figs.run(root, "T3", force=True) == (1, []) and calls
+
+
 def test_a_current_picture_beside_its_program_is_not_written_again(tmp_path, monkeypatch):
     """The picture beside a program is made smaller (small_svg) and stamped only when the drawing is newer or the
     record changed: on server1 this work took 2.6 s of the 4.4 s of a `mhb figs` of A1 with nothing to draw."""
