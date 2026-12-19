@@ -155,6 +155,10 @@ def cmd_figs(args) -> int:
         for path in figs.rehash(root, args.volume):
             print(path)
         return 0
+    if args.index:      # only the index: a run of all the volumes drew pictures in other volumes and removed some
+        for path in figs.write_index(root, args.volume):
+            print(f"index: {os.path.relpath(path, root)}", file=sys.stderr)
+        return 0
     drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
     print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
     for tag in figs.picture_langs(root) if args.lang == "" else [] if args.lang == "en" else [args.lang]:
@@ -167,9 +171,6 @@ def cmd_figs(args) -> int:
         failed += bad
     for f in failed:
         print(f"failed: {f}")
-    if args.index:
-        for path in figs.write_index(root, args.volume):
-            print(f"index: {os.path.relpath(path, root)}", file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -477,7 +478,8 @@ def main(argv=None) -> int:
     f.add_argument("--force", action="store_true", help="draw again even when the cache is current")
     f.add_argument("--rehash", action="store_true", help="write the hash of mhb 0.2.17 (the program and the helpers "
                    "it imports) into the records of the pictures that have the hash of 0.2.16, and draw nothing")
-    f.add_argument("--index", action="store_true", help="also write figs/<code>/README.md, the map of the figures")
+    f.add_argument("--index", action="store_true", help="write figs/<code>/README.md, the map of the figures, and "
+                   "draw nothing")
     f.add_argument("--lang", default="", help="also draw the pictures with the labels of this language (as vi), "
                    "for the programs with a sidecar i18n/<folder>/figs/<code>/<program>.yaml; with no --lang, of each "
                    "active language that has sidecars; --lang en draws only the English pictures")

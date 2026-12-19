@@ -13,6 +13,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - `mhb check` warns of an SVG picture of a figure over 300 KB, in English or in a language, with its size (F006). The reader and the EPUB carry each picture as it is; N2 had pictures of 1.3 MB, 1.0 MB and 590 KB.
 - `mhb figlint` checks the layout of the figure pictures: text on lines or fills of the drawing (`text-drawing`), text on text (`text-text`) and text or drawing outside the viewBox (`outside`). Each fault has a score and a place. On the 74 English pictures of the layout PRs 1992, 2002, 2003, 2005, 2009, 2010, 2000 and 1999 of tamnd/math3-handbook, it flags 52 pictures before the fix and 17 after it. A label on a white box on a filled region, and a label drawn twice at the same place, are not faults. See docs/figures.md. It reads the colour behind a label from the area under the label, and keeps one copy of a glyph drawn twice (tamnd/math3-agent#70).
 
+### Fixed
+
+- `mhb figs --index` writes the files `figs/<code>/README.md` and draws nothing. With no `--volume` it drew the figures of every volume first, so it rewrote pictures of other volumes and removed some Vietnamese pictures in the clone of a writer.
+
 ## [0.2.38] - 2026-12-18
 
 ### Changed

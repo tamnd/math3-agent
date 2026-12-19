@@ -118,7 +118,7 @@ s1-tally-cars: figs/S1/s1-tally-cars.py:13 (function tally_cars)
   used at content/S1-numbers-to-100/01-how-many/04-see-at-once.md:33 fig:tally-cars
 ```
 
-`mhb figs --index` draws the figures and then writes `figs/<code>/README.md` for each volume: a table with the picture, the program and its line, the labels and the places that use each figure, and at the end the figures that no text uses. GitHub shows this page when a reader opens the folder. Do not edit it; run `mhb figs --index` again.
+`mhb figs --index` writes `figs/<code>/README.md` for each volume (or for `--volume A1` only) and draws nothing: a table with the picture, the program and its line, the labels and the places that use each figure, and at the end the figures that no text uses. GitHub shows this page when a reader opens the folder. Do not edit it; run `mhb figs --index` again.
 
 The first line of the docstring of each program (or of each decorated function) names the chapter and the label, so that the program also points to the text.
 
