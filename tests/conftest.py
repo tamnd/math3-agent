@@ -288,3 +288,4 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("MHB_PACK", raising=False)
+    monkeypatch.delenv("MHB_KATEX", raising=False)

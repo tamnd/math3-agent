@@ -128,8 +128,15 @@ def faults(book) -> tuple[list, int, list]:
     """Run `mhb check` on the whole handbook. Print each fault, and return the faults that stop a release, the count
     of warnings, and the faults of SOFT (the page budgets), which do not stop it."""
     from .check import check, counts
+    was = os.environ.get("MHB_KATEX")
     os.environ["MHB_KATEX"] = "need"        # P003 with the KaTeX of the site, never the rule of thumb (texcheck.py)
-    diags = check(book, None)
+    try:
+        diags = check(book, None)
+    finally:
+        if was is None:
+            os.environ.pop("MHB_KATEX", None)
+        else:
+            os.environ["MHB_KATEX"] = was
     bad = [d for d in diags if d.level == "fault" and d.code not in SOFT]
     soft = [d for d in diags if d.level == "fault" and d.code in SOFT]
     for d in bad + soft:
