@@ -17,8 +17,8 @@ from mhb.__main__ import main
 
 
 def test_the_tools_are_there():
-    for name in ("build.sh", "deploy.sh", "publish.sh", "gen.py", "check_site.py", "tex.mjs", "package.json",
-                 "package-lock.json"):
+    for name in ("build.sh", "deploy.sh", "publish.sh", "gen.py", "check_site.py", "tex.mjs", "texrender.mjs",
+                 "texcheck.mjs", "package.json", "package-lock.json"):
         assert os.path.isfile(website.tool(name)), name
 
 

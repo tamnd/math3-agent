@@ -196,6 +196,8 @@ def web(monkeypatch, tmp_path):
         pytest.skip("needs pandoc")
     monkeypatch.delenv("MHB_NO_WEB", raising=False)
     monkeypatch.setenv("MHB_WEB_DIR", str(tmp_path / "web-store"))
+    from mhb import texcheck
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: None)      # no npm here: the tests of P003 set their own
 
 
 def test_check_runs_the_reader(tmp_path, web, monkeypatch):
@@ -284,6 +286,84 @@ def test_the_dry_run_runs_only_for_a_changed_volume(tmp_path, web, monkeypatch):
     with open(md, "a", encoding="utf-8") as f:
         f.write("\nOne more sentence.\n")
     assert [d.msg for d in _p001(root)] == ["the web reader cannot make the pages: Z0: a fault"] and calls == [1]
+
+
+def _delta(root: str) -> tuple[str, int]:
+    """A formula that the site cannot render, as in N6 on 2026-12-19: a Greek letter inside \\text."""
+    import glob
+    md = sorted(glob.glob(os.path.join(root, "content", "Z0-*", "01-*", "02-sums.md")))[0]
+    with open(md, "a", encoding="utf-8") as f:
+        f.write("\nThe step is $h = \\text{the δ of the grid}$ here.\n")
+    return os.path.relpath(md, root), len(open(md, encoding="utf-8").read().splitlines())
+
+
+def _p003(root: str) -> list:
+    from mhb.book import Book
+    from mhb.check import check
+    return [d for d in check(Book(root), None, web_pages=True) if d.code == "P003"]
+
+
+def test_check_flags_a_formula_the_site_cannot_render(tmp_path, web, monkeypatch):
+    """With KaTeX, a formula that it refuses in strict mode is a fault at its line, and the dry run of its volume
+    runs again at the next check; a formula that rendered is kept by its hash and not rendered again."""
+    import glob
+
+    from mhb import texcheck
+    root = _copy(tmp_path)
+    rel, line = _delta(root)
+    (tmp_path / "node" / "node_modules" / "katex").mkdir(parents=True)
+    (tmp_path / "node" / "node_modules" / "katex" / "package.json").write_text('{"version": "0.19.1"}')
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: str(tmp_path / "node"))
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    seen = []
+
+    def render(items, d):
+        seen.append(len(items))
+        return ['Unrecognized Unicode character "δ" (948) [unknownSymbol]' if "δ" in f.tex else "" for f in items]
+    monkeypatch.setattr(texcheck, "render", render)
+    found = _p003(root)
+    assert [(d.path, d.line, d.level) for d in found] == [(rel, line, "fault")]
+    assert 'the site cannot render "h = \\text{the δ of the grid}"' in found[0].msg
+    assert "unknownSymbol" in found[0].msg and "\\delta" in found[0].hint
+    assert seen[0] > 1 and not glob.glob(str(tmp_path / "web-store" / "*"))      # no pass kept: it runs again
+    assert len(_p003(root)) == 1 and seen[1] == 1      # only the formula that failed renders again
+    with open(os.path.join(root, rel), encoding="utf-8") as f:
+        text = f.read()
+    with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
+        f.write(text.replace("the δ of", "the $\\delta$ of"))
+    assert _p003(root) == [] and len(os.listdir(tmp_path / "web-store")) == 1
+
+
+def test_with_no_katex_a_letter_in_text_is_a_warning(tmp_path, web):
+    """With no node or npm, the check of the formulas is a rule of thumb, and it gives warnings."""
+    root = _copy(tmp_path)
+    rel, line = _delta(root)
+    found = _p003(root)
+    assert [(d.path, d.line, d.level) for d in found] == [(rel, line, "warning")]
+    assert 'the letter "δ" (U+03B4) inside \\text{...}' in found[0].msg
+
+
+def test_texcheck_renders_as_the_site(tmp_path):
+    """site/texcheck.mjs takes the code of the site (texrender.mjs): the fault of 2026-12-19 and the Vietnamese
+    words of a translated page. It needs the KaTeX of the site, installed before (no npm in the tests)."""
+    from mhb import texcheck
+    d = texcheck.node_dir()
+    if not shutil.which("node") or not os.path.isdir(os.path.join(d, "node_modules", "katex")):
+        pytest.skip("needs node and the KaTeX of the site")
+    F = texcheck.Formula
+    errors = texcheck.render([F("h = \\text{the δ of}", False, False, "", ""), F("\\delta", True, False, "", ""),
+                              F("x \\text{ đúng}", False, True, "", ""), F("1 &lt; 2", False, False, "", ""),
+                              F("\\frac{1}{2", False, False, "", "")], d)
+    assert "unknownSymbol" in errors[0] and errors[1:4] == ["", "", ""] and errors[4]
+
+
+def test_the_rule_of_thumb():
+    from mhb.texcheck import Formula, guess
+    assert guess(Formula("a \\text{δ}", False, False, "", "")) == 'the letter "δ" (U+03B4) inside \\text{...}'
+    assert guess(Formula("\\delta + \\text{é and x}", False, False, "", "")) == ""
+    assert guess(Formula("\\text{đúng ở}", False, True, "", "")) == ""         # plain text of the page
+    assert guess(Formula("\\text{δ}", False, True, "", "")) == ""
+    assert guess(Formula("\\text{δ $x$}", False, True, "", "")) != ""          # KaTeX sets this one
 
 
 def test_the_reader_has_no_style_attribute(site):

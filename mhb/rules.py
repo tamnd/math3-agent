@@ -139,6 +139,8 @@ RULES = (
     Rule("P001", FAULT, "The web reader makes the pages of each volume, in English and in each language of the site"),
     Rule("P002", FAULT, "The blurb of a volume in the plan (\"Why read it.\") is one the site can show: paired `$`, "
          "closed braces, TeX only inside `$...$`, and no dash"),
+    Rule("P003", "fault, warning", "Each formula of the web reader renders with KaTeX as the site renders it; with no "
+         "node, a letter that KaTeX does not know inside \\text is a warning"),
 
     Rule("X001", FAULT, "A Go listing names `file=` and `region=` of a file in `examples/`, and is a copy of that "
          "region"),

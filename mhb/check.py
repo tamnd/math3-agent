@@ -21,8 +21,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    program as it is now (F003); and the Lean checks of lean.py: each formal statement has a tie or a reason (L001),
    each tie has a proof at the levels that need one (L003, L004), and the Lean boxes agree with the ties (L006).
 5. A dry run of the web reader of reader.py on the same volumes, in English and in each language of the site, as
-   the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader). It needs pandoc, and it
-   runs again only for a volume that changed after its last dry run that passed.
+   the deploy runs it (P001: a figure that the reader cannot use, or an error of the reader), and each formula of
+   its pages through KaTeX as the site renders it (P003, texcheck.py). It needs pandoc, and it runs again only for
+   a volume that changed after its last dry run that passed.
 6. For the whole series: the tables of symbols of every volume agree with the notation registry (C007, C008), also
    with `--volume`, because a new form of the registry can take the symbols of another volume; each entry of
    lean/book.json names a label of a matching kind (L002), book.json is clean and comes from the pin of EDITION
@@ -478,7 +479,7 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
     import shutil
     import tempfile
 
-    from . import reader, website
+    from . import reader, texcheck, website
 
     if os.environ.get("MHB_NO_WEB", "") not in ("", "0") or shutil.which("pandoc") is None:
         return
@@ -498,16 +499,19 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
             key = _web_key(b, v, prefix)
             done = os.path.join(web_store(), key)
             faults = []
+            math = []
             if not os.path.exists(done):
                 out = tempfile.mkdtemp(prefix="mhb-web-")
                 try:
                     _, faults = reader.run(b, os.path.join(out, "read"), volumes=v.code, prefix=prefix,
                                            downloads="yes")
+                    if not any(not f.startswith("warning:") for f in faults):
+                        math = texcheck.check(os.path.join(out, "read"), b.root, check_store())
                 except Exception as e:      # noqa: BLE001 - any error stops `mhb site pages`, so it is a fault here
                     faults = [f"{v.code}: the reader stops: {type(e).__name__}: {str(e).strip()[:500]}"]
                 finally:
                     shutil.rmtree(out, ignore_errors=True)
-                if not any(not f.startswith("warning:") for f in faults):
+                if not any(not f.startswith("warning:") for f in faults) and not math:
                     _touch(done)
             else:
                 _touch(done)        # in use: the prune of mhb publish keeps it
@@ -527,6 +531,9 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
                     hint = (f"commit the picture figs/{v.code}/{m.group(2)}.svg (or .png) beside the program, "
                             f"drawn with mhb figs --volume {v.code}")
                 diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
+            for path, line, msg, hint, fault in dict.fromkeys(math):
+                path = path or v.yaml_rel
+                (diags.fault if fault else diags.warn)(path, line, 0, "P003", who + msg, hint)
 
 
 def web_store() -> str:
@@ -546,11 +553,14 @@ def _web_key(b: Book, v, prefix: str) -> str:
     import hashlib
 
     from .__main__ import web_builder_hash
+    from .paths import asset
     h = hashlib.sha256()
     for part in (web_builder_hash(), prefix, v.code, b.markdown(v)[0]):
         h.update(part.encode() + b"\0")
     files = glob.glob(os.path.join(b.root, "figs", v.code, "*")) + glob.glob(os.path.join(b.figdir(v), "*"))
     files += [os.path.join(b.root, "i18n", "languages.yaml")]
+    for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):     # the KaTeX of P003
+        h.update(f.encode() + b"\0" + open(asset("site", f), "rb").read())
     if b.lang is not None:
         files += [os.path.join(b.root, "i18n", b.lang.folder, "strings.yaml")]
     for f in sorted(files):
