@@ -211,6 +211,30 @@ def _pictures(book: Book, code: str, diags: Diags):
                    f"run mhb figs --volume {code}, and commit the pictures")
 
 
+SVG_MAX = 300_000      # bytes: F006
+
+
+def _size(n: int) -> str:
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{round(n / 1e3)} KB"
+
+
+def _heavy(book: Book, code: str, diags: Diags):
+    """F006: an SVG picture of a figure, in English or in a language (`<name>.<lang>.svg`), over SVG_MAX bytes. The
+    reader serves each picture as it is and the EPUB carries it, so a picture of 1 MB is 1 MB on each phone that opens
+    the page. A warning, at the picture."""
+    folder = os.path.join(book.root, "figs", code)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".svg"))
+    except OSError:
+        return
+    for name in names:
+        n = os.path.getsize(os.path.join(folder, name))
+        if n > SVG_MAX:
+            diags.warn(f"figs/{code}/{name}", 1, 1, "F006", f"the picture is {_size(n)} ({n} bytes), over "
+                       f"{_size(SVG_MAX)}", "draw it with fewer points or paths, or with rounder coordinates, in "
+                       "the program; then run mhb figs")
+
+
 def _blurbs(book: Book, diags: Diags):
     """P002: a blurb of the plan that the site cannot show (catalogue.blurb_faults), found here and not by the check
     of the site at the end of a deploy."""
@@ -437,6 +461,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
         _pictures(book, v.code, book.diags)
+        _heavy(book, v.code, book.diags)
         lean.check_volume(book, v, conv, book.diags)
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second

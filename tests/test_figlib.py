@@ -350,6 +350,22 @@ def test_check_reports_a_stale_picture(handbook):
     assert got == [("F003", "warning", "1 picture of figs/Y1/ has no record of the program")]
 
 
+def test_check_warns_of_a_heavy_picture(handbook):
+    """F006: N2 had SVG pictures of 1.3 MB, 1.0 MB and 590 KB. A picture over 300 KB, English or a language, is a
+    warning at the picture, with its size."""
+    from mhb.book import Book
+    from mhb.check import check
+    root = handbook()
+    svg = '<svg xmlns="http://www.w3.org/2000/svg">{}</svg>\n'
+    for name, n in (("y1-mesh.vi.svg", 1_300_000), ("y1-cloud.svg", 590_000), ("y1-edge.svg", 300_000)):
+        body = svg.format("<!-- " + "x" * (n - len(svg.format("")) - 9) + " -->")
+        open(os.path.join(root, "figs/Y1", name), "w").write(body)
+        assert os.path.getsize(os.path.join(root, "figs/Y1", name)) == n
+    got = [(d.path, d.level, d.msg) for d in check(Book(root)) if d.code == "F006"]
+    assert got == [("figs/Y1/y1-cloud.svg", "warning", "the picture is 590 KB (590000 bytes), over 300 KB"),
+                   ("figs/Y1/y1-mesh.vi.svg", "warning", "the picture is 1.3 MB (1300000 bytes), over 300 KB")]
+
+
 def test_text_may_use_a_decorated_figure(handbook):
     from mhb.book import Book
     from mhb.check import check
