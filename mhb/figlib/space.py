@@ -224,7 +224,7 @@ def hidden(polys, res: int = 3000) -> set[int]:
         x1, y1 = np.ceil(P.max(axis=0)).astype(int)
         xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
         inside = np.zeros(xs.shape, bool)
-        for (ax, ay), (bx, by) in zip(P, np.roll(P, -1, axis=0)):   # the crossing number
+        for (ax, ay), (bx, by) in zip(P, np.roll(P, -1, axis=0), strict=True):   # the crossing number
             if ay == by:
                 continue
             c = (ay > ys) != (by > ys)
