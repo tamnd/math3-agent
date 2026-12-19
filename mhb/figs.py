@@ -483,6 +483,86 @@ def small_svg(svg: str) -> str:
     return svg.strip() + "\n"
 
 
+COMPACT = 100_000     # bytes: beside() writes a picture over this size with compact_svg
+# the attributes that a <g> passes on to the paths in it just as they are (opacity and clip-path are not: on a group
+# they act on the group as a whole)
+INHERIT = ("fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-miterlimit",
+           "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset", "clip-rule", "transform")
+PATHEL = re.compile(r'<path((?: [\w:-]+="[^"]*")*)\s*/>')
+ATTR = re.compile(r'([\w:-]+)="([^"]*)"')
+CLIP = re.compile(r'<clipPath id="([^"]+)">\n(.*?)\n</clipPath>\n', re.S)
+
+
+def compact_svg(svg: str) -> str:
+    """The SVG of small_svg with the same picture in fewer bytes. pdftocairo writes the colour, the width, the mitre
+    limit and the transform on every path: a run of paths side by side that share some of these gets one <g> with
+    them, and the paths keep only the rest (a <g> passes these attributes on as they are, so each pixel stays the
+    same). A clip path with the same shape as an earlier one is left out and its uses point to the earlier one. The
+    move at the end of a closed path ("Z M x y") draws nothing and goes. Nothing in <defs> changes but the clips."""
+    keep: dict[str, str] = {}
+    alias: dict[str, str] = {}
+
+    def clip(m: re.Match) -> str:
+        if m.group(2) in keep:
+            alias[m.group(1)] = keep[m.group(2)]
+            return ""
+        keep[m.group(2)] = m.group(1)
+        return m.group(0)
+
+    svg = CLIP.sub(clip, svg)
+    if alias:
+        svg = re.sub(r'url\(#([^)]+)\)', lambda m: f"url(#{alias.get(m.group(1), m.group(1))})", svg)
+    out: list[str] = []
+    run: list[list[tuple[str, str]]] = []
+
+    def flush():
+        _group(run, out)
+        run.clear()
+
+    defs = False
+    for line in svg.split("\n"):
+        m = None if defs else PATHEL.fullmatch(line)
+        if m:
+            attrs = ATTR.findall(m.group(1))
+            if dict(attrs).get("stroke-linecap", "butt") == "butt":   # a lone move draws a cap of another kind
+                attrs = [(k, re.sub(r"Z M [-\d.]+ [-\d.]+\s*$", "Z", v) if k == "d" else v) for k, v in attrs]
+            run.append(attrs)
+            continue
+        flush()
+        out.append(line)
+        if line.startswith("<defs"):
+            defs = not line.endswith("/>")
+        elif line.startswith("</defs>"):
+            defs = False
+    flush()
+    return "\n".join(out)
+
+
+def _group(rows: list[list[tuple[str, str]]], out: list[str]):
+    """Write the paths `rows` (lists of attributes) into out: each run of paths side by side that share attributes
+    of INHERIT goes into a <g> with them, and inside it the same again with the attributes that are left."""
+    i = 0
+    while i < len(rows):
+        shared = {a for a in rows[i] if a[0] in INHERIT}
+        j = i + 1
+        while j < len(rows) and shared & set(rows[j]):
+            shared &= set(rows[j])
+            j += 1
+        size = sum(len(k) + len(v) + 4 for k, v in shared)
+        if size * (j - i - 1) > 9:
+            keys = [a for a in rows[i] if a in shared]
+            out.append("<g " + " ".join(f'{k}="{v}"' for k, v in keys) + ">")
+            _group([[a for a in r if a not in shared] for r in rows[i:j]], out)
+            out.append("</g>")
+        else:
+            out.extend(_path(r) for r in rows[i:j])
+        i = j
+
+
+def _path(attrs: list[tuple[str, str]]) -> str:
+    return "<path" + "".join(f' {k}="{v}"' for k, v in attrs) + "/>"
+
+
 def stamp_svg(svg: str, rec: Record) -> str:
     """The SVG with the record of the figure as a comment and a <metadata> element after the opening <svg> tag (any
     old record is replaced)."""
@@ -560,7 +640,8 @@ def beside(root: str, p: Program, rec: Record, suffix: str = "") -> bool:
                 and read_record(out + ext) == json.loads(rec.json()):
             return False
     if os.path.exists(base + ".svg"):
-        new = stamp_svg(small_svg(open(base + ".svg", encoding="utf-8").read()), rec).encode()
+        svg = small_svg(open(base + ".svg", encoding="utf-8").read())
+        new = stamp_svg(compact_svg(svg) if len(svg) > COMPACT else svg, rec).encode()
         target = out + ".svg"
     elif os.path.exists(base + ".png"):
         import io
