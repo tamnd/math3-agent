@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.40] - 2026-12-20
+
+### Changed
+
+- `mhb publish` keeps one copy of each book and of each site page, so the peak of disk use is lower. The books in `handbook/.cache/release` and in a delivered release are APFS clones of the books store (`figs.copy`), not copies: they take no new space until one of them changes. The site step runs `site/build.sh --move`, which moves the pages of `site/site` into `site/public` instead of copying them; without `--move`, `build.sh` copies as before. In the hourly run of 2026-12-20 01:39 (mhb 0.2.39) the state took 7.27 GB at the peak: the books in `handbook` 3.56 GB, of which the release copy was about 1.7 GB, and `site` 3.61 GB, of which the pages copied into `public` were about 1.0 GB. In the dry run with 0.2.40, deleting the 1.78 GB (as `du` counts it) of release books gave back no measurable space, and `site/site` was empty while `site/public` held 2.5 GB. The dry run was stopped in the site step, before KaTeX, because another job took the free space under 3 GB, so the peak of a full site step with 0.2.40 is not measured yet; the expected cut is about 2.7 GB.
+
 ## [0.2.39] - 2026-12-20
 
 ### Added
@@ -589,7 +595,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.39...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.40...HEAD
+
+[0.2.40]: https://github.com/tamnd/math3-agent/compare/v0.2.39...v0.2.40
 
 [0.2.39]: https://github.com/tamnd/math3-agent/compare/v0.2.38...v0.2.39
 
