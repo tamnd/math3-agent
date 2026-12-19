@@ -36,7 +36,7 @@ def kinds(name: str) -> list[str]:
         return [x.kind for x in figlint.lint_svg(f.read())]
 
 
-@pytest.mark.parametrize("name", ["clean", "halo", "tint", "fraction"])
+@pytest.mark.parametrize("name", ["clean", "halo", "halo-tint", "tint", "fraction", "twice"])
 def test_clean_pictures_have_no_fault(name):
     # a label away from the line; on a white box over a line; inside a tinted region; a fraction bar between glyphs
     assert kinds(name) == []

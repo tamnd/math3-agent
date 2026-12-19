@@ -243,7 +243,11 @@ class Picture:
         self.width = int(round((self.vb[2] + 2 * MARGIN) * scale))
         self.height = int(round((self.vb[3] + 2 * MARGIN) * scale))
         self.glyphs: list[Glyph] = []
-        for u in self.uses:
+        # a glyph drawn again at the same place (a label drawn twice) covers itself: keep the last, which is on top
+        last = {(_href(u), u.get("x"), u.get("y")): i for i, u in enumerate(self.uses)}
+        for i, u in enumerate(self.uses):
+            if last[(_href(u), u.get("x"), u.get("y"))] != i:
+                continue
             polys = outlines[_href(u).lstrip("#")]
             ux, uy = float(u.get("x", 0)), float(u.get("y", 0))
             r = raster(polys, ux - mx, uy - my, scale)
@@ -485,8 +489,8 @@ def lint_svg(svg: str, scale: float = SCALE, limits: dict | None = None) -> list
             faults.append(Fault("text-text", round(n * area, 2), *_box(both, pic, (x0, y0))))
         win = (slice(y0, y1), slice(x0, x1))
 
-        # text on the drawing: the grown ink on pixels that differ from the background round the label
-        bg = _background(rgb[win], ~far)
+        # text on the drawing: the grown ink on pixels that differ from the background under the label
+        bg = _background(rgb[win], far)
         drawn = np.abs(rgb[win] - bg).max(axis=2) >= INK
         hit = big & drawn
         n = int(hit.sum()) + NEAR_WEIGHT * int((far & drawn & ~big).sum())

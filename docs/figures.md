@@ -126,8 +126,8 @@ The first line of the docstring of each program (or of each decorated function) 
 
 `mhb figlint` looks at the picture of each figure and reports the faults of its layout. It reads the SVG that `mhb figs` writes. It draws the picture without its text (rsvg-convert, or cairosvg when rsvg-convert is not installed) at 4 pixels to the point, puts the glyphs of the text on that drawing, and reports:
 
-- `text-drawing`: the ink of a label touches a line or a fill of the drawing. A label on a white box, or on a region of one even tint, does not count: the check compares the pixels round the label with the colour behind it. Fraction bars and root bars in the math of a label are part of the label.
-- `text-text`: two labels overlap or touch, or two glyphs of one label overlap.
+- `text-drawing`: the ink of a label touches a line or a fill of the drawing. A label on a white box, also on a filled region, or on a region of one even tint, does not count: the check compares the pixels round the label with the colour that is most of the area under it. Fraction bars and root bars in the math of a label are part of the label.
+- `text-text`: two labels overlap or touch, or two glyphs of one label overlap. A label drawn twice at the same place is not a fault.
 - `outside`: text or drawing runs outside the viewBox of the picture, or is cut at its edge.
 
 Each fault has a score, the area of the fault in square points, and its place as a box in the points of the viewBox (x and y of its top left corner, w and h, with y down). A fault counts when its score is over its limit: 0.6 for `text-drawing`, 0.3 for `text-text` and 2.0 for `outside`.
