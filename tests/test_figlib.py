@@ -121,6 +121,63 @@ def test_the_line_where_planes_meet_is_drawn_over_them():
         assert all(i > last for i, it in enumerate(out) if isinstance(it, space.Seg3)), az
 
 
+def _bowl(c, n=8):
+    """The cells of the graph z = x^2 + y^2 over [-1, 1]^2, n by n."""
+    t = np.linspace(-1, 1, n + 1)
+    for i in range(n):
+        for j in range(n):
+            pts = [(t[i], t[j]), (t[i + 1], t[j]), (t[i + 1], t[j + 1]), (t[i], t[j + 1])]
+            c.polygon3([(x, y, x * x + y * y) for x, y in pts], opacity=None)
+
+
+def test_the_painter_draws_each_cell_as_one_path_with_its_outline():
+    paths = {}
+    for mode in (False, True):
+        c = Canvas(camera=space.Camera(-50, 30))
+        c.painter = mode
+        _bowl(c)
+        c.segment3((0, 0, 0), (0, 0, 2.5), arrow=True, bias=10)     # an axis in front of the bowl
+        paths[mode] = c.all_items()
+    cells = [it for it in paths[True] if it["closed"]]
+    assert len(cells) == 64 and all(it["color"] == "muted" and it["fill"] for it in cells)
+    lines = [it for it in paths[True] if not it["closed"]]
+    assert len(lines) == 1 and lines[0]["arrow"] == "->"     # the pieces of the axis join into one path again
+    assert len(paths[True]) < len(paths[False]) / 3
+
+
+def test_the_painter_draws_from_back_to_front():
+    cam = space.Camera(-50, 30)
+    c = Canvas(camera=cam)
+    c.painter = True
+    _bowl(c)
+    d = [float(cam.depth(p.pts.mean(axis=0))) for p in space.painter(c._polys3, [], cam)]
+    assert len(d) == 64 and d == sorted(d)
+
+
+def test_the_painter_can_leave_out_the_cells_that_are_covered():
+    cam = space.Camera(-50, 30)
+    c = Canvas(camera=cam)
+    c.painter = True
+    _bowl(c, 12)
+    c.polygon3([(-2, -2, 9), (2, -2, 9), (2, 2, 9), (-2, 2, 9)], opacity=None)    # a lid over the bowl
+    assert len(space.painter(c._polys3, [], cam)) == 145
+    assert len(space.painter(c._polys3, [], cam, cull=True)) < 145
+    c.cull = True
+    assert len([it for it in c.all_items() if it["closed"]]) < 145
+
+
+def test_a_figure_with_painter_gives_its_canvases_the_painter():
+    figlib._collect = []
+    try:
+        @figlib.figure("t1-bowl", size=(2.0, 2.0), view=(-50, 30), painter=True)
+        def bowl(c):
+            _bowl(c, 4)
+    finally:
+        got, figlib._collect = figlib._collect, None
+    assert all(c.painter for c in figlib._canvases(got[0]))
+    assert figlib.make(got[0]).count("cycle") == 16
+
+
 def test_best_view_takes_fractions():
     assert space.best_view([(Fraction(1), Fraction(1, 2), Fraction(2))]) == space.best_view([(1, 0.5, 2)])
 
