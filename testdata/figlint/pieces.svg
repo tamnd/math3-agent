@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120pt" height="60pt" viewBox="0 0 120 60">
+<!-- a figlint fixture: signs that TeX builds from pieces that overlap: a long arrow (bars and a head) and a tall bracket (top, repeated middle, bottom) -->
+<defs>
+<g>
+<g id="glyph-0-0">
+<path d="M 0 -0.2 L 3.3 -0.2 L 3.3 0.2 L 0 0.2 Z M 0 -0.2 "/>
+</g>
+<g id="glyph-0-1">
+<path d="M 0 -1.1 L 4.2 0 L 0 1.1 Z M 0 -1.1 "/>
+</g>
+<g id="glyph-0-2">
+<path d="M 0 0 L 3.2 0 L 3.2 0.4 L 1.1 0.4 L 1.1 12 L 0 12 Z M 0 0 "/>
+</g>
+<g id="glyph-0-3">
+<path d="M 0 0 L 1.1 0 L 1.1 9.9 L 0 9.9 Z M 0 0 "/>
+</g>
+<g id="glyph-0-4">
+<path d="M 0 0 L 1.1 0 L 1.1 12.2 L 3.2 12.2 L 3.2 12.6 L 0 12.6 Z M 0 0 "/>
+</g>
+</g>
+</defs>
+<g fill="#1f2328">
+<use xlink:href="#glyph-0-0" x="20" y="20"/>
+<use xlink:href="#glyph-0-0" x="22.2" y="20"/>
+<use xlink:href="#glyph-0-0" x="24.4" y="20"/>
+<use xlink:href="#glyph-0-1" x="26.6" y="20"/>
+</g>
+<g fill="#1f2328">
+<use xlink:href="#glyph-0-2" x="80" y="10"/>
+<use xlink:href="#glyph-0-3" x="80" y="19.6"/>
+<use xlink:href="#glyph-0-3" x="80" y="26.5"/>
+<use xlink:href="#glyph-0-4" x="80" y="33.4"/>
+</g>
+</svg>

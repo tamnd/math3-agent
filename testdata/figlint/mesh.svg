@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100pt" height="60pt" viewBox="0 0 100 60">
+<!-- a figlint fixture: a label on a mesh of 48 cells: the thin outlines of the cells are texture, not lines of the drawing -->
+<defs>
+<g>
+<g id="glyph-0-0">
+<path d="M 0.5 -7 L 4.5 -7 L 4.5 0 L 0.5 0 Z M 0.5 -7 "/>
+</g>
+</g>
+</defs>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 10 6 L 20 6 L 20 14 L 10 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 10 14 L 20 14 L 20 22 L 10 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 10 22 L 20 22 L 20 30 L 10 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 10 30 L 20 30 L 20 38 L 10 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 10 38 L 20 38 L 20 46 L 10 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 10 46 L 20 46 L 20 54 L 10 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 20 6 L 30 6 L 30 14 L 20 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 20 14 L 30 14 L 30 22 L 20 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 20 22 L 30 22 L 30 30 L 20 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 20 30 L 30 30 L 30 38 L 20 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 20 38 L 30 38 L 30 46 L 20 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 20 46 L 30 46 L 30 54 L 20 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 30 6 L 40 6 L 40 14 L 30 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 30 14 L 40 14 L 40 22 L 30 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 30 22 L 40 22 L 40 30 L 30 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 30 30 L 40 30 L 40 38 L 30 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 30 38 L 40 38 L 40 46 L 30 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 30 46 L 40 46 L 40 54 L 30 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 40 6 L 50 6 L 50 14 L 40 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 40 14 L 50 14 L 50 22 L 40 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 40 22 L 50 22 L 50 30 L 40 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 40 30 L 50 30 L 50 38 L 40 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 40 38 L 50 38 L 50 46 L 40 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 40 46 L 50 46 L 50 54 L 40 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 50 6 L 60 6 L 60 14 L 50 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 50 14 L 60 14 L 60 22 L 50 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 50 22 L 60 22 L 60 30 L 50 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 50 30 L 60 30 L 60 38 L 50 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 50 38 L 60 38 L 60 46 L 50 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 50 46 L 60 46 L 60 54 L 50 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 60 6 L 70 6 L 70 14 L 60 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 60 14 L 70 14 L 70 22 L 60 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 60 22 L 70 22 L 70 30 L 60 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 60 30 L 70 30 L 70 38 L 60 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 60 38 L 70 38 L 70 46 L 60 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 60 46 L 70 46 L 70 54 L 60 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 70 6 L 80 6 L 80 14 L 70 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 70 14 L 80 14 L 80 22 L 70 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 70 22 L 80 22 L 80 30 L 70 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 70 30 L 80 30 L 80 38 L 70 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 70 38 L 80 38 L 80 46 L 70 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 70 46 L 80 46 L 80 54 L 70 54 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 80 6 L 90 6 L 90 14 L 80 14 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 80 14 L 90 14 L 90 22 L 80 22 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 80 22 L 90 22 L 90 30 L 80 30 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 80 30 L 90 30 L 90 38 L 80 38 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 80 38 L 90 38 L 90 46 L 80 46 Z"/>
+<path fill="#a8d08d" stroke="#4a6b3a" stroke-width="0.3" d="M 80 46 L 90 46 L 90 54 L 80 54 Z"/>
+<g fill="#1f2328">
+<use xlink:href="#glyph-0-0" x="47.5" y="33.0"/>
+<use xlink:href="#glyph-0-0" x="52.5" y="33.0"/>
+</g>
+</svg>
