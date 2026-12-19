@@ -243,14 +243,15 @@ def _rect(d: str):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _line(p):
-    """The ends (ax, ay, bx, by) in the viewBox of a path that is one straight segment, else None. Only the transform
-    of the path itself counts: pdftocairo puts no transform on the groups round a line."""
+def _line(p, parents=None):
+    """The ends (ax, ay, bx, by) in the viewBox of a path that is one straight segment, else None. Only one transform
+    counts, of the path or of the nearest group that sets it (compact_svg moves it to a group): pdftocairo puts no
+    transform on the groups round a line."""
     m = re.fullmatch(r"\s*M ([-\d.e]+) ([-\d.e]+) L ([-\d.e]+) ([-\d.e]+)\s*", p.get("d", ""))
     if not m:
         return None
     ax, ay, bx, by = (float(v) for v in m.groups())
-    t = p.get("transform", "")
+    t = _attr(parents or {}, p, "transform")
     if t:
         tm = re.fullmatch(r"\s*matrix\(([^)]*)\)\s*", t)
         if not tm:
@@ -353,10 +354,10 @@ class Picture:
                 c = x1 + MARGIN if c >= x1 - 1.5 else c
                 d = y1 + MARGIN if d >= y1 - 1.5 else d
                 p.set("d", f"M {a} {b} L {c} {b} L {c} {d} L {a} {d} Z")
-        for p in list(root.iter(f"{{{SVG}}}path")):
-            par = parents.get(p)
+        for p in list(self.root.iter(f"{{{SVG}}}path")):   # is_rule reads the groups round the path in self.root
+            par = self.parents.get(p)
             if par is not None and par.tag != f"{{{SVG}}}clipPath" and self.is_rule(p):
-                par.remove(p)
+                parents[old[id(p)]].remove(old[id(p)])
         if smooth and self.cells():
             for p in self.root.iter(f"{{{SVG}}}path"):
                 kind = self._texture(p)
@@ -415,10 +416,11 @@ class Picture:
         overline. pdftocairo writes it as a short level line, thinner than RULE, in the colour of the text, with
         glyphs of that colour just below it that it spans, or (a fraction over a short denominator) just above and
         below it."""
-        width = float(p.get("stroke-width") or 0)
-        if not 0 < width < RULE or p.get("fill") not in (None, "none") or p.get("stroke-dasharray"):
+        width = float(_attr(self.parents, p, "stroke-width") or 0)
+        if not 0 < width < RULE or _attr(self.parents, p, "fill") not in ("", "none") \
+                or _attr(self.parents, p, "stroke-dasharray"):
             return False
-        line = _line(p)
+        line = _line(p, self.parents)
         if line is None:
             return False
         ax, ay, bx, by = line
@@ -427,7 +429,7 @@ class Picture:
         x0, x1, y = min(ax, bx), max(ax, bx), ay
         if not 0 < x1 - x0 < 40:
             return False
-        colour = p.get("stroke", "")
+        colour = _attr(self.parents, p, "stroke")
         near = [g for g in self.glyphs if g.fill == colour and g.x0 >= x0 - 1.0 and g.x1 <= x1 + 1.0]
         under = [g for g in near if y < g.y0 + 0.5 and g.y0 - y < 5.0]
         if not under:
@@ -458,7 +460,7 @@ class Picture:
                 continue
             if float(_attr(self.parents, e, "stroke-width") or 1) > AXIS_W:
                 continue
-            line = _line(e)
+            line = _line(e, self.parents)
             if line is None:
                 continue
             ax, ay, bx, by = line

@@ -333,6 +333,60 @@ def test_small_svg_rounds_numbers():
     assert '<path fill="none" stroke="#c9ced6" d="M 0 0"/>' in out
 
 
+PDF_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+<defs>
+<clipPath id="clip-0">
+<path d="M 0 0 L 5 0 L 5 5 Z"/>
+</clipPath>
+<clipPath id="clip-1">
+<path d="M 0 0 L 5 0 L 5 5 Z"/>
+</clipPath>
+</defs>
+<path fill="none" stroke-width="0.4" stroke="#1f2328" d="M 0 0 L 1 1 " transform="matrix(1, 0, 0, -1, 0, 10)"/>
+<path fill="none" stroke-width="0.4" stroke="#1f2328" d="M 1 1 L 2 2 " transform="matrix(1, 0, 0, -1, 0, 10)"/>
+<path fill="none" stroke-width="0.8" stroke="#1f2328" d="M 2 2 L 3 3 " transform="matrix(1, 0, 0, -1, 0, 10)"/>
+<path fill="#c9ced6" d="M 0 0 L 4 0 L 4 4 Z M 0 0 "/>
+<path fill="#c9ced6" stroke-linecap="round" stroke="#1f2328" d="M 0 0 L 4 0 L 4 4 Z M 0 0 "/>
+<g clip-path="url(#clip-1)">
+<path fill="#c9ced6" d="M 1 1 L 2 1 L 2 2 Z"/>
+</g>
+</svg>"""
+
+
+def _drawn(svg: str) -> list[dict]:
+    """The paths outside <defs> with the attributes that each one gets from itself and the groups round it."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(svg)
+    out = []
+
+    def walk(e, got):
+        if e.tag.endswith("defs"):
+            return
+        mine = {**got, **{k: v for k, v in e.attrib.items() if k in figs.INHERIT or k in ("d", "clip-path")}}
+        if e.tag.endswith("path"):
+            out.append(mine)
+        for c in e:
+            walk(c, mine)
+
+    walk(root, {})
+    return out
+
+
+def test_compact_svg_keeps_each_path_as_it_was():
+    out = figs.compact_svg(PDF_SVG)
+    assert len(out) < len(PDF_SVG)
+    assert '<g fill="none" stroke="#1f2328" transform="matrix(1, 0, 0, -1, 0, 10)">' in out
+    assert 'id="clip-1"' not in out and "url(#clip-0)" in out
+    got, want = _drawn(out), _drawn(PDF_SVG)
+    for g, w in zip(got, want, strict=True):
+        if w.get("stroke-linecap", "butt") == "butt":   # the move at the end of a closed path draws nothing
+            w["d"] = w["d"].replace("Z M 0 0 ", "Z")
+        if w.get("clip-path") == "url(#clip-1)":
+            w["clip-path"] = "url(#clip-0)"
+        assert g == w
+    assert figs.compact_svg(out) == out
+
+
 def test_pictures_beside_programs_must_be_current(tmp_path):
     root = book(tmp_path)
     p = next(p for p in figs.programs(root, "T1") if p.name == "t1-pair")

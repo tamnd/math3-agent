@@ -119,3 +119,36 @@ def test_the_command(tmp_path, capsys):
     assert main(["figlint", "--root", str(tmp_path), "--jobs", "1", "--only", "clean"]) == 0
     assert main(["figlint", "--jobs", "1", str(figs / "y1-text-on-line.svg")]) == 1
     assert "text-drawing" in capsys.readouterr().out
+
+
+
+def _grouped(svg: str) -> str:
+    """The SVG with the colour, the width and the transform of each drawn path on a group round it."""
+    from mhb import figs
+
+    def one(m):
+        attrs = figs.ATTR.findall(m.group(1))
+        up = [(k, v) for k, v in attrs if k in figs.INHERIT]
+        if not up:
+            return m.group(0)
+        g = " ".join(f'{k}="{v}"' for k, v in up)
+        return f"<g {g}>" + figs._path([a for a in attrs if a not in up]) + "</g>"
+
+    head, defs, body = svg.partition("</defs>")
+    return head + defs + figs.PATHEL.sub(one, body) if defs else svg
+
+
+@pytest.mark.parametrize("name", sorted(f[:-4] for f in os.listdir(HERE) if f.endswith(".svg")))
+def test_a_compact_picture_has_the_same_faults(name):
+    # compact_svg moves the colour, the width and the transform of the paths to groups: figlint reads them there
+    from mhb import figs
+
+    with open(os.path.join(HERE, name + ".svg"), encoding="utf-8") as f:
+        svg = f.read()
+
+    def faults(s):
+        return [(x.kind, round(x.score, 2), x.where()) for x in figlint.lint_svg(s)]
+
+    want = faults(svg)
+    assert faults(figs.compact_svg(svg)) == want
+    assert faults(_grouped(svg)) == want

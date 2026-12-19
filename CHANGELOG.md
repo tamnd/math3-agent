@@ -6,6 +6,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Added
 
+- `mhb figs` writes a picture over 100 KB in a compact form (`compact_svg`): a run of paths that share a colour, a width, a mitre limit or a transform gets one `<g>` with them, a clip path with the same shape as an earlier one is left out, and the move at the end of a closed path goes. On the 133 SVG pictures of the handbook over 300 KB (F006, English and Vietnamese), the bytes go from 95.2 MB to 50.9 MB (0.53), with 0 different pixels in rsvg-convert at 2x, and figlint gives the same faults. A picture gets the compact form when it is drawn again.
 - `mhb figlint` reports a filled or tinted region that is drawn after an axis and hides a part of it (`fill-axis`), such as the tint over the S axis of s15-vieta-sp-plane. figlint draws each axis again on top and measures the length that a fill covers with one colour on both sides, in runs of at least 6 pt; the score is that length in pt and the limit is 3 pt. A bar that stands on an axis, a point or a curve on an axis and a white halo do not count. On 108 English pictures with axes and fills (every fourth of 434), it flags 13, and each of the 13 has an axis under a fill.
 
 ### Changed
@@ -14,6 +15,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Fixed
 
+- `mhb figlint` reads the colour, the width and the transform of a path also from the group round it, as in a compact picture. A TeX rule in such a group was a line of the drawing.
 - `mhb figlint` no longer reports `text-text` for the pieces that TeX makes a tall bracket of a matrix or a long arrow of `\overrightarrow` from: the pieces of one sign are one glyph. This removes the faults of a1-special-solutions (35.75 twice) and of four s23 pictures (2.5 to 4.31).
 - `mhb figlint` takes a fraction bar over a denominator shorter than the bar as a part of the label, when the numerator and the denominator together span the bar. This removes the `text-drawing` faults of d2-lbl-dictionary and s24-sql-kinds.
 - `mhb figlint` takes the thin outlines of the cells of a mesh (at least 40 filled cells) and the thin lines of its wire frame as a texture of the surface, not as lines under a label. This removes the `text-drawing` faults of g1-spq-torus, g3-ffm-area, g3-lgb-opening, d2-acf-opening and one of g4-smf-opening. On a sample of 326 English pictures (every twentieth), the only other change is a new `fill-axis` fault of n5-cif-taylor-disc.
