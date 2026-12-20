@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- B001 estimates a volume that has no build yet with the words of a page pooled over the built volumes of its own track (school S1 to S24, or university), else over all built volumes. Before, it took the rate of the first built volume in series order, which is S1 at about 455 words a page, so every new university volume (built ones run 537 to 596) showed about 20 percent over its budget: N7 Chapter 3 at 36 pages for about 29, and G5 Chapter 1 at 37 for about 31.
+
 ## [0.2.42] - 2026-12-20
 
 ### Added

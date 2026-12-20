@@ -15,7 +15,8 @@ the pages of the last build. The check takes the pages of a chapter:
 2. else scaled from the last count of the chapter, by its words now and its words at that count: a change of a
    chapter after its build keeps a count that follows the change;
 3. else an estimate from the text: its words, with each display and each figure counted as some words, divided by
-   the words of a page that the builds measured (of the volume, else of any volume, else PER_PAGE).
+   the words of a page that the builds measured (of the volume, else pooled over the built volumes of its track,
+   school or university, else over all built volumes, else PER_PAGE).
 
 The words of a chapter count each ::: lean box by the lines that the PDF shows: its frame and the lines of the
 statement from lean/book.json, at most md.LEAN_LINES and the line that gives the rest. So a scaled count sees a box
@@ -182,16 +183,25 @@ def counts(root: str, code: str) -> tuple[dict[str, list[dict]], list[dict]]:
     return chs, vols
 
 
+def _school(code: str) -> bool:
+    """A volume of the school track (S1 to S24): big type and many pictures, so fewer words on a page."""
+    return re.fullmatch(r"S\d+", code) is not None
+
+
 def per_page(root: str, code: str, codes: list[str]) -> float:
-    """The words of a page measured by the builds of the volume, else of any volume, else the default."""
-    for c in [code] + [x for x in codes if x != code]:
-        chs, _ = counts(root, c)
-        last = [xs[-1] for xs in chs.values() if xs]
-        u = sum(x.get("units", 0) for x in last)
-        p = sum(x.get("pages", 0) for x in last)
-        if u and p:
-            return u / p
-    return PER_PAGE
+    """The words of a page measured by the builds of the volume, else pooled over the built volumes of the same
+    track (school or university), else over all built volumes, else the default."""
+    def rate(cs: list[str]) -> float:
+        u = p = 0
+        for c in cs:
+            chs, _ = counts(root, c)
+            last = [xs[-1] for xs in chs.values() if xs]
+            u += sum(x.get("units", 0) for x in last)
+            p += sum(x.get("pages", 0) for x in last)
+        return u / p if u and p else 0.0
+    others = [x for x in codes if x != code]
+    return (rate([code]) or rate([x for x in others if _school(x) == _school(code)]) or rate(others)
+            or PER_PAGE)
 
 
 def pages_of(ch, known: list[dict], wpp: float, lean: dict[str, str] | None = None) -> tuple[float, str, bool]:

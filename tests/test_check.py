@@ -556,3 +556,26 @@ def test_the_style_of_a_file_that_did_not_change_comes_from_the_store(handbook, 
     read.clear()
     full = chk.check(Book(root))
     assert len(read) > 1 and sorted(map(str, full)) == sorted(map(str, changed))
+
+
+def test_budgets_borrow_the_rate_of_the_same_track(tmp_path, monkeypatch):
+    """A volume with no build borrows the words of a page pooled over the built volumes of its own track: school
+    books have big type and many pictures, so their rate would make a university estimate far too high."""
+    store = tmp_path / "pages"
+    store.mkdir()
+    monkeypatch.setenv("MHB_PAGES_DIR", str(store))
+
+    def built(code: str, units: int, pages: int):
+        rec = {"chapters": {"1": [{"pages": pages, "units": units, "hash": "h", "at": 1}]}}
+        (store / f"{code}.json").write_text(json.dumps(rec))
+
+    built("S1", 4550, 10)                                     # 455 a page
+    built("A1", 11000, 20)                                    # 550 a page
+    built("N3", 5600, 10)                                     # 560 a page
+    root = str(tmp_path / "hb")
+    codes = ["S1", "S2", "A1", "N3", "N7"]
+    assert budget.per_page(root, "N7", codes) == (11000 + 5600) / 30
+    assert budget.per_page(root, "S2", codes) == 455
+    assert budget.per_page(root, "A1", codes) == 550          # its own build first
+    assert budget.per_page(root, "S2", ["S2", "A1"]) == 550   # no school build: any built volume
+    assert budget.per_page(root, "N7", ["N7"]) == budget.PER_PAGE
