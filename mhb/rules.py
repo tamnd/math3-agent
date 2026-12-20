@@ -112,6 +112,8 @@ RULES = (
     Rule("F004", PLANNED, "Figures for each 1000 words of the chapter, against the target of the volume plan"),
     Rule("F005", PLANNED, "Text in a figure uses only symbols of the notation registry"),
     Rule("F006", WARNING, "Each SVG picture of a figure, in English or in a language, is at most 300 KB"),
+    Rule("F007", WARNING, "A figure program takes its colours from the palette (no hex colour, no colour of "
+         "xcolor), and a figure uses the accent or the series colours, not both"),
 
     Rule("W001", FAULT, "No em dash, no en dash, no ellipsis character"),
     Rule("W002", FAULT, "No word of the banned list"),

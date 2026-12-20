@@ -37,7 +37,7 @@ The width in the text is a fraction of the text block, and `\mhbfig` makes a fig
 
 - One idea. The figure shows what its caption says, and no more. A second idea is a second panel or a second figure.
 - Data from computation. The program computes the points, the meeting sets and the counts, and checks them with `assert`, so the figure and the text agree. The kits do this for their own drawings: `planes_meet` finds the kind of the meeting set from the ranks in exact fractions, and `row_reduction` takes its steps from `rref_steps`.
-- One accent. The main object is in the accent of the volume. The rest is ink, grey (`muted`) and `light`. A figure uses the accent or the series colours, not both; `make` stops with an error when a figure uses both.
+- One accent. The main object is in the accent of the volume. The rest is ink, grey (`muted`) and `light`. A figure uses the accent or the series colours, not both; `make` stops with an error when a figure uses both. Name each colour from the palette, never as hex (`"#1D4ED8"`) or as an xcolor colour (`"black!8"`): a hex colour goes into the picture as RGB, so `make` does not see it, and `mhb check` warns of it (F007), also of a figure that uses the accent and the hex of a series colour.
 - Light fills. A region is a tint of a colour (`tint("accent", 0.85)`), never a new colour.
 - Colour is not the only carrier of meaning. Two series differ also by a dash, a marker or a label next to them.
 - Labels next to what they name, at 9 pt (tick labels at 8 pt). The school kit (`kid`) sets labels at 12 pt or 10 pt for young readers. No legend when a direct label fits.

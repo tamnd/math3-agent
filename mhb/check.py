@@ -235,6 +235,25 @@ def _heavy(book: Book, code: str, diags: Diags):
                        "the program; then run mhb figs")
 
 
+def _colours(book: Book, code: str, diags: Diags):
+    """F007: the colours of the figure programs of a volume, and of their helpers, come from the palette (see
+    figcolour). A warning at the line of the program."""
+    from . import figcolour, figs
+
+    folder = os.path.join(book.root, "figs", code)
+    try:
+        files = sorted(n for n in os.listdir(folder) if n.endswith(".py"))
+    except OSError:
+        return
+    byfile: dict[str, list[tuple[str, str]]] = {}
+    for p in figs.programs(book.root, code):
+        byfile.setdefault(os.path.basename(p.path), []).append((p.name, p.function))
+    for name in files:
+        text = open(os.path.join(folder, name), encoding="utf-8").read()
+        for line, col, msg, hint in figcolour.check(text, byfile.get(name, [])):
+            diags.warn(f"figs/{code}/{name}", line, col, "F007", msg, hint)
+
+
 def _blurbs(book: Book, diags: Diags):
     """P002: a blurb of the plan that the site cannot show (catalogue.blurb_faults), found here and not by the check
     of the site at the end of a deploy."""
@@ -473,6 +492,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         budget.check(book.root, v, all_codes, book.diags)
         _pictures(book, v.code, book.diags)
         _heavy(book, v.code, book.diags)
+        _colours(book, v.code, book.diags)
         lean.check_volume(book, v, conv, book.diags)
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second

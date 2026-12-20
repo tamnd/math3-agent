@@ -443,6 +443,54 @@ def test_check_warns_of_a_heavy_picture(handbook):
                    ("figs/Y1/y1-mesh.vi.svg", "warning", "the picture is 1.3 MB (1300000 bytes), over 300 KB")]
 
 
+def test_check_warns_of_colours_out_of_the_palette(handbook):
+    """F007: D11 had figures with the accent and "#1D4ED8" (series1 as hex), which make() does not see. A hex colour,
+    an xcolor colour at a colour argument, and a figure with the accent and a series colour are warnings at the line;
+    a figure of the same file with only the series colours, a palette mix and a word in the data are not."""
+    from mhb.book import Book
+    from mhb.check import check
+    root = handbook({"figs/Y1/y1-mix.py": '''
+from mhb.figlib import figure, tint
+
+BLUE = "#1D4ED8"
+NAMES = {"R": "red", "B": "blue"}
+
+
+def edge(c, a, b):
+    c.segment(a, b, color=BLUE)
+
+
+@figure("y1-mix", size=(2, 1))
+def mix(c):
+    c.polygon([(0, 0), (1, 0), (1, 1)], color="accent", fill=tint("accent", 0.8))
+    edge(c, (0, 0), (1, 1))
+
+
+@figure("y1-two", size=(2, 1))
+def two(c):
+    c.segment((0, 0), (1, 0), color="series2" if NAMES["R"] == "red" else "ink!50!white")
+    c.polygon([(0, 0), (1, 0), (1, 1)], fill="black!8")
+    c.segment((0, 1), (1, 1), color="#BFD3F7")
+''', "figs/Y1/_kit.py": '''GREY = "#6B7280"
+PALE = "#E8EDFB"
+'''})
+    got = [(d.path, d.line, d.level, d.msg, d.hint) for d in check(Book(root)) if d.code == "F007"]
+    assert got == [
+        ("figs/Y1/_kit.py", 1, "warning", "the program writes the colour #6B7280 as hex",
+         'write "muted", the same colour from the palette'),
+        ("figs/Y1/_kit.py", 2, "warning", "the program writes the colour #E8EDFB as hex",
+         'write tint("series1", 0.9), the same colour from the palette'),
+        ("figs/Y1/y1-mix.py", 3, "warning",
+         'the figure y1-mix uses the accent (line 13) and the series colour "#1D4ED8"',
+         "a figure uses the accent or the series colours, not both"),
+        ("figs/Y1/y1-mix.py", 3, "warning", "the program writes the colour #1D4ED8 as hex",
+         'write "series1", the same colour from the palette'),
+        ("figs/Y1/y1-mix.py", 20, "warning", 'the colour "black!8" is not a palette colour',
+         "use ink, muted, light, white, the accent or series1 to series5, or a tint of one"),
+        ("figs/Y1/y1-mix.py", 21, "warning", "the program writes the colour #BFD3F7 as hex",
+         "use a palette colour (ink, muted, light, the accent or series1 to series5) or a tint of one")]
+
+
 def test_text_may_use_a_decorated_figure(handbook):
     from mhb.book import Book
     from mhb.check import check
