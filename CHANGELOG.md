@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.44] - 2026-12-20
+
 ### Fixed
 
 - B001 and B002 judge a chapter without its `::: lean` boxes. The budgets of docs/plan are for the prose, the displays, the figures and the exercises, and the boxes come with the Lean ties of a volume. A build now keeps the words of the boxes of each chapter (`"lean_units"` in the page store), and the check takes off the pages of the boxes: the pages times `LEAN_PAGE` (1.4) times the share of the boxes in the words. A count with no `"lean_units"` (a build before this version), a scaled count and an estimate take the share from the source. The message gives both numbers, as "31 pages (counted in the last build, 38 with its Lean boxes)". Handbook PR #2190 added 201 boxes to F3 and its chapters grew by 10 to 15 percent with no change of the prose, so Chapter 3 had 38 pages against a budget of 30, a fault; it now has 31, under the 10 percent of a warning, and no F3 chapter gives B001. The 1.4 is measured on F3: the boxes (16,116 words in 539 lines) added 46 pages, 1.4 times their share of the words, because of their frames and the space round them; with it the chapters come to 277 pages, and their last build before the boxes had 278. The PDF, the EPUB and the site keep the boxes.
@@ -637,7 +639,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.42...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.44...HEAD
+
+[0.2.44]: https://github.com/tamnd/math3-agent/compare/v0.2.43...v0.2.44
 
 [0.2.43]: https://github.com/tamnd/math3-agent/compare/v0.2.42...v0.2.43
 
