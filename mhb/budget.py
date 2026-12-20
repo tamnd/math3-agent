@@ -24,6 +24,16 @@ that comes or goes. A count of a build before 0.2.35 has no "lean" mark, and its
 scales it by the words without the boxes, as the build counted them.
 
 The message of the check says which way it took. 1 and 2 can give a fault; 3 gives a warning.
+
+B001 and B002 judge a chapter on its own material, without its ::: lean boxes: the budgets of docs/plan were set for
+the prose, the displays, the figures and the exercises, and the boxes come later, when the volume gets its Lean ties.
+A build keeps the words of the boxes of each chapter ("lean_units", a part of "units"), and the check takes off the
+pages of the boxes: the pages times LEAN_PAGE times the share of the boxes in the words. A count with no "lean_units"
+(a build before 0.2.44), a scaled count and an estimate take the share of the boxes from the source now. LEAN_PAGE is
+above 1 because a box takes more of a page than prose of the same words: its frame and the space round it. In F3 the
+201 boxes of handbook PR #2190 (16,116 words in 539 lines) added 46 pages to the chapters, 1.4 times their share of
+the words; with 1.4 the chapters without their boxes come to 277 pages, and their last build before the boxes had 278.
+The PDF, the EPUB and the site keep the boxes; only the check leaves them out.
 """
 
 from __future__ import annotations
@@ -41,6 +51,7 @@ DISPLAY, FIGURE = 40, 200       # the words of a display and of a figure, for th
 PER_PAGE = 500                  # the words of a page before a build measures them (builds give 450 to 550)
 KEEP = 20                       # the counts of each chapter that the store keeps
 LEAN_LINE, LEAN_FRAME = 12, 4   # the words of a line of a Lean box, and the lines of its frame (name, rules, status)
+LEAN_PAGE = 1.4                 # the page of a word of a Lean box, against a word of prose (measured on F3)
 
 _ENTRY = re.compile(r"^\\contentsline \{chapter\}\{(.*)\}\{([^{}]*)\}\{[^{}]*\}%?\s*$")
 _NUM = re.compile(r"\\numberline \{([^{}]*)\}")
@@ -54,9 +65,12 @@ def units(ch, lean: dict[str, str] | None = None) -> int:
         n += len(re.findall(r"[^\W_]+", f.body))
         n += DISPLAY * (f.body.count("$$") // 2)
         n += FIGURE * len(re.findall(r"^:::+\s*figure\b", f.body, re.M))
-        if lean is not None:
-            n += sum(lean_units(lean.get(label)) for label in LEAN_BOX.findall(f.body))
-    return n
+    return n + (boxes(ch, lean) if lean is not None else 0)
+
+
+def boxes(ch, lean: dict[str, str]) -> int:
+    """The words of the ::: lean boxes of a chapter, the part of units(ch, lean) that the boxes give."""
+    return sum(lean_units(lean.get(label)) for f in ch.files for label in LEAN_BOX.findall(f.body))
 
 
 def lean_units(statement: str | None) -> int:
@@ -129,8 +143,8 @@ def record(root: str, vol, toc: str, total: int):
     for ch in vol.chapters:
         n = str(ch.num)
         if n in pages:
-            chapters[n] = {"pages": pages[n], "units": units(ch, lean), "lean": 1, "hash": chapter_hash(ch),
-                           "at": now}
+            chapters[n] = {"pages": pages[n], "units": units(ch, lean), "lean": 1, "lean_units": boxes(ch, lean),
+                           "hash": chapter_hash(ch), "at": now}
     data = {"pages": total, "hash": volume_hash(vol), "chapters": chapters}
     _write(path(root, vol.code), data)
     try:
@@ -219,6 +233,25 @@ def pages_of(ch, known: list[dict], wpp: float, lean: dict[str, str] | None = No
     return units(ch, lean or {}) / wpp, "estimated from the words", False
 
 
+def box_share(ch, known: list[dict], lean: dict[str, str] | None = None) -> float:
+    """The share of the ::: lean boxes in the words of a chapter: from the count of a build of the same source when
+    it has "lean_units", else from the source now."""
+    h = chapter_hash(ch)
+    k = next((k for k in reversed(known) if k.get("hash") == h), None)
+    if k and k.get("units") and isinstance(k.get("lean_units"), int):
+        return k["lean_units"] / k["units"]
+    if not lean:
+        return 0.0
+    b = boxes(ch, lean)
+    total = units(ch, None) + b
+    return b / total if total else 0.0
+
+
+def without_boxes(pages: float, share: float) -> float:
+    """The pages of a chapter without its ::: lean boxes: a box takes LEAN_PAGE times its share of the words."""
+    return pages * max(1 - LEAN_PAGE * share, 0.0)
+
+
 def _judge(diags, rel: str, line: int, code: str, what: str, pages: float, budget: int, how: str,
            built: bool):
     if budget <= 0:
@@ -239,17 +272,24 @@ def check(root: str, vol, codes: list[str], diags):
     chs, vols = counts(root, vol.code)
     wpp = per_page(root, vol.code, codes)
     lean = lean_statements(root)
-    total, all_counted = 0.0, bool(vol.chapters)
+    total, cut, all_counted = 0.0, 0.0, bool(vol.chapters)
     for ch in vol.chapters:
-        pages, how, built = pages_of(ch, chs.get(str(ch.num), []), wpp, lean)
+        known = chs.get(str(ch.num), [])
+        pages, how, built = pages_of(ch, known, wpp, lean)
         all_counted = all_counted and how.startswith("counted")
-        total += pages
-        _judge(diags, ch.yaml_rel, _line_of(root, ch.yaml_rel, "budget"), "B001", f"chapter {ch.num}", pages,
+        bare = without_boxes(pages, box_share(ch, known, lean))
+        if bare < pages:
+            how += f", {round(pages)} with its Lean boxes"
+        total += bare
+        cut += pages - bare
+        _judge(diags, ch.yaml_rel, _line_of(root, ch.yaml_rel, "budget"), "B001", f"chapter {ch.num}", bare,
                ch.budget, how, built)
     h = volume_hash(vol)
     whole = next((x for x in reversed(vols) if x.get("hash") == h), None) if all_counted else None
     if whole:
-        total, how, built = float(whole["pages"]), "counted in the last build", True
+        total, how, built = float(whole["pages"]) - cut, "counted in the last build", True
+        if cut:
+            how += f", {whole['pages']} with its Lean boxes"
     else:
         how, built = "estimated from the words", False
     _judge(diags, vol.yaml_rel, _line_of(root, vol.yaml_rel, "budget"), "B002", f"the volume {vol.code}", total,

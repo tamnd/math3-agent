@@ -366,6 +366,88 @@ def test_budgets_count_the_lean_boxes(handbook):
     assert pages == 11 * budget.units(ch) / plain
 
 
+def _boxed(handbook, statement: str):
+    """Y1 with a ::: lean box in Chapter 1 and its statement in lean/book.json."""
+    root = handbook({PAIRS: page("Pairs", "A pair has two things.\n\n::: lean thm:three\n:::")})
+    os.makedirs(os.path.join(root, "lean"), exist_ok=True)
+    with open(os.path.join(root, "lean", "book.json"), "w") as f:
+        json.dump({"decls": [{"label": "thm:three", "statement": statement}]}, f)
+    return root
+
+
+def test_budgets_leave_out_the_lean_boxes(handbook, tmp_path_factory):
+    """B001 and B002 judge a chapter without its ::: lean boxes: the budgets are for the prose, the figures and the
+    exercises. A build keeps the words of the boxes, and the check takes off LEAN_PAGE times their share of the
+    pages. The book keeps the boxes."""
+    long = "\n".join(f"(h{k} : {k} = {k})" for k in range(30))
+    root = _boxed(handbook, long)
+    vol = Book(root).volume("Y1")
+    ch = vol.chapters[0]
+    lean = budget.lean_statements(root)
+    assert budget.boxes(ch, lean) == budget.lean_units(long)
+    budget.record(root, vol, _toc(14), 20)          # 14 pages against a budget of 10: a fault with the boxes
+    c = json.load(open(os.path.join(root, ".cache", "pages", "Y1.json")))["chapters"]["1"]
+    assert c["lean_units"] == budget.lean_units(long) and c["units"] == budget.units(ch, lean)
+    share = c["lean_units"] / c["units"]
+    assert budget.box_share(ch, budget.counts(root, "Y1")[0]["1"], lean) == share
+    bare = 14 * (1 - budget.LEAN_PAGE * share)
+    assert 8 < bare < 11                             # under the budget once the box is out
+    # B002 takes the same pages off the count of the volume: 20 pages with the box
+    assert [d for d in check(Book(root)) if d.code.startswith("B")] == []
+    budget.record(root, vol, _toc(14), 30)
+    got = [(d.code, d.level, d.msg) for d in check(Book(root)) if d.code.startswith("B")]
+    total = 30 - 14 + bare
+    assert got == [("B002", "warning", f"the volume Y1 has {round(total)} pages (counted in the last build, 30 with "
+                                       f"its Lean boxes), {round(100 * (total / 20 - 1))}% over its budget of 20")]
+    # with no box, the same 14 pages are a fault, as before
+    plain = make(tmp_path_factory.mktemp("plain"))
+    budget.record(plain, Book(plain).volume("Y1"), _toc(14), 20)
+    got = [(d.code, d.level, d.msg) for d in check(Book(plain)) if d.code == "B001"]
+    assert got == [("B001", "fault", "chapter 1 has 14 pages (counted in the last build), 40% over its budget of 10")]
+
+
+def test_budgets_leave_out_the_lean_boxes_of_an_old_count(handbook, tmp_path_factory):
+    """A count of a build before 0.2.44 has no "lean_units": the check takes the share of the boxes from the source,
+    for a count of the same source, a scaled count and an estimate."""
+    long = "\n".join(f"(h{k} : {k} = {k})" for k in range(30))
+    root = _boxed(handbook, long)
+    vol = Book(root).volume("Y1")
+    ch = vol.chapters[0]
+    lean = budget.lean_statements(root)
+    budget.record(root, vol, _toc(22), 30)
+    share = budget.lean_units(long) / budget.units(ch, lean)
+    for p in (budget.path(root, "Y1"), os.path.join(budget.store_dir(), "Y1.json")):
+        data = json.load(open(p))
+        for c in data["chapters"].values():
+            for x in (c if isinstance(c, list) else [c]):
+                del x["lean_units"]
+        json.dump(data, open(p, "w"))
+    known = budget.counts(root, "Y1")[0]["1"]
+    assert "lean_units" not in known[-1]
+    assert budget.box_share(ch, known, lean) == share
+    bare = 22 * (1 - budget.LEAN_PAGE * share)
+    assert 12.5 < bare < 22
+    got = [(d.code, d.level, d.msg) for d in check(Book(root)) if d.code == "B001"]
+    assert got == [("B001", "fault", f"chapter 1 has {round(bare)} pages (counted in the last build, 22 with its Lean "
+                                     f"boxes), {round(100 * (bare / 10 - 1))}% over its budget of 10")]
+    # a change of the chapter in another clone: the old count from the store, scaled, less the boxes of the source
+    other = make(tmp_path_factory.mktemp("clone"),
+                 {PAIRS: page("Pairs", "A pair has two things, and three.\n\n::: lean thm:three\n:::")})
+    shutil.copytree(os.path.join(root, "lean"), os.path.join(other, "lean"))
+    och = Book(other).volume("Y1").chapters[0]
+    known = budget.counts(other, "Y1")[0]["1"]
+    pages, how, built = budget.pages_of(och, known, budget.PER_PAGE, lean)
+    assert how.startswith("scaled") and built
+    assert budget.box_share(och, known, lean) == budget.lean_units(long) / budget.units(och, lean)
+    got = [d.msg for d in check(Book(other)) if d.code == "B001"]
+    assert got and "22 pages of its last build by its words, " in got[0] and "with its Lean boxes)" in got[0]
+    # a count with no "lean" mark at all (before 0.2.35) also takes the share from the source
+    assert budget.box_share(ch, [{"pages": 16, "units": 100, "hash": "x"}], lean) == share
+    # no lean/book.json and no box: nothing to take off
+    assert budget.box_share(Book(make(tmp_path_factory.mktemp("plain"))).volume("Y1").chapters[0], [], {}) == 0.0
+    assert budget.without_boxes(10, 0.9) == 0.0
+
+
 def _toc(pages: int) -> str:
     return ("\\contentsline {chapter}{\\numberline {1}Small numbers}{1}{section*.2}%\n"
             f"\\contentsline {{chapter}}{{Solutions}}{{{pages + 1}}}{{section*.9}}%\n")
