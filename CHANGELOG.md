@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.43] - 2026-12-20
+
 ### Fixed
 
 - B001 estimates a volume that has no build yet with the words of a page pooled over the built volumes of its own track (school S1 to S24, or university), else over all built volumes. Before, it took the rate of the first built volume in series order, which is S1 at about 455 words a page, so every new university volume (built ones run 537 to 596) showed about 20 percent over its budget: N7 Chapter 3 at 36 pages for about 29, and G5 Chapter 1 at 37 for about 31.
@@ -632,6 +634,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
 [Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.42...HEAD
+
+[0.2.43]: https://github.com/tamnd/math3-agent/compare/v0.2.42...v0.2.43
 
 [0.2.42]: https://github.com/tamnd/math3-agent/compare/v0.2.41...v0.2.42
 
