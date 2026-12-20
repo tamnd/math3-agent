@@ -4,6 +4,15 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb check` reports a fence that prints no code block (S012, a fault): a fence with text after it where mhb ends a code block, as ```` ```text ```` used to end one block and open the next (pandoc ends a block only at a fence with nothing after it, so the rest of the page printed as code), and a code block inside display math or inside a figure, whose body is its caption. On the handbook it gives no fault, in English and in Vietnamese.
+
+### Fixed
+
+- A code block inside an `::: algorithm` block prints as code in the PDF, the EPUB and the site. The converter read each line of an algorithm as prose, so a fence there went to pandoc as it was: ```` ```go file=... region=... ```` is no code block for pandoc, the PDF printed the fence as text with curly quotes, and a listing right after the line that opens the block took the blocks after it into its paragraph. Now a fence in an algorithm opens a code block as in the text, with or without a blank line before it: a Go listing gets the box with its file name and the check against its region (X001), and its lines are no longer read as prose. This fixes 24 listings of P3 and 2 of N10 (in each language); the 2 of N10 were empty, and handbook PR #2342 fills them so that they pass X001.
+- A Go listing right after a line of text prints its file name as a box, not as the text `::: codesrc`: the converter puts a blank line before the box, since pandoc reads a div only after one. Two solutions of N2 had this form; handbook PR #2333 also puts the blank line in their source.
+
 ## [0.2.44] - 2026-12-20
 
 ### Fixed

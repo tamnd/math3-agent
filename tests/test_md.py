@@ -406,6 +406,80 @@ def test_a_go_listing_that_is_not_its_region(handbook, files, body, line, words)
     assert words in got[0].msg and got[0].hint
 
 
+# ------------------------------------------------------------------ code blocks in an algorithm and after text
+CODE = "```go file=examples/Y1/count/count.go region=count\nn := 0\nfor range xs {\n    n++\n}\nreturn n\n```"
+
+
+@pytest.mark.parametrize("inside", [
+    CODE,                                           # right after the line that opens the block
+    "\n" + CODE,                                    # after a blank line
+    "Count the things of `xs` as @thm:three says.\n" + CODE,     # right after a line of prose
+    "1. set $n = 0$\n2. add one for each\n\n" + CODE,           # after the steps
+])
+def test_a_go_listing_in_an_algorithm_is_code(handbook, inside):
+    """A fence in an algorithm opens a code block as in the text. Before, the converter read each line of an algorithm
+    as prose, so the fence ```go file=... region=... went to pandoc as it was and the page printed it as text."""
+    body = f"Text.\n\n::: algorithm alg:count-things (Count the things)\n{inside}\n:::"
+    root = handbook({PAIRS: page("Pairs", body), "examples/Y1/count/count.go": GO})
+    md = md_of(root)
+    assert "```go file=" not in md
+    assert '```{.go data-file="examples/Y1/count/count.go" data-region="count"}\nn := 0\nfor range xs {\n' in md
+    algo = md[md.index('::: {.algorithm latex-env="mhbalgo"}'):]
+    assert algo.index("\n\n::: codesrc\n") < algo.index("```{.go")
+    assert codes(root) == []
+
+
+def test_a_go_listing_in_an_algorithm_is_checked(handbook):
+    body = f"Text.\n\n::: algorithm alg:count-things (Count the things)\n{CODE.replace('n++', 'n += 1')}\n:::"
+    root = handbook({PAIRS: page("Pairs", body), "examples/Y1/count/count.go": GO})
+    got = [d for d in check(Book(root)) if d.code == "X001"]
+    assert [(d.path, d.line) for d in got] == [(PAIRS, 11)] and "the file has 'n++'" in got[0].msg
+
+
+def test_a_go_listing_right_after_text_gets_a_blank_line(handbook):
+    """The name of the file is a div, and pandoc reads a div only after a blank line."""
+    root = handbook({PAIRS: page("Pairs", "The function `Count` does it:\n" + CODE),
+                     "examples/Y1/count/count.go": GO})
+    assert "does it:\n\n::: codesrc\n" in md_of(root)
+    assert codes(root) == []
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+@pytest.mark.parametrize("body", [
+    "::: algorithm alg:count-things (Count the things)\n" + CODE + "\n:::",
+    "::: algorithm alg:count-things (Count the things)\nThe steps.\n\n" + CODE + "\n:::",
+    "The function `Count` does it:\n" + CODE,
+])
+def test_pandoc_sets_the_listing_as_code(handbook, body):
+    from mhb.latex import pandoc_latex
+    root = handbook({PAIRS: page("Pairs", body), "examples/Y1/count/count.go": GO})
+    tex = pandoc_latex(md_of(root))
+    assert "\\begin{Highlighting}" in tex and "\\mhbcodesrc{" in tex
+    assert "region=" not in tex and "codesrc" not in tex.replace("\\mhbcodesrc", "")
+
+
+# ------------------------------------------------------------------ a fence that prints no code block (S012)
+@pytest.mark.parametrize("body, line, words", [
+    ("```text\na\n```text\nb\n```", 7, "does not end a code block at ```text"),
+    ("::: algorithm alg:count-things (Count)\n```text\na\n``` text\n:::", 8, "does not end a code block"),
+    ("$$\n```text\nx\n```\n$$", 6, "inside display math"),
+    ("@fig:dots shows them.\n\n::: figure fig:dots2 {fig=y1-dots width=0.5}\n```text\nx\n```\nDots.\n:::", 8,
+     "inside a figure"),
+])
+def test_a_fence_that_prints_no_code_block_is_a_fault(handbook, body, line, words):
+    root = handbook({PAIRS: page("Pairs", body)})
+    got = [d for d in check(Book(root)) if d.code == "S012"]
+    assert [(d.level, d.path, d.line) for d in got] == [("fault", PAIRS, line)]
+    assert words in got[0].msg and got[0].hint
+
+
+def test_fences_that_print_code_blocks_are_right(handbook):
+    body = ("Text.\n```text\na\n```\n\n````text\n```\nb\n````\n\n- an item\n\n  ```text\nc\n  ```\n\n"
+            "::: algorithm alg:count-things (Count)\n1. count\n```text\nd\n```\n:::")
+    root = handbook({PAIRS: page("Pairs", body)})
+    assert [d for d in check(Book(root)) if d.code == "S012"] == []
+
+
 # ------------------------------------------------------------------ inline math that pandoc does not read (S006)
 @pytest.mark.parametrize("text, col", [
     ("the lines $c_1 = $ constant and $c_2 = $ constant", 11),

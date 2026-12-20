@@ -749,6 +749,7 @@ class Converter:
                 continue
             if _FENCE.match(ln) or fence:
                 was = fence
+                self._fence_form(ln, fence, i)
                 fence = _flip(fence, ln)
                 if was is None and fence:
                     ln = self._code_open(ln, i)
@@ -812,6 +813,8 @@ class Converter:
                 return f"{fence}{lang}"
             self._listing = _Listing(a.get("file", ""), a.get("region", ""), i)
             if a.get("file"):   # the name of the file, over the listing
+                if self._out and self._out[-1].strip() and not any(o.head for o in self._stack):
+                    self._out.append("")    # pandoc reads a div only after a blank line, not right after text
                 self._emit(f'::: codesrc\n[`{a["file"]}`]{{latex-cmd="mhbcodesrc"}}\n:::\n')
             return f"{fence}{{.{lang} " + " ".join(f'data-{k}="{v}"' for k, v in a.items()) + "}"
         if lang == "go":
@@ -819,6 +822,29 @@ class Converter:
                        "the Go code of the text comes from examples/: write ```go file=examples/<code>/<pkg>/<file>.go "
                        "region=<name>, with the code between // region <name> and // endregion in that file")
         return ln
+
+    def _fence_form(self, ln: str, fence: str | None, i: int):
+        """S012: a fence that mhb reads as the start or the end of a code block, where pandoc does not print a code
+        block. Pandoc ends a code block only at a fence with nothing after it, so with ```go as the end of one block
+        and the start of the next the rest of the page prints as code. A code block inside display math or inside a
+        figure (whose body is its caption, and a caption is text) prints as text."""
+        if self.collect:
+            return
+        f = _FENCE.match(ln)
+        if not f:
+            return
+        if fence is not None:
+            if f.group(1).startswith(fence) and ln[len(f.group(1)):].strip():
+                self.fault(i, "S012", f"pandoc does not end a code block at {ln.strip()[:40]}, with text after the "
+                           "fence, and prints the rest of the page as code",
+                           f"end the block with {fence} alone on its line, and open the next block after it")
+            return
+        if self._display is not None:
+            self.fault(i, "S012", "a code block inside display math prints as text",
+                       "close the display with $$ before the code block")
+        elif any(o.kind == "figure" for o in self._stack):
+            self.fault(i, "S012", "a code block inside a figure prints as text: the body of a figure is its caption",
+                       "put the code block before or after the figure")
 
     def _code_close(self, i: int):
         """The end of a Go listing: check it against its region."""
@@ -1231,8 +1257,28 @@ class Converter:
             self._out += ["", f"[{' · '.join(links)}]{{latex-cmd=\"mhbsolrefs\"}}"]
 
     def _algorithm(self, o: _Open):
+        """The numbered steps of an algorithm, its prose, and its code blocks. A fence opens a code block here as in
+        the text, with or without a blank line before it, and a Go listing gets its file name and its check (X001);
+        the lines of the block are code, not prose."""
         self._out.append(f"{o.close} {{.algorithm latex-env=\"mhbalgo\"}}")
+        fence: str | None = None
         for j, ln in enumerate(o.body):
+            at = o.start + 1 + j
+            if _FENCE.match(ln) or fence:
+                was = fence
+                self._fence_form(ln, fence, at)
+                fence = _flip(fence, ln)
+                if was is None and fence:
+                    self._out.append(self._code_open(ln, at))
+                    continue
+                self._out.append(ln)
+                if was and fence is None:
+                    if self._listing is not None:
+                        self._code_close(at)
+                    self._out.append("")
+                elif self._listing is not None:
+                    self._listing.lines.append(ln)
+                continue
             m = _ALG_LINE.match(ln)
             if not m:
                 self._out.append(self.inline(ln, o.start + 1 + j))

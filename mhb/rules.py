@@ -59,6 +59,8 @@ RULES = (
     Rule("S010", WARNING, "The tables of the rules in docs/quality.md are the list of mhb (`mhb rules`)"),
     Rule("S011", FAULT, "No bare bar in the inline math of a row of a pipe table, which GitHub reads as the end of "
          "the cell: write `\\lvert` and `\\rvert`, or `\\mid`"),
+    Rule("S012", FAULT, "Each fenced code block prints as code: a fence that ends a block has nothing after it, and "
+         "no code block is inside display math or a figure"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),
