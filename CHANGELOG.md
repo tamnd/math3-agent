@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.45] - 2026-12-20
+
 ### Added
 
 - `mhb check` reports a fence that prints no code block (S012, a fault): a fence with text after it where mhb ends a code block, as ```` ```text ```` used to end one block and open the next (pandoc ends a block only at a fence with nothing after it, so the rest of the page printed as code), and a code block inside display math or inside a figure, whose body is its caption. On the handbook it gives no fault, in English and in Vietnamese.
@@ -648,7 +650,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.44...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.45...HEAD
+
+[0.2.45]: https://github.com/tamnd/math3-agent/compare/v0.2.44...v0.2.45
 
 [0.2.44]: https://github.com/tamnd/math3-agent/compare/v0.2.43...v0.2.44
 
