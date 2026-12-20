@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb check` warns of a colour that is not from the palette in a figure program (F007): a hex colour such as `"#1D4ED8"` (the hint gives the palette name or tint of the same colour), an xcolor colour such as `"black!8"` at `color=`, `fill=` or `tint()`, and a figure that uses the accent and a series colour, by name or by hex. `make` stops only for the names, so the accent with `"#1D4ED8"` passed the build; D11 review found this in three figures. The check reads the program with `ast`. On the handbook it gives 7 warnings in 4 programs (d11-php-patterns, d11-php-schur, n10-apm-area, s18-logl-slide), and it finds the three D11 figures as they were before their fix.
+
 ## [0.2.41] - 2026-12-20
 
 ### Added
