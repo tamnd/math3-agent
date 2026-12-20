@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- A deploy with no packed chapter (`MHB_PACK=0`) goes up with no Worker code: `deploy.sh` gives wrangler the settings of `pack.py --static-config`, which are those of `wrangler.jsonc` with no `main` and with `"not_found_handling": "404-page"`. The static files then give the 404 page, and no request of the site runs Worker code. The daily limit of Workers Free (100,000 requests) counts all the Workers of the account; on 2026-12-20 other Workers of the account passed it at 07:55 UTC, and from then on each URL of the site with no file got the 429 page of Cloudflare, not the 404 page of the site. In `wrangler dev`, the two settings give the same status, body and headers for pages, redirects, a missing URL, HEAD and POST.
+
 ## [0.2.41] - 2026-12-20
 
 ### Added

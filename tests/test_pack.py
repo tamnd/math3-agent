@@ -105,6 +105,53 @@ def test_no_pack_without_a_worker_or_with_mhb_pack_0(tmp_path, monkeypatch):
     assert not (pub / "read/a1/ch/pack.txt").exists()
 
 
+def test_a_site_with_no_pack_deploys_with_no_worker_code(tmp_path, monkeypatch):
+    """With no pack the Worker only gives the 404 page. Over the daily limit of the Workers of the account, a URL that
+    runs Worker code gets the 429 page of Cloudflare, so with no pack the deploy leaves out the Worker code, and the
+    static files give the 404 page. The name and the routes stay."""
+    pub, _ = site(tmp_path)
+    conf = tmp_path / "wrangler.jsonc"
+    text = json.loads(conf.read_text())
+    text["routes"] = [{"pattern": "math3.tamnd.com", "custom_domain": True}]
+    conf.write_text("// the settings\n" + json.dumps(text, indent=2).replace('"name"', '// a note\n  "name"', 1))
+    got = PACK.static_config(conf)
+    assert got == {"name": "math3", "assets": {"directory": str(pub.resolve()), "not_found_handling": "404-page"},
+                   "routes": [{"pattern": "math3.tamnd.com", "custom_domain": True}]}
+    script = [sys.executable, os.path.join(SITE, "pack.py"), "--static-config", str(pub)]
+    r = subprocess.run(script, capture_output=True, text=True)
+    assert r.returncode == 0 and json.loads(r.stdout) == got
+    assert PACK.main([str(pub)]) == 0 and PACK.packed(pub)
+    r = subprocess.run(script, capture_output=True, text=True)
+    assert r.returncode == 3 and r.stdout == ""
+
+
+@pytest.mark.parametrize("pack", ["1", "0"])
+def test_deploy_takes_the_settings_with_no_worker_only_with_no_pack(tmp_path, monkeypatch, pack):
+    """deploy.sh gives wrangler the settings of pack.py --static-config when no chapter is in a pack, else none."""
+    pub, _ = site(tmp_path / "site")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "npx.log"
+    (bin_dir / "npx").write_text(f'#!/bin/bash\necho "$@" >>"{log}"\nfor a; do [[ "$prev" == --config ]] && '
+                                 f'cat "$a" >>"{log}"; prev="$a"; done\n')
+    (bin_dir / "npx").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("PYTHON", sys.executable)
+    monkeypatch.setenv("MHB_PACK", pack)
+    r = subprocess.run(["bash", os.path.join(SITE, "deploy.sh"), "--no-build", "--dry-run", str(tmp_path / "site")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = log.read_text()
+    first = out.splitlines()[0]
+    if pack == "1":
+        assert first == "-y wrangler@4 deploy --dry-run" and (pub / "read/a1/ch/pack.txt").exists()
+    else:
+        assert first.startswith("-y wrangler@4 deploy --dry-run --config ") and first.endswith("/wrangler.jsonc")
+        assert '"not_found_handling": "404-page"' in out and '"main"' not in out
+        assert "no packed chapter" in r.stderr
+        assert not os.path.exists(first.split("--config ")[1])        # the temporary folder is gone
+
+
 NODE_TEST = r"""
 import {handle, locate} from %s;
 import {readFileSync} from "node:fs";

@@ -3,6 +3,7 @@
 
     python3 pack.py [--force] <site>/public
     python3 pack.py --unpack <site>/public      the pages back in their index.html files, the packs removed
+    python3 pack.py --static-config <site>/public    the settings for a deploy with no Worker code, or exit 3
 
 For each chapter folder of the reader (read/<volume>/<chapter>/ and <lang>/read/<volume>/<chapter>/) that has the
 page of at least one section, the page of the chapter and the pages of its sections go into
@@ -114,6 +115,30 @@ def unpack(public: Path) -> tuple[int, int]:
             pages += unpack_chapter(first.parent)
             packs += 1
     return packs, pages
+
+
+def packed(public: Path) -> bool:
+    """Whether a chapter of the reader in public/ is in a pack."""
+    return any(True for read_dir in readers(public) for _ in read_dir.glob(f"*/*/{NAME}"))
+
+
+def static_config(conf: Path) -> dict:
+    """The settings of wrangler.jsonc (`conf`) for a deploy of a site with no pack. With no pack, the Worker only gives
+    the 404 page, so the deploy leaves out the Worker code ("main" and the binding of the static files) and sets
+    "not_found_handling": "404-page": Cloudflare then gives a URL with no file /404.html with status 404 from the
+    static files, and no request runs Worker code. The daily limit of Workers Free (100,000 requests for all the
+    Workers of the account together) then does not touch the site; over it, a URL that runs Worker code gets the 429
+    page of Cloudflare. The folder of the static files becomes an absolute path, because the settings go to a file in
+    another folder. The name, the routes and the rest stay as they are."""
+    lines = [line for line in conf.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("//")]
+    cfg = json.loads("\n".join(lines))
+    cfg.pop("main", None)
+    assets = dict(cfg.get("assets") or {})
+    assets.pop("binding", None)
+    assets["not_found_handling"] = "404-page"
+    assets["directory"] = str((conf.parent / assets.get("directory", "public")).resolve())
+    cfg["assets"] = assets
+    return cfg
 
 
 def site_headers(public: Path) -> dict[str, str]:
@@ -253,7 +278,8 @@ def wanted(public: Path, force: bool = False) -> str:
 def main(argv: list[str]) -> int:
     force = "--force" in argv
     undo = "--unpack" in argv
-    args = [a for a in argv if a not in ("--force", "--unpack")]
+    static = "--static-config" in argv
+    args = [a for a in argv if a not in ("--force", "--unpack", "--static-config")]
     if len(args) != 1:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
@@ -261,6 +287,11 @@ def main(argv: list[str]) -> int:
     if not public.is_dir():
         print(f"pack: {public} is not a folder", file=sys.stderr)
         return 1
+    if static:          # for deploy.sh: the settings with no Worker code, or exit 3 when a chapter is in a pack
+        if packed(public):
+            return 3
+        print(json.dumps(static_config(public.parent / "wrangler.jsonc"), indent=2))
+        return 0
     if undo:
         packs, pages = unpack(public)
         print(f"pack: {pages} pages of {packs} packs back in their index.html files", file=sys.stderr)
