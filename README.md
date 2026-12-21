@@ -362,6 +362,7 @@ The default is no `--remote`: the books build on the Mac. A measure on 2026-12-1
 | `scripts/ci.sh` | The checks that CI runs: ruff, pytest, the text rules and the build of the test volume |
 | `scripts/style.py` | The text rules on the Markdown and YAML files of this repository |
 | `scripts/termcheck.py` | The bold terms of one translated chapter against the concept registry, with the forms of the language, as `mhb check` reads them (I002) |
+| `scripts/tiekind.py` | The kinds of the Lean ties in a checkout of math3-lean, from the source and before its build, as `mhb check` matches them to the kinds of the labels (L002): run `uv run python scripts/tiekind.py LEAN_ROOT [PATH ...]` before each merge of Lean ties |
 | `.github/` | The workflow, Dependabot and the pull request template |
 
 ## License
