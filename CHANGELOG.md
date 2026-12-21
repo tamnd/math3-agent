@@ -6,6 +6,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Added
 
+- `scripts/roadmap_status.py HANDBOOK [--write]` sets the `status` of each volume in the roadmap from the chapters of the checkout: `released` when the latest release has every chapter, `review` when only the checkout has them all, `writing` when the volume has a volume.yaml but not every chapter, and `planned` for the rest. It keeps `redirect` and `withdrawn`. With `--write` it changes the shelf files and exports roadmap.yaml again.
 - `scripts/tiekind.py` checks the kinds of the Lean ties in a checkout of math3-lean from the source, with no Lean and before the build: for each `@[book "label"]` it finds the declaration, gives it the kind that `BookExport.lean` writes to book.json (a theorem, a statement for a def whose type ends in `Prop`, a definition, a structure and so on) and checks it against the table of L002, so a `def:` label on a theorem is a fault before the pin of the handbook. It skips comments and docstrings, so the examples in the docs of `Math3/Core/Book.lean` give no fault. On math3-lean v0.2.20 it gives no fault, and on the main branch after #229 it gives the 2 faults of C5 that `mhb check` would give at the next pin.
 
 ## [0.2.45] - 2026-12-20
