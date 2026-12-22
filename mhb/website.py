@@ -112,8 +112,13 @@ def unpack(site: str) -> int:
 
 def pack_module():
     """site/pack.py as a module: read() and index() of a pack."""
+    return module("pack")
+
+
+def module(name: str):
+    """A script of site/ as a module."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("mhb_site_pack", tool("pack.py"))
+    spec = importlib.util.spec_from_file_location(f"mhb_site_{name}", tool(f"{name}.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -213,7 +218,8 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     english = languages.load(root)[0]
     alts = [reader.Alt(english.tag, english.name, "/read/", "/")] + [
         reader.Alt(x.tag, x.name, f"{x.url}read/", x.url, codes) for x, _, codes in others]
-    kw = {"split_mode": split, "downloads": downloads, "alts": alts if others else None}
+    squeeze = module("squeeze").squeeze                  # on a Mac: the pages take a quarter of the space
+    kw = {"split_mode": split, "downloads": downloads, "alts": alts if others else None, "after": squeeze}
     bad = False
     try:
         webs, faults = reader.run(book, out, layout, volumes=volume, **kw)

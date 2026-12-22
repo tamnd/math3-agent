@@ -47,6 +47,7 @@ import subprocess
 import threading
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 
 from . import catalogue, codestyle
 from . import cover as covers
@@ -1164,14 +1165,15 @@ def fix_alternates(alts: list[Alt], outs: dict[str, str]) -> int:
 
 def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",
         downloads: str = "auto", base: str = SITE_URL, home: str = "/", alts: list[Alt] | None = None,
-        splits: dict[str, dict[int, bool]] | None = None,
-        shared: tuple[str, str] | None = None) -> tuple[list[Web], list[str]]:
+        splits: dict[str, dict[int, bool]] | None = None, shared: tuple[str, str] | None = None,
+        after: Callable[[str], object] | None = None) -> tuple[list[Web], list[str]]:
     """Write the reader of a book into `out`, for the URL path `prefix`. In a site of several languages, `alts` are
     the languages (each page links the same page in the others), `home` is the home page of this language, and
     `splits` the choice of the English reader for each chapter of each volume (one page or a page for each
     section), so that a translated reader has the URLs of English. `shared` is the folder and the URL path of the
     English reader, written before: a figure, a style sheet or a script with the same bytes links the English file
-    (one copy in the site)."""
+    (one copy in the site). `after` gets the folder of each volume when its figures are written (if it has
+    figure files) and again when its pages are written."""
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
@@ -1216,8 +1218,16 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                 f'<script src="{build_url}" defer></script>\n'
                 f'<script src="{nav_url}" defer></script>\n')
     ready = convert_all(book, chosen)
-    webs = [build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared)
-            for v in chosen]
+    webs = []
+
+    def hand_over(w: Web):
+        folder = os.path.join(out, w.url[len(prefix):])
+        if after and os.path.isdir(folder):
+            after(folder)
+
+    for v in chosen:
+        webs.append(build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared))
+        hand_over(webs[-1])
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
     sha, date = commit_of(book.root)
@@ -1334,6 +1344,7 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             **({"translated": [v.translation["total"] - v.translation.get("missing", 0), v.translation["total"]]}
                if getattr(v, "translation", None) and v.translation.get("total") else {}),
         })
+        hand_over(w)
     # the volumes that come next: those of the series with no written chapter yet, then the order of writing of the
     # plan, with their titles from volume.yaml or the plan
     plan_ = catalogue.roadmap(book.root)
