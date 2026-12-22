@@ -23,6 +23,32 @@ const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/
 // and the words come back in its HTML and MathML.
 const mark = (i) => `zqx${i.toString(26).replace(/./g, (c) => "abcdefghijklmnopqrstuvwxyz"[parseInt(c, 26)])}xqz`;
 
+// KaTeX draws a negated relation as a slash of its own font on top of the sign. The page sets the sign in the text
+// font (math3.css), where it is narrower, so the slash stood beside it. The text font has most negated signs as one
+// letter: the page gets that letter. For \cong it has only the sign, so the sign comes from the font of the slash. Every
+// other sign is not in the text font: it comes from the font of the slash already.
+const NEGATED = {
+  "=": "≠", "≡": "≢", "∼": "≁", "≈": "≉", "≤": "≰", "≥": "≱", "⊂": "⊄", "→": "↛", "⇒": "⇏", "&lt;": "≮",
+  "&gt;": "≯", "∋": "∌", "∣": "∤", "∥": "∦",
+};
+// In a subscript every class has " mtight" after it. A bold sign is in the font of the slash, so it stays as it is.
+const T = "(?: mtight)?";
+const STRUT = '<span class="katex-strut" style="[^"]*"></span>';
+const BOX = (side, body) =>
+  `<span class="mord katex-vbox${T}"><span class="katex-thinbox${T}"><span class="${side}${T}">${STRUT}` +
+  `<span class="katex-inner"><span class="mord${T}">${body}</span></span><span class="katex-fix"></span></span></span></span>`;
+const NOT = new RegExp(
+  `<span class="mrel${T}">${BOX("rlap", `<span class="mrel${T}">\ue020</span>`)}</span>` +
+  `<span class="mspace nobreak${T}"></span><span class="(mrel${T})">([^<]*)</span>`, "g");
+const NOTIN = new RegExp(
+  `<span class="mord${T}"><span class="mrel${T}">∈</span></span>` +
+  BOX("llap", `<span class="mord${T}">/</span><span class="mspace${T}" style="[^"]*"></span>`), "g");
+const negated = (html) => html
+  .replace(NOT, (all, cls, sign) =>
+    NEGATED[sign] ? `<span class="${cls}">${NEGATED[sign]}</span>`
+      : sign === "≅" ? all.replace(/">≅<\/span>$/, ' mainrm">≅</span>') : all)
+  .replace(NOTIN, "∉");
+
 export function render(katex, tex, displayMode, plain = false) {
   const words = [];
   let src = unescape(tex.trim());
@@ -48,5 +74,5 @@ export function render(katex, tex, displayMode, plain = false) {
     const last = parts.pop();
     html = parts.join(escape(w)) + `<span class="plain">${escape(w)}</span>` + last;
   });
-  return html;
+  return negated(html);
 }
