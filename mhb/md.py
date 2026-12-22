@@ -111,6 +111,57 @@ _REGION = re.compile(r"^\s*//\s*region\s+(\S+)\s*$")
 _ENDREGION = re.compile(r"^\s*//\s*endregion\b")
 
 
+# what a title keeps as it is: code, mathematics, a link target, an attribute set, raw HTML and an escaped character
+_TITLE_KEEP = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$|\]\([^)\n]*\)|\{[^{}\n]*\}"
+                         r"|</?[A-Za-z][^<>\n]*>|\\.")
+_PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+
+
+def _flank(s: str, i: int, n: int) -> tuple[bool, bool]:
+    """Whether the run of n delimiters at s[i] can open and can close emphasis (the flanking rules of CommonMark)."""
+    before = s[i - 1] if i > 0 else " "
+    after = s[i + n] if i + n < len(s) else " "
+    left = not after.isspace() and (after not in _PUNCT or before.isspace() or before in _PUNCT)
+    right = not before.isspace() and (before not in _PUNCT or after.isspace() or after in _PUNCT)
+    if s[i] == "_":     # an underscore inside a word is a letter (intraword_underscores of pandoc)
+        return left and not before.isalnum(), right and not after.isalnum()
+    return left, right
+
+
+def escape_title(s: str) -> str:
+    """A title with a backslash before each * and _ that opens or closes no emphasis, outside code and mathematics.
+    pandoc reads `# C*-algebras {#sec-x num="11.5"}` as no heading with attributes: the site printed the attributes as
+    the title, and the section had no anchor (math3-agent#94). An escaped star prints the same star."""
+    keep: list[str] = []
+
+    def hold(m: re.Match) -> str:
+        keep.append(m.group(0))
+        return f"\x00{len(keep) - 1}\x00"
+
+    t = _TITLE_KEEP.sub(hold, s)
+    runs = [(m.start(), len(m.group(0)), m.group(0)[0]) for m in re.finditer(r"\*+|_+", t)]
+    paired: set[int] = set()
+    opened: list[tuple[int, int, str]] = []
+    for i, n, c in runs:
+        can_open, can_close = _flank(t, i, n)
+        mate = next((k for k in range(len(opened) - 1, -1, -1) if opened[k][2] == c and opened[k][1] == n), None)
+        if can_close and mate is not None:
+            j = opened[mate][0]
+            paired |= {j, i}
+            del opened[mate:]
+        elif can_open:
+            opened.append((i, n, c))
+    out, last = [], 0
+    for i, n, c in runs:
+        if i not in paired:
+            out.append(t[last:i] + ("\\" + c) * n)
+            last = i + n
+    t = "".join(out) + t[last:]
+    while "\x00" in t:
+        t = re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m[1])], t)
+    return t
+
+
 def label_id(label: str) -> str:
     """The anchor of a label: thm:rank-nullity gives thm-rank-nullity. The prefix has no hyphen and the slug no colon,
     so two labels never give one anchor."""
@@ -425,7 +476,7 @@ class Converter:
         """The heading of a file: a chapter (level 1) or a section (level 2), with its label and number. A heading
         with no number is unnumbered; `ident` is its anchor when it has no label."""
         self._path, self._line0 = f.rel, 1
-        title = self.inline(f.title, 1, plain=True) if f.title else ""
+        title = escape_title(self.inline(f.title, 1, plain=True)) if f.title else ""
         if level == 2 and number:
             self.sec = number
         if key:

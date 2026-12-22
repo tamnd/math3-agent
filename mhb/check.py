@@ -520,6 +520,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
 
 
 FIGURE = re.compile(r"^(\w+): the figure (\S+) is not drawn")
+KEPT = re.compile(r"^\w+: the heading .* of (\S+) prints its attributes$")
 
 
 def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True) -> None:
@@ -586,6 +587,10 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
                         path = prog
                     hint = (f"commit the picture figs/{v.code}/{m.group(2)}.svg (or .png) beside the program, "
                             f"drawn with mhb figs --volume {v.code}")
+                k = KEPT.match(f)
+                if k:
+                    path = k.group(1) or path
+                    hint = "escape a * or _ of the title that opens no emphasis, as C\\*-algebras"
                 diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
             for path, line, msg, hint, fault in dict.fromkeys(math):
                 path = path or v.yaml_rel

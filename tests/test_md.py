@@ -547,3 +547,27 @@ def test_inline_math_with_a_space_is_a_fault(handbook):
     root = handbook({PAIRS: page("Pairs", body)})
     got = [(d.code, d.path, d.line, d.col) for d in check(Book(root))]
     assert got == [("S006", PAIRS, 7, 11)]
+
+
+@pytest.mark.parametrize("title, want", [
+    ("C*-algebras", "C\\*-algebras"),
+    ("C*-algebras and C*-subalgebras", "C\\*-algebras and C\\*-subalgebras"),
+    ("*Ab initio* methods", "*Ab initio* methods"),
+    ("**Bold** and C*", "**Bold** and C\\*"),
+    ("The $C^*$-algebra of $x_1$", "The $C^*$-algebra of $x_1$"),
+    ("snake_case and `a*b`", "snake\\_case and `a*b`"),
+    ("_x_ and y_", "_x_ and y\\_"),
+    ("A *b* c* d", "A *b* c\\* d"),
+    ("Already C\\*-algebras", "Already C\\*-algebras"),
+    ("See [x](#sec-a_b)", "See [x](#sec-a_b)"),
+])
+def test_a_title_escapes_a_star_that_opens_no_emphasis(title, want):
+    """A * or _ of a title that opens or closes no emphasis gets a backslash, outside code, mathematics and links;
+    emphasis stays (#94)."""
+    from mhb.md import escape_title
+    assert escape_title(title) == want
+
+
+def test_a_heading_with_a_plain_star_keeps_its_attributes(handbook):
+    root = handbook({SETS: page("C*-sets", "Text.")})
+    assert "# C\\*-sets {#" in md_of(root)

@@ -539,3 +539,22 @@ def test_the_redirects_of_the_old_pages(split_site):
     assert len(rules) == 2 * (1 + (split_site / "vi" / "read").is_dir())
     assert reader.redirects(["/read/", "/vi/read/"]).count("\n/vi/read/:code/:chapter/") == 2
 
+
+
+def test_a_title_with_a_plain_star_keeps_its_heading(tmp_path, web, monkeypatch):
+    """`title: C*-algebras` gave `# C*-algebras {#sec-x num="11.5"}`, which pandoc read as no heading with
+    attributes: the site printed the braces as the title of N7 Section 11.5 of v0.1.46, and the section lost its
+    anchor (#94). The converter escapes the star; without the escape, the dry run of the reader is a fault (P001) at
+    the file of the heading."""
+    from mhb import md
+    root = _copy(tmp_path)
+    rel = "content/Z0-even-and-odd/01-parity/02-sums.md"
+    p = os.path.join(root, rel)
+    text = open(p, encoding="utf-8").read()
+    open(p, "w", encoding="utf-8").write(text.replace("title: Sums of even and odd numbers", "title: C*-sums", 1))
+    assert _p001(root) == []
+    monkeypatch.setattr(md, "escape_title", lambda s: s)
+    monkeypatch.setenv("MHB_WEB_DIR", str(tmp_path / "web-store-2"))
+    found = _p001(root)
+    assert [(d.path, d.level) for d in found] == [(rel, "fault")]
+    assert "prints its attributes" in found[0].msg and "C\\*-algebras" in found[0].hint

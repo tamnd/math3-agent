@@ -486,6 +486,18 @@ def heading(part: Part) -> tuple[str, str]:
     return inner, plain(inner)
 
 
+def kept_attributes(code: str, parts: list[Part]) -> list[str]:
+    """A heading that prints its attributes, as `C*-algebras {#sec-x num="11.5"}`: pandoc did not read it as a heading
+    with attributes, so the page and the menu show the braces and the section has no anchor (math3-agent#94)."""
+    out = []
+    for x in parts:
+        for m in re.finditer(r"<h[1-6][^>]*>(.*?)</h[1-6]>", x.html, re.S):
+            t = plain(m.group(1))
+            if re.search(r"\{#[A-Za-z]", t):
+                out.append(f"{code}: the heading {t[:120]!r} of {x.source} prints its attributes")
+    return out
+
+
 def plain(s: str) -> str:
     """Text of an HTML title, with the TeX of the math made readable: \\mathbb{R}^n gives R^n."""
     s = re.sub(r'<span class="num">(.*?)</span>', r"\1", s)
@@ -718,6 +730,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     blocks = split(text, parts)
     s = book.s
     vurl = volume_url(prefix, v)
+    faults += kept_attributes(v.code, parts)
 
     # the pages, in the order of reading
     pages: list[Page] = []
