@@ -254,9 +254,20 @@
 \newcommand\mhbuntranslatedmark[1]{\mhbmn@note{\raggedright\footnotesize\sffamily\bfseries\upshape
   \color{mhbaccentdark}}{#1}{0}}
 \newcommand\mhbsthead[1]{{\upshape\sffamily\bfseries\color{mhbaccentdark}#1}}
-% the head of an algorithm, kept with the first lines of its box: never alone at the foot of a page. Right after a
-% heading it asks no space, as \mhbsubsection
-\newcommand\mhbalgohead[1]{\par\if@nobreak\else\needspace{7\baselineskip}\fi\mhbsthead{#1}\par\nobreak}
+% the head of an algorithm, kept with the first lines of its box: never alone at the foot of a page. \mhbalgohead
+% only keeps the head. \begin{mhbalgo}[n] sets it after a \needspace for the head and the first n lines of the box
+% that do not break: the line of the source and a short listing (filters/mhb.lua). The box is breakable, but it
+% starts on the next page when these lines do not fit, and the head stayed alone. Right after a heading it asks no
+% space, as \mhbsubsection
+\global\let\mhb@algohead\relax
+\newcount\mhb@algoneed
+\newcommand\mhbalgohead[1]{\par\gdef\mhb@algohead{#1}}
+\newcommand\mhb@algostart[1]{\par
+  \ifx\mhb@algohead\relax\else
+    \mhb@algoneed=\numexpr#1+4\relax\ifnum\mhb@algoneed<7 \mhb@algoneed=7 \fi
+    \if@nobreak\else\needspace{\mhb@algoneed\baselineskip}\fi
+    \mhbsthead{\mhb@algohead}\par\nobreak\global\let\mhb@algohead\relax
+  \fi}
 % the end of a proof: the square at the right of the last line, or on a new line if it does not fit
 \newcommand\mhbqed[1]{\ifhmode\unskip\nobreak\hfil\penalty50\hskip1em\null\nobreak\hfil{\upshape#1}%
   {\parfillskip=0pt\finalhyphendemerits=0\par}\else\hfill{\upshape#1}\par\fi}
@@ -308,8 +319,8 @@
 \newtcolorbox{mhbalgobox}{enhanced,breakable,colback=mhbtintgray,colframe=mhbtintgray,boxrule=0pt,arc=1pt,
   left=6pt,right=8pt,top=6pt,bottom=6pt,before={\par\nobreak\vskip6pt\nobreak},after skip=10pt,
   borderline north={0.6pt}{0pt}{mhbaccent!60},borderline south={0.6pt}{0pt}{mhbaccent!60}}
-\newenvironment{mhbalgo}{\begin{mhbalgobox}\setlength{\parindent}{0pt}\setlength{\parskip}{1pt}%
-  \raggedright\small}{\end{mhbalgobox}\aftergroup\mhbnoindentnext}
+\newenvironment{mhbalgo}[1][0]{\mhb@algostart{#1}\begin{mhbalgobox}%
+  \setlength{\parindent}{0pt}\setlength{\parskip}{1pt}\raggedright\small}{\end{mhbalgobox}\aftergroup\mhbnoindentnext}
 \newlength\mhbplabel
 \setlength\mhbplabel{2.1em}
 \newlength\mhbpind

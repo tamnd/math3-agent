@@ -118,6 +118,24 @@ local function figure(el)
     { id = el.identifier, class = "figure" })
 end
 
+-- the lines at the top of an algorithm that do not break across pages: the line of its source and a short listing.
+-- \begin{mhbalgo}[n] keeps the head of the algorithm with them (tex/math3.sty)
+local function kept_lines(blocks)
+  local n = 0
+  for _, b in ipairs(blocks) do
+    if b.t == "Div" and has(b, "codesrc") then
+      n = n + 1
+    elseif b.t == "CodeBlock" then
+      local _, k = b.text:gsub("\n", "")
+      if k + 1 <= LINES_KEPT then n = n + k + 1 end
+      return n
+    elseif not (b.t == "RawBlock" and b.text == "\\mhbcodekeep") then
+      return n
+    end
+  end
+  return n
+end
+
 local function algorithm(el)
   local out = {}
   for _, b in ipairs(el.content) do
@@ -141,7 +159,7 @@ local function algorithm(el)
     end
   end
   if is_latex then
-    table.insert(out, 1, pandoc.RawBlock("latex", "\\begin{mhbalgo}"))
+    table.insert(out, 1, pandoc.RawBlock("latex", "\\begin{mhbalgo}[" .. kept_lines(el.content) .. "]"))
     table.insert(out, pandoc.RawBlock("latex", "\\end{mhbalgo}"))
     return out
   end

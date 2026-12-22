@@ -161,3 +161,30 @@ def test_go_in_latex_and_html():
     assert r"\mhbcodekeep" not in latex.pandoc_latex(long)
     short = "```go\n" + "\n".join(f"x{i} := {i}" for i in range(codestyle.LINES_KEPT)) + "\n```\n"
     assert r"\mhbcodekeep" in latex.pandoc_latex(short)
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_the_head_of_an_algorithm_is_kept_with_the_lines_of_its_box_that_do_not_break():
+    """\\begin{mhbalgo}[n] gets the count of lines at the top of the box that do not break: the line of the source and a
+    short listing. The box is breakable, but these lines move it to the next page as one block, so the head asks for
+    room for them (tex/math3.sty), or it stays alone at the foot of the page (P4 en of v0.1.49, page 55)."""
+    from mhb import latex
+
+    def algo(code_lines: int | None, src: bool = True) -> str:
+        body = ':::: {.algorithm latex-env="mhbalgo"}\n'
+        if src:
+            body += '::: codesrc\n[`examples/a.go`]{latex-cmd="mhbcodesrc"}\n:::\n\n'
+        if code_lines is None:
+            body += "Some steps.\n"
+        else:
+            body += "```go\n" + "\n".join(f"x{i} := {i}" for i in range(code_lines)) + "\n```\n"
+        return '[[]{#alg-x}Algorithm 1.1 (X).]{latex-cmd="mhbalgohead"}\n\n' + body + "::::\n"
+
+    assert r"\begin{mhbalgo}[3]" in latex.pandoc_latex(algo(2))
+    assert r"\begin{mhbalgo}[2]" in latex.pandoc_latex(algo(2, src=False))
+    kept = codestyle.LINES_KEPT
+    assert rf"\begin{{mhbalgo}}[{kept + 1}]" in latex.pandoc_latex(algo(kept))
+    assert r"\begin{mhbalgo}[1]" in latex.pandoc_latex(algo(kept + 1))         # a long listing breaks
+    assert r"\begin{mhbalgo}[1]" in latex.pandoc_latex(algo(None))
+    sty = open(latex.asset("tex", "math3.sty"), encoding="utf-8").read()
+    assert r"\newenvironment{mhbalgo}[1][0]{\mhb@algostart{#1}" in sty
