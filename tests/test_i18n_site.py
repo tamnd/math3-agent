@@ -623,7 +623,10 @@ def test_the_epub_and_the_site_take_the_alt_of_the_figure():
     assert re.search(r'<img src="b.svg" [^>]*alt="Plain caption."', epub)
     site = run("site.lua")
     assert '<img src="a.svg" data-fig="a" alt="Dots &amp; &quot;pairs&quot; &lt;3">' in site
-    assert '<img src="b.svg" data-fig="b" alt="Plain caption.">' in site
+    assert '<img src="b.svg" data-fig="b" alt="">' in site          # with no alt, reader.describe() gives the caption
+    from mhb.reader import describe
+    assert '<img src="b.svg" data-fig="b" alt="Plain caption.">' in describe(site)
+    assert '<img src="a.svg" data-fig="a" alt="Dots &amp; &quot;pairs&quot; &lt;3">' in describe(site)
 
 
 @pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
