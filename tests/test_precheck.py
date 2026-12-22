@@ -61,3 +61,12 @@ def test_only_the_volume_and_the_chapter(handbook, capsys):
     assert "02-pairs.md:5: R002 fault" in capsys.readouterr().out
     pc.main([str(root), "Y1", "7"])
     assert "02-pairs.md" not in capsys.readouterr().out
+
+
+def test_finds_a_tab_in_a_listing(handbook):
+    def page(indent: str) -> dict[str, str]:
+        listing = f"\n    ```go\n    for {{\n    {indent}break\n    }}\n    ```\n"
+        return {CHAP + "02-pairs.md": PAIRS.format(ref="@thm:three", more="") + listing}
+
+    assert "S005" not in codes(handbook(page("    ")))
+    assert "S005" in codes(handbook(page("\t")))
