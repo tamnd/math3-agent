@@ -470,11 +470,11 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     web = web_pages and os.environ.get("MHB_NO_WEB", "") in ("", "0") and shutil.which("pandoc") is not None
     for part in (check_builder_hash(), book.lang.tag if book.lang else "", ",".join(codes or ["*"]), str(web)):
         h.update(part.encode() + b"\0")
-    if web:     # P003: the KaTeX of the site, and whether it runs or the rule of thumb stands in for it
-        from .paths import asset
-        for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):
-            h.update(open(asset("site", f), "rb").read() + b"\0")
-        h.update(f"node={shutil.which('node') is not None} need={texcheck_needed()}".encode() + b"\0")
+    # P003, in the dry run or on the sources: the KaTeX of the site, and whether it runs or the rule of thumb
+    from .paths import asset
+    for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):
+        h.update(open(asset("site", f), "rb").read() + b"\0")
+    h.update(f"node={shutil.which('node') is not None} need={texcheck_needed()}".encode() + b"\0")
     for rel in _handbook_files(book.root):
         p = os.path.join(book.root, rel)
         if os.path.isfile(p):
@@ -530,6 +530,8 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     lean.check_pin(book, book.diags)
     if web_pages:
         web(book, codes, book.diags)
+    if not web_runs(web_pages):
+        maths(book, codes, book.diags)
     _released(book, book.diags)
     languages.check_strings(book.root, book.diags)
     _blurbs(book, book.diags)
@@ -619,6 +621,33 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
             for path, line, msg, hint, fault in dict.fromkeys(math):
                 path = path or v.yaml_rel
                 (diags.fault if fault else diags.warn)(path, line, 0, "P003", who + msg, hint)
+
+
+def web_runs(web_pages: bool) -> bool:
+    """The dry run of the reader runs: not `--no-web` nor MHB_NO_WEB=1, and pandoc is on PATH."""
+    import shutil
+    return web_pages and os.environ.get("MHB_NO_WEB", "") in ("", "0") and shutil.which("pandoc") is not None
+
+
+def maths(book: Book, codes: list[str] | None, diags: Diags) -> None:
+    """P003 with no dry run of the reader (`mhb check --no-web`, MHB_NO_WEB=1, or no pandoc): each formula of the
+    source files of the volumes `codes`, with the macros of the registry written out as the build writes them, goes
+    to KaTeX as the site renders it, so a pull request sees a formula that would stop the release. A formula that
+    rendered is kept by its hash in check_store(), so a check renders only new formulas. A translated book takes its
+    translated files, as text of a page in its language; the English files of a missing translation are the
+    business of the English check. With no node, the check prints one line "P003 skipped: no node" and only the
+    rule of thumb gives warnings, as in the dry run."""
+    from . import texcheck
+
+    plain = book.lang is not None
+    items, where = [], ""
+    for v in book.volumes:
+        if codes is not None and v.code not in codes:
+            continue
+        where = where or v.yaml_rel
+        items += texcheck.from_files([f for f in v.files if not f.fallback], book.notation, plain)
+    for path, line, msg, hint, fault in dict.fromkeys(texcheck.check_items(items, book.root, check_store())):
+        (diags.fault if fault else diags.warn)(path or where, line, 0, "P003", msg, hint)
 
 
 def web_store() -> str:
@@ -806,6 +835,8 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     languages.check_strings(book.root, book.diags)
     if web_pages:
         web(book, codes, book.diags, english=False)
+    if not web_runs(web_pages):
+        maths(book, codes, book.diags)
     mine = (f"i18n/{lang.folder}/", "mhb/i18n/")
     found = Diags(d for d in dict.fromkeys(book.diags) if d.path.startswith(mine))
     kept, allowed = allowances(book, found, list(translation.files(book.root, lang)))

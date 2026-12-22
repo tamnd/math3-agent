@@ -764,6 +764,7 @@ class Notation:
     symbols: list[Symbol] = field(default_factory=list)
     keys: dict[str, Symbol] = field(default_factory=dict)
     forms: list[tuple[list[str], Symbol]] = field(default_factory=list)   # the symbols with a dot for an argument
+    _macros: tuple | None = field(default=None, repr=False, compare=False)   # the macros that expand, and their regex
 
     def find(self, sym: str) -> Symbol | None:
         """The entry of a symbol in normal form; a macro with an argument, as `\\abs{x}`, finds `\\abs`."""
@@ -787,10 +788,14 @@ class Notation:
     def expand(self, md: str) -> str:
         """Replace each macro of the registry in the mathematics of a Markdown text by its LaTeX, so that the PDF and
         the MathML of the EPUB show the same thing. Code blocks and inline code keep their text."""
-        macros = {s.macro: s for s in self.symbols if s.defines}
+        if self._macros is None or self._macros[0] != len(self.symbols):     # once, after the load of the registry
+            found = {s.macro: s for s in self.symbols if s.defines}
+            rx = re.compile(r"(" + "|".join(re.escape(m) for m in sorted(found, key=len, reverse=True)) +
+                            r")(?![A-Za-z])") if found else None
+            self._macros = (len(self.symbols), found, rx)
+        _, macros, rx = self._macros
         if not macros:
             return md
-        rx = re.compile(r"(" + "|".join(re.escape(m) for m in sorted(macros, key=len, reverse=True)) + r")(?![A-Za-z])")
 
         def once(text: str) -> str:
             out, pos = [], 0

@@ -12,7 +12,10 @@ import shutil
 
 import pytest
 
+from mhb import texcheck as _texcheck
 from mhb.__main__ import main
+
+RENDER = _texcheck.render       # the KaTeX of the site: conftest gives each test one that renders each formula
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
 TOOLS = all(shutil.which(t) for t in ("pandoc", "tectonic"))
@@ -357,6 +360,79 @@ def test_with_no_katex_the_check_says_so_and_a_release_stops(tmp_path, web, monk
                                                                           "site does")]
 
 
+_OLD_REGISTRY = """- latex: '. \\leftarrow .'
+  macro: '\\leftarrow'
+  meaning: the assignment of an algorithm
+  volume: Z0
+- latex: '\\Pr[.]'
+  macro: '\\Pr'
+  meaning: the probability of an event
+  volume: Z0
+"""
+
+
+def _no_web_p003(root: str, lang: str | None) -> list:
+    from mhb.book import Book
+    from mhb.check import check
+    return [d for d in check(Book(root, lang or "en"), None, web_pages=False) if d.code == "P003"]
+
+
+@pytest.mark.parametrize("lang", [None, "vi"])
+def test_a_check_with_no_web_renders_the_formulas_of_the_sources(tmp_path, monkeypatch, lang):
+    """`mhb check --no-web`, as each pull request runs it, gives each formula of the source files to KaTeX with the
+    macros of the registry written out. The registry of C9 before handbook #2861 (`. \\leftarrow .` named
+    \\leftarrow, `\\Pr[.]` named \\Pr) stopped the release of 2026-12-22 with 480 P003 faults: now `\\Pr[E]` goes to
+    KaTeX as written, and only the broken formula is a fault, at its file and line. A Vietnamese file is a page in
+    its language (plain), and its fault is at the line of the translated file."""
+    from mhb import texcheck
+    root = _copy(tmp_path, vi=lang == "vi")
+    with open(os.path.join(root, "notation", "registry.yaml"), "a", encoding="utf-8") as f:
+        f.write(_OLD_REGISTRY)
+    if lang == "vi":
+        rel = os.path.join("i18n", "vi", "Z0-even-and-odd", "01-parity", "01-even-and-odd.md")
+    else:
+        rel = os.path.join("content", "Z0-even-and-odd", "01-parity", "02-sums.md")
+    with open(os.path.join(root, rel), "a", encoding="utf-8") as f:
+        f.write("\nSo $\\Pr[E] \\leftarrow x$, and `$\\frac{1}{2$` is code.\n\n$$\n\\frac{1}{2\n$$\n")
+    line = len(open(os.path.join(root, rel), encoding="utf-8").read().splitlines()) - 2     # the line of the $$
+    (tmp_path / "node" / "node_modules" / "katex").mkdir(parents=True)
+    (tmp_path / "node" / "node_modules" / "katex" / "package.json").write_text('{"version": "0.19.1"}')
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: str(tmp_path / "node"))
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    seen = []
+
+    def render(items, d):
+        seen.extend(items)
+        return ["KaTeX parse error: Expected '}', got 'EOF' at end of input" if "{2\n" in f.tex else ""
+                for f in items]
+    monkeypatch.setattr(texcheck, "render", render)
+    found = _no_web_p003(root, lang)
+    from mhb.book import Book
+    assert {s.macro for s in Book(root).notation.symbols if s.names} >= {"\\leftarrow", "\\Pr"}
+    assert [(d.path, d.line, d.level) for d in found] == [(rel, line, "fault")]
+    assert found[0].msg.startswith('the site cannot render "\\frac{1}{2"') and "Expected '}'" in found[0].msg
+    mine = [f for f in seen if f.source == rel]
+    assert [(f.tex, f.display, f.plain) for f in mine[-2:]] == [
+        ("\\Pr[E] \\leftarrow x", False, lang == "vi"), ("\n\\frac{1}{2\n", True, lang == "vi")]
+    assert all(f.plain == (lang == "vi") for f in seen) and seen
+    assert all(f.source.startswith("i18n") == (lang == "vi") for f in seen)
+    assert any("\\mathbb{Z}" in f.tex for f in seen) and not any(re.search(r"\\Z\b", f.tex) for f in seen)
+
+
+def test_a_check_with_no_web_and_no_node_says_so_once(tmp_path, monkeypatch, capsys):
+    """With no node, the check of the sources is one line "P003 skipped: no node", not a fault."""
+    from mhb import texcheck
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: None)
+    monkeypatch.setattr(texcheck, "_said", False)
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    root = _copy(tmp_path)
+    with open(os.path.join(root, "content", "Z0-even-and-odd", "01-parity", "02-sums.md"), "a",
+              encoding="utf-8") as f:
+        f.write("\n$$\n\\frac{1}{2\n$$\n")
+    assert _no_web_p003(root, None) == [] and _no_web_p003(root, None) == []
+    assert capsys.readouterr().err.count("P003 skipped: no node") == 1
+
+
 def test_texcheck_renders_as_the_site(tmp_path):
     """site/texcheck.mjs takes the code of the site (texrender.mjs): the fault of 2026-12-19 and the Vietnamese
     words of a translated page. It needs the KaTeX of the site, installed before (no npm in the tests)."""
@@ -365,7 +441,7 @@ def test_texcheck_renders_as_the_site(tmp_path):
     if not shutil.which("node") or not os.path.isdir(os.path.join(d, "node_modules", "katex")):
         pytest.skip("needs node and the KaTeX of the site")
     F = texcheck.Formula
-    errors = texcheck.render([F("h = \\text{the δ of}", False, False, "", ""), F("\\delta", True, False, "", ""),
+    errors = RENDER([F("h = \\text{the δ of}", False, False, "", ""), F("\\delta", True, False, "", ""),
                               F("x \\text{ đúng}", False, True, "", ""), F("1 &lt; 2", False, False, "", ""),
                               F("\\frac{1}{2", False, False, "", "")], d)
     assert "unknownSymbol" in errors[0] and errors[1:4] == ["", "", ""] and errors[4]
