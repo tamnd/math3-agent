@@ -435,6 +435,39 @@ def _handbook_files(root: str) -> list[str]:
     return sorted(out)
 
 
+def _file_ids(root: str, rels: list[str]) -> dict[str, str]:
+    """The git blob id of each file of `rels` that is on the disk. For a file that is as the index of git has it, the id
+    comes from the index (git compares the size and the times), so a check in a fresh checkout does not read 30,000
+    files, most of them pictures, only for its key: on a busy check host that took most of the time of a check. A
+    changed file, a file that git does not track, a link, and a file that git was told not to look at are read."""
+    import hashlib
+    import subprocess
+
+    def git(*args: str) -> list[str] | None:
+        r = subprocess.run(["git", "-C", root, *args], capture_output=True)
+        return r.stdout.decode("utf-8", "surrogateescape").split("\0") if r.returncode == 0 else None
+
+    known: dict[str, str] = {}
+    entries, changed = git("ls-files", "-z", "-s", "-v"), git("diff-files", "-z", "--name-only")
+    if entries is not None and changed is not None:
+        dirty = set(changed)
+        for e in entries:                       # "H 100644 <id> 0\t<path>"; H: a file that git compares with the disk
+            head, _, rel = e.partition("\t")
+            part = head.split(" ")
+            if len(part) == 4 and part[0] == "H" and part[1].startswith("100") and part[3] == "0" and rel not in dirty:
+                known[rel] = part[2]
+    out = {}
+    for rel in rels:
+        p = os.path.join(root, rel)
+        if not os.path.isfile(p):
+            continue
+        if rel not in known:
+            data = open(p, "rb").read()
+            known[rel] = hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+        out[rel] = known[rel]
+    return out
+
+
 @functools.cache
 def check_builder_hash() -> str:
     """A hash of mhb (each file of the package) and of the version of pandoc: a new mhb checks again."""
@@ -475,10 +508,8 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):
         h.update(open(asset("site", f), "rb").read() + b"\0")
     h.update(f"node={shutil.which('node') is not None} need={texcheck_needed()}".encode() + b"\0")
-    for rel in _handbook_files(book.root):
-        p = os.path.join(book.root, rel)
-        if os.path.isfile(p):
-            h.update(rel.encode() + b"\0" + open(p, "rb").read() + b"\0")
+    for rel, blob in _file_ids(book.root, _handbook_files(book.root)).items():
+        h.update(rel.encode("utf-8", "surrogateescape") + b"\0" + blob.encode() + b"\0")
     pages = glob.glob(os.path.join(book.root, ".cache", "pages", "*.json"))
     pages += glob.glob(os.path.join(budget.store_dir(), "*.json"))
     for p in sorted(pages):
