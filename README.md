@@ -138,7 +138,7 @@ The `prerequisites` of the concepts make a graph with no cycle (C005); `requires
 
 ### Notation
 
-`notation/registry.yaml` lists each symbol with its LaTeX, its macro, its meaning, the volume that introduces it and the concept it belongs to: a list, or a map whose `symbols:` holds the list. The macros are written out in the mathematics of the PDF and the EPUB. In the LaTeX, a dot stands for each argument, as `\operatorname{rank} .` or `\mathbf{.}`; a table finds such an entry with any argument. A macro that is a command of LaTeX itself, as `\le`, or the way the text writes the symbol, as `\{ \}`, only names the symbol and is not replaced. The table of symbols in the summary of a chapter must agree with the registry, and a meaning that differs in one chapter needs a `local` entry for that scope.
+`notation/registry.yaml` lists each symbol with its LaTeX, its macro, its meaning, the volume that introduces it and the concept it belongs to: a list, or a map whose `symbols:` holds the list. The macros are written out in the mathematics of the PDF and the EPUB. In the LaTeX, a dot stands for each argument, as `\operatorname{rank} .` or `\mathbf{.}`; a table finds such an entry with any argument. A macro that is a command of LaTeX itself, as `\le`, the way the text writes the symbol, as `\{ \}`, or a command inside the LaTeX, as `\leftarrow` for `. \leftarrow .`, only names the symbol and is not replaced. A command that LaTeX or KaTeX knows (site/katex-commands.txt) may not get another body: that is a fault (S003). The table of symbols in the summary of a chapter must agree with the registry, and a meaning that differs in one chapter needs a `local` entry for that scope.
 
 ### Allowances
 

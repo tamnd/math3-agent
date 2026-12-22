@@ -228,6 +228,78 @@ def test_the_registry_as_a_map_with_dots(handbook):
     assert "So ${\\operatorname{rank} A} \\le {\\operatorname{rank} B}$ and $\\{3\\}$." in md_of(root, "Y1")
 
 
+COMMANDS = """
+symbols:
+  - latex: '. \\leftarrow .'
+    macro: '\\leftarrow'
+    meaning: the assignment of a value
+    volume: Y1
+  - latex: '\\Pr[.]'
+    macro: '\\Pr'
+    meaning: the probability of an event in a game
+    volume: Y1
+  - latex: '\\mathbb{C}'
+    macro: '\\C'
+    meaning: the complex numbers
+    volume: Y1
+"""
+
+
+def test_a_command_inside_its_latex_only_names_the_symbol(handbook):
+    # the registry of C9 Ch1 (math3-handbook#2823): `\\leftarrow` and `\\Pr` became macros of 2 and 1 arguments whose
+    # bodies held them again, and the build rewrote each `\\leftarrow` and `\\Pr` of every book five times
+    rows = ("| $x \\leftarrow y$ | the assignment of a value | @sec:sets |\n"
+            "| $\\Pr[E]$ | the probability of an event in a game | @sec:sets |\n"
+            "| $\\C$ | the complex numbers | @sec:sets |\n")
+    text = "So $k \\leftarrow k + 1$, $\\Pr[E] \\le \\Pr[F]$ and $z \\in \\C$."
+    root = handbook({"notation/registry.yaml": COMMANDS, Y1SUM: page("Summary", "You can count." + TABLE + rows),
+                     PAIRS: page("Pairs", text)})
+    got = [(d.code, d.line, d.msg) for d in check(Book(root)) if d.code in ("S003", "C007", "C008")]
+    assert got == []
+    reg = Book(root).notation
+    lr, pr, c = reg.symbols
+    assert (lr.names, lr.defines, lr.clash, lr.args) == (True, False, False, 0)
+    assert (pr.names, pr.defines, pr.clash, pr.args) == (True, False, False, 0)
+    # `\\C` is no command of LaTeX or KaTeX: a macro of its own, which the build replaces
+    assert (c.names, c.defines, c.clash) == (False, True, False)
+    assert "So $k \\leftarrow k + 1$, $\\Pr[E] \\le \\Pr[F]$ and $z \\in {\\mathbb{C}}$." in md_of(root, "Y1")
+
+
+def test_a_known_command_with_another_body_is_a_fault(handbook):
+    reg = ("symbols:\n"
+           "  - latex: '\\operatorname{deg} .'\n    macro: '\\Deg'\n    meaning: the degree\n    volume: Y1\n"
+           "  - latex: '\\mathbb{N}'\n    macro: '\\N'\n    meaning: the natural numbers\n    volume: Y1\n"
+           "  - latex: '\\mathrm{P}(.)'\n    macro: '\\Pr'\n    meaning: a chance\n    volume: Y1\n"
+           "  - latex: '\\mathbb{C}'\n    macro: '\\C'\n    meaning: the complex numbers\n    volume: Y1\n"
+           "  - latex: '\\operatorname{lt}'\n    macro: '\\leftarrow'\n    meaning: a leading term\n    volume: Y1\n")
+    root = handbook({"notation/registry.yaml": reg, PAIRS: page("Pairs", "So $\\Pr(A) \\leftarrow \\N + \\C$.")})
+    got = [(d.code, d.line, d.msg) for d in check(Book(root)) if d.code == "S003"]
+    # \\N is \\mathbb{N} in KaTeX too, and \\C is no command of KaTeX; \\Pr and \\leftarrow get another body
+    assert [(c, ln) for c, ln, _ in got] == [("S003", 10), ("S003", 18)]
+    assert "the macro \\Pr is a command of LaTeX or KaTeX, and the registry gives it another body" in got[0][2]
+    assert "the macro \\leftarrow is a command of LaTeX or KaTeX" in got[1][2]
+    # a fault defines nothing, so the build leaves the command of every book as it is
+    assert "So $\\Pr(A) \\leftarrow {\\mathbb{N}} + {\\mathbb{C}}$." in md_of(root, "Y1")
+    got = {s.macro: (s.defines, s.clash) for s in Book(root).notation.symbols}
+    assert got == {"\\Deg": (True, False), "\\N": (True, False), "\\Pr": (False, True), "\\C": (True, False),
+                   "\\leftarrow": (False, True)}
+
+
+def test_the_list_of_katex_commands_is_the_katex_of_the_site():
+    import subprocess
+
+    from mhb.paths import asset
+    from mhb.texcheck import katex_dir
+    have = open(asset("site", "katex-commands.txt"), encoding="utf-8").read()
+    assert "\\leftarrow\n" in have and "\\Pr\n" in have and "\\N\t\\mathbb{N}\n" in have and "\n\\C\n" not in have
+    d = katex_dir() if shutil.which("node") else None
+    if d is None:
+        pytest.skip("needs node and the KaTeX of the site")
+    out = subprocess.run(["node", asset("site", "katex-commands.mjs")], capture_output=True, text=True, check=True,
+                         env={**os.environ, "MHB_NODE_DIR": d}).stdout
+    assert out == have, "make site/katex-commands.txt again with site/katex-commands.mjs"
+
+
 def test_the_most_fixed_form_wins(tmp_path):
     from mhb.diag import Diags
     from mhb.notation import load_registry

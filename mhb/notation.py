@@ -44,6 +44,7 @@ What the check reports (`clashes`):
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 from dataclasses import dataclass, field
@@ -51,6 +52,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from .md import _FENCE, _flip, label_id
+from .paths import asset
 
 _HEADER = re.compile(r"^\|\s*Symbol\s*\|\s*Meaning\s*\|\s*Section\s*\|\s*$")
 _HEADER3 = re.compile(r"^\|(?:[^|\n]*\|){3}\s*$")
@@ -647,8 +649,10 @@ def appendix(rows: list[Row], shared: list[Row] | None, inline, link, s) -> str:
 # an argument instead, as `\operatorname{rank} .` or `\mathbf{.}`: a macro then takes one argument for each dot, and
 # a symbol of a table such as $\mathbf{v}$ matches the general form. `macro` is the command that the text writes;
 # the build replaces it by `latex` in the Markdown, so that the PDF and the MathML of the EPUB both show the same
-# thing. A macro that is a command of LaTeX (`\le` for `\le`) or the symbol as the text writes it (`\{ \}` for
-# `\{ . \}`) only names the symbol. A scope of `local` is a volume code or a chapter (CODE/NN-folder), where the
+# thing. A macro that is a command of LaTeX (`\le` for `\le`), the symbol as the text writes it (`\{ \}` for
+# `\{ . \}`), or a command inside the LaTeX (`\leftarrow` for `. \leftarrow .`) only names the symbol. A command that
+# LaTeX or KaTeX knows (site/katex-commands.txt) with another body is a fault (S003): the build would change it in
+# every book. A scope of `local` is a volume code or a chapter (CODE/NN-folder), where the
 # symbol has another meaning: a plain letter often does. The file is this list, or a map whose key `symbols` holds it.
 REG_FIELDS = {"latex", "macro", "args", "meaning", "concept", "volume", "local"}
 _MACRO = re.compile(r"^\\[A-Za-z]+$")
@@ -676,6 +680,20 @@ def _fits(parts: list[str], sym: str) -> bool:
         return False
     rest, dot = sym[len(parts[0]):], parts[1]
     return any(_paired(rest[:k], dot == "{.}") and _fits(parts[2:], rest[k:]) for k in range(1, len(rest) + 1))
+
+
+@functools.cache
+def known_commands() -> dict[str, str]:
+    """The commands that KaTeX knows (site/katex-commands.txt, from the KaTeX of the site), each with its body when
+    KaTeX defines it as a plain macro, else "". KaTeX takes the math commands of LaTeX and of amsmath, so this is also
+    the list of LaTeX for the registry."""
+    out = {}
+    with open(asset("site", "katex-commands.txt"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("\\"):
+                name, _, body = line.rstrip("\n").partition("\t")
+                out[name] = body
+    return out
 
 
 _SCOPE = re.compile(r"^[A-Z][0-9]+(?:/[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)?$")
@@ -706,11 +724,35 @@ class Symbol:
         return self.local.get(chapter_key) or self.local.get(volume) or self.meaning
 
     @property
+    def names(self) -> bool:
+        """The macro only names the symbol: it is the LaTeX itself (`\\le` for `\\le`), the LaTeX without its dots
+        (`\\{ \\}` for `\\{ . \\}`, `\\mathbf` for `\\mathbf{.}`), or a command that the LaTeX holds (`\\leftarrow` for
+        `. \\leftarrow .`, `\\Pr` for `\\Pr[.]`). A replacement by `latex` would put the macro back in each time."""
+        m = norm_math(self.macro)
+        if m in (norm_math(self.latex), norm_math(_DOT.sub("", self.latex))):
+            return True
+        at = self.latex.find(self.macro) if self.macro else -1
+        while at >= 0:
+            end = at + len(self.macro)
+            if not self.latex[end:end + 1].isalpha():
+                return True
+            at = self.latex.find(self.macro, at + 1)
+        return False
+
+    @property
+    def clash(self) -> bool:
+        """The macro is a command that LaTeX or KaTeX knows, and the registry gives it another body: `\\deg` for
+        `\\operatorname{degree}`. The same body, as `\\N` for `\\mathbb{N}` in KaTeX, is no clash."""
+        if not _MACRO.match(self.macro) or self.names or self.macro not in known_commands():
+            return False
+        body = known_commands()[self.macro]
+        return not body or norm_math(body) != norm_math(self.latex)
+
+    @property
     def defines(self) -> bool:
-        """The macro is a command of its own, which the build replaces by `latex`. A macro that is a command of
-        LaTeX, as `\\le` for `\\le`, or the way the text writes the symbol, as `\\{ \\}` for `\\{ . \\}`, only names
-        the symbol."""
-        return bool(_MACRO.match(self.macro)) and norm_math(self.macro) != norm_math(self.latex)
+        """The macro is a command of its own, which the build replaces by `latex` in every book. A macro that only
+        names the symbol (see `names`), or a known command with another body (S003, see `clash`), defines nothing."""
+        return bool(_MACRO.match(self.macro)) and not self.names and not self.clash
 
     def newcommand(self) -> str:
         n = f"[{self.args}]" if self.args else ""
@@ -855,6 +897,11 @@ def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diag
         if s.macro and not _MACRO.match(s.macro) and norm_math(s.macro) != norm_math(s.latex.replace(".", "")):
             bad(f"the macro {s.macro} must be a backslash and letters, or the symbol as the text writes it")
             s.macro = ""
+        if s.clash:
+            bad(f"the macro {s.macro} is a command of LaTeX or KaTeX, and the registry gives it another body; the "
+                f"build would put {s.latex} for each {s.macro} of every book. Give the symbol a macro of its own, or "
+                f"write the LaTeX with the command in it (as `. \\leftarrow .` for \\leftarrow), so that the macro "
+                f"only names the symbol")
         args = d.get("args") or 0
         if not isinstance(args, int) or isinstance(args, bool) or not 0 <= args <= 9:
             bad("`args` must be a number from 0 to 9")
