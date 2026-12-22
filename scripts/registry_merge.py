@@ -92,8 +92,13 @@ def parse(text: str, where: str) -> tuple[list[str], dict[str, tuple[list[str], 
             i += 1
             continue
         j = i + 1
-        while j < len(lines) and lines[j].startswith("    "):
-            j += 1
+        while True:
+            k = j                                                   # a comment inside an entry is part of it
+            while k < len(lines) and lines[k].startswith("  #"):
+                k += 1
+            if k == len(lines) or not lines[k].startswith("    "):
+                break
+            j = k + 1
         entry = pieces(lines[i:j])
         latex = str(entry["latex"][1]["latex"])
         if latex in out:
@@ -104,6 +109,11 @@ def parse(text: str, where: str) -> tuple[list[str], dict[str, tuple[list[str], 
         out[latex] = (pending, entry)
         pending, i = [], j
     data = yaml.safe_load(text)["symbols"]
+    for d in data:
+        got = {f for f in out[str(d["latex"])][1] if not f.startswith("local ")}
+        got |= {f"local {x['scope']}" for x in d.get("local") or []}
+        if got != set(out[str(d["latex"])][1]) or set(d) - {"local"} - got:
+            raise Stop(f"{where}: a part of the symbol {d['latex']} was not read")
     if [str(d["latex"]) for d in data] != list(out):
         raise Stop(f"{where}: the layout of the registry is not the usual one")
     return head, out, pending

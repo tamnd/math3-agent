@@ -85,6 +85,21 @@ def test_two_meanings_stop_the_merge(a, b):
         rm.merge(BASE, a, b)
 
 
+BELOW = BASE.replace("    volume: G4\n", "    volume: G4\n  # G4 Differential Geometry, Chapter 7\n")
+
+
+def test_local_below_a_comment():
+    """A `local:` block below a two-space comment is part of its entry: a merge keeps it and --check sees its loss."""
+    scope = "      - scope: C8/06-b\n        meaning: an angle\n"
+    assert "local N1/01-a" in rm.parse(BELOW, "x")[1][r"\gamma"][1]
+    assert rm.merge(BELOW, BELOW, BELOW) == BELOW
+    assert rm.merge(BELOW, BELOW, BELOW + scope) == BELOW + scope
+    got = syms(rm.merge(BELOW, BELOW + scope, BELOW.replace("a curve", "a path")))[r"\gamma"]
+    assert got["meaning"] == "a path" and [x["scope"] for x in got["local"]] == ["N1/01-a", "C8/06-b"]
+    gone = rm.lost(rm.parse(BELOW, "x")[1], rm.parse(BELOW[:BELOW.index("    local:")], "x")[1])
+    assert gone == [r"local N1/01-a of the symbol \gamma"]
+
+
 def test_symbol_twice_stops():
     with pytest.raises(rm.Stop, match="comes twice"):
         rm.parse(OURS + R, "x")

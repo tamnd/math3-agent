@@ -13,6 +13,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Fixed
 
 - mhb sets `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` and `MKL_NUM_THREADS` to 1 when the environment does not have them, so the figure programs run with one BLAS thread, also in the worker processes of `mhb figs`. A value of the user wins. numpy started one thread per core, and on a host with a high load these threads waited for each other: in `mhb check --volume C5 --lang vi` one SVD of `c5-mcp-als` took 12 s and not 0.06 s, and the check was not finished after 50 minutes (#92).
+- `scripts/registry_merge.py` reads a `local:` block that stands below a two-space comment inside an entry, as that of `c_{.}(.)` of D2. Before, the entry ended at the comment, so a merge dropped the block and `--check` did not see it. The script now also stops when it did not read a part of an entry.
 
 ## [0.2.45] - 2026-12-20
 
