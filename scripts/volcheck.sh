@@ -1,7 +1,8 @@
 #!/bin/bash
 # The full `mhb check` of one volume at a pushed branch or commit of math3-handbook, on a shared check host.
-# It waits for a slot, makes its own checkout from one shared bare clone, writes a log for each language, and
-# removes the checkout again. Each result line also goes to $MATH3_ROOT/chk/logs/results.txt.
+# It waits for a slot, takes a checkout of a small pool (all from one shared bare clone), writes a log for each
+# language, and gives the checkout back. A checkout stays on the disk for the next check, which then writes only the
+# files that differ. Each result line also goes to $MATH3_ROOT/chk/logs/results.txt.
 usage() {
   cat <<'EOF'
 Usage: scripts/volcheck.sh REF VOLUME [en|vi|both] [TIMEOUT_SECONDS]
@@ -22,24 +23,25 @@ checkout failed.
 It needs bash, git, flock and timeout, as on a Linux host.
 
 Environment:
-  MATH3_ROOT   the work folder (default $HOME/math3): chk/hb.git, chk/wt/ and chk/logs/ go there
+  MATH3_ROOT   the work folder (default $HOME/math3): chk/hb.git, chk/pool/, chk/wt/ and chk/logs/ go there
   MHB          the mhb to run (default: mhb on PATH)
   MHBSLOT      the slot command that runs its arguments in a shared slot (default: mhbslot when it is on
                PATH, else none); MHBSLOTS is passed to it (default 4)
-  MIN_FREE_GB  the free disk that a check needs before it starts (default 6; a checkout is about 1 GB)
+  MIN_FREE_GB  the free disk that a check needs before it starts (default 6; a checkout is about 1 GB, and
+               the pool keeps one for each check that ran at the same time)
   HANDBOOK_URL the repository (default https://github.com/tamnd/math3-handbook.git)
 EOF
 }
 case "${1:-}" in -h|--help|"") usage; [ -n "${1:-}" ]; exit $?;; esac
 set -u
 ref=${1:?ref}; vol=${2:?volume}; lang=${3:-both}; lim=${4:-5400}
-R=${MATH3_ROOT:-$HOME/math3}; G=$R/chk/hb.git; mkdir -p "$R/chk/logs" "$R/chk/wt"
+R=${MATH3_ROOT:-$HOME/math3}; G=$R/chk/hb.git; mkdir -p "$R/chk/logs" "$R/chk/wt" "$R/chk/pool"
 MHB=${MHB:-mhb}; URL=${HANDBOOK_URL:-https://github.com/tamnd/math3-handbook.git}
 export MHBSLOTS=${MHBSLOTS:-4}
 
 # stdout is often an ssh connection that can go away. Then a write to it must not stop the run.
 trap '' HUP PIPE
-sha=-; log=""; cur=""; pid=""; W=""; start=""
+sha=-; log=""; cur=""; pid=""; W=""; C=""; start=""
 say() { printf '%s\n' "$*" 2>/dev/null; }
 # The RESULT line goes to the files first and to stdout last, so a closed stdout cannot lose it.
 result() {
@@ -58,7 +60,8 @@ finish() {
   [ -n "$pid" ] && { kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
   [ -n "$cur" ] && result "$cur" "$rc" stopped
   if [ -n "$start" ] && [ -e "$start" ]; then rm -f "$start"; result "$lang" "$rc" "not started"; fi
-  if [ -n "$W" ]; then cd / && rm -rf "$W" "$W.cache"; git -C "$G" worktree prune; fi
+  # The checkout stays in the pool. Its lock (fd 8) goes with this process.
+  if [ -n "$C" ]; then cd / && rm -rf "$C"; fi
   exit "$rc"
 }
 trap finish EXIT
@@ -85,8 +88,28 @@ if [ ! -d "$G" ]; then
 fi
 git -C "$G" config gc.auto 0; git -C "$G" config maintenance.auto false
 sub git -C "$G" fetch -q origin "+$ref" || { result "$lang" 2 "fetch failed"; exit 2; }
-sha=$(git -C "$G" rev-parse FETCH_HEAD); id=$vol-${sha:0:9}-$$; W=$R/chk/wt/$id
-git -C "$G" worktree add -q --detach "$W" "$sha" || { result "$lang" 2 "checkout failed"; exit 2; }
+sha=$(git -C "$G" rev-parse FETCH_HEAD); id=$vol-${sha:0:9}-$$; C=$R/chk/wt/$id.cache
+# The first free checkout of the pool. Its lock is held to the end of the run.
+n=1
+while :; do
+  exec 8>"$R/chk/pool/$n.lock"
+  flock -n 8 && break
+  n=$((n + 1))
+done
+W=$R/chk/pool/hb-$n
+# Brings the checkout to the commit: git writes only the files that differ. A run that was killed can leave the
+# index locked; nobody else works in this checkout, so the lock is old.
+reuse() {
+  local d
+  [ -e "$W/.git" ] && d=$(git -C "$W" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  rm -f "$d/index.lock"
+  sub git -C "$W" checkout -q --force --detach "$sha" && sub git -C "$W" clean -qffdx &&
+    [ "$(git -C "$W" rev-parse HEAD)" = "$sha" ] && [ -z "$(git -C "$W" status --porcelain)" ]
+}
+if ! reuse; then
+  rm -rf "$W"; git -C "$G" worktree prune
+  sub git -C "$G" worktree add -q --detach "$W" "$sha" || { result "$lang" 2 "checkout failed"; exit 2; }
+fi
 flock -u 9; exec 9>&-
 cd "$W" || { result "$lang" 2 "checkout failed"; exit 2; }
 bad=0
@@ -95,7 +118,7 @@ for l in $lang; do
   log=$R/chk/logs/$id-$l.log; x=""; [ "$l" = vi ] && x="--lang vi"
   say "log: $log"; cur=$l
   # shellcheck disable=SC2086
-  sub env XDG_CACHE_HOME="$W.cache" timeout "$lim" "$MHB" check --root . --volume "$vol" --no-web $x > "$log" 2>&1
+  sub env XDG_CACHE_HOME="$C" timeout "$lim" "$MHB" check --root . --volume "$vol" --no-web $x > "$log" 2>&1
   rc=$?
   tail -4 "$log" 2>/dev/null; result "$l" "$rc"
   [ "$rc" = 0 ] || bad=1
