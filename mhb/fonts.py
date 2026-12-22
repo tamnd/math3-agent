@@ -21,6 +21,13 @@ CHAIN = [("F", "LibertinusSerif-Regular.otf"), ("A", "LibertinusMath-Regular.otf
          ("C", "STIXTwoMath-Regular.otf"), ("D", "FreeSerif.otf"), ("E", "FandolSong-Regular.otf"),
          ("G", "UnBatang.ttf"), ("H", "DejaVuSans.ttf")]
 
+# letters that no font of the chain has, with LaTeX that draws a glyph of the same look. Mathlib writes the orthogonal
+# complement Kᗮ with U+15EE (CANADIAN SYLLABICS CARRIER P): a raised up tack ⊥ in one cell of the mono font.
+# The PDF outline keeps the letter.
+LOOKALIKE = {
+    "ᗮ": r"\texorpdfstring{\makebox[\fontcharwd\font77][l]{\textsuperscript{\mhbfbB{}⊥}}}{ᗮ}",
+}
+
 
 def _cache_dirs():
     """The folders where tectonic keeps the files of its bundle. On Linux it follows $XDG_CACHE_HOME, and
@@ -132,6 +139,9 @@ class Fallback:
             return seg
         buf = []
         for c in seg:
+            if c in LOOKALIKE:
+                buf.append(LOOKALIKE[c])
+                continue
             L = self.letter(c) if ord(c) >= 128 else None
             buf.append(f"\\mhbfb{{{L}}}{{{c}}}" if L else c)
         return "".join(buf)

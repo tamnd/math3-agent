@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 from PIL import Image
 
@@ -70,3 +71,18 @@ def test_no_fixed_word_in_the_style():
         sty = f.read()
     for word in ("Contents", "Figure", "Volume", "Proof", "Exercise"):
         assert f"{{{word}}}" not in sty
+
+
+def test_the_mathlib_orthogonal_complement_is_drawn_and_not_missing():
+    """No font of the chain has U+15EE, which Mathlib writes for the orthogonal complement (`Kᗮ`, issue #89). The
+    PDF draws a raised ⊥ in one cell of the mono font. In a code listing a space after a control word is printed,
+    so the LaTeX has none, and the backquote is active there, so the width of M is asked by its number."""
+    from mhb import fonts
+    fb = fonts.Fallback.__new__(fonts.Fallback)
+    fb.common, fb.memo, fb.missing = set(), {}, {}
+    out = fb.apply(r"\texttt{Kᗮ} and \NormalTok{y ∈ Kᗮ :=} and \(K^\perp\)")
+    assert "ᗮ" not in out.replace("}{ᗮ}", "")
+    assert out.count(r"\textsuperscript{\mhbfbB{}⊥}") == 2
+    assert "ᗮ" not in fb.missing
+    tex = fonts.LOOKALIKE["ᗮ"]
+    assert "`" not in tex and not re.search(r"\\[A-Za-z]+ ", tex)
