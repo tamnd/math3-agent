@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -539,3 +540,33 @@ def test_the_redirects_of_the_old_pages(split_site):
     assert len(rules) == 2 * (1 + (split_site / "vi" / "read").is_dir())
     assert reader.redirects(["/read/", "/vi/read/"]).count("\n/vi/read/:code/:chapter/") == 2
 
+
+def test_a_negated_sign_is_one_letter(tmp_path):
+    """The slash of KaTeX stood beside the narrow = of the text font on every page (seen on 2026-12-23): the page
+    gets the letter of the text font, in a subscript too, or both parts come from the font of the slash."""
+    from mhb import texcheck, website
+    d = texcheck.node_dir()
+    if not shutil.which("node") or not os.path.isdir(os.path.join(d, "node_modules", "katex")):
+        pytest.skip("needs node and the KaTeX of the site")
+    prog = tmp_path / "t.mjs"
+    prog.write_text(f"""import {{ createRequire }} from "node:module";
+import {{ render }} from {json.dumps(str(website.tool("texrender.mjs")))};
+const katex = createRequire({json.dumps(os.path.join(d, "package.json"))})("katex");
+const tex = ["a \\\\ne b", "x_{{i \\\\neq j}}", "a \\\\notin B", "x_{{i \\\\notin B}}", "a \\\\not\\\\equiv b",
+             "a \\\\not&lt; b", "A \\\\not\\\\cong B"];
+console.log(JSON.stringify(tex.map((t) => render(katex, t, false).split('class="katex-html"')[1])));
+""")
+    r = subprocess.run(["node", str(prog)], capture_output=True, text=True, check=True)
+    got = json.loads(r.stdout)
+    for h, sign in zip(got, "≠≠∉∉≢≮", strict=False):
+        assert sign in h and "lap" not in h
+    assert 'class="mrel mainrm">≅' in got[6] and "rlap" in got[6]
+
+
+def test_the_description_of_a_figure_keeps_its_formulas():
+    from mhb.reader import describe
+    fig = ('<img src="a.svg" data-fig="a" alt="The map  near .">\n<figcaption><span class="fig-n">Figure 2.1.</span> '
+           'The map <span class="tex">z \\mapsto z^3</span> near <span class="tex">0</span>, if '
+           '<span class="tex">|z| &lt; 1</span>.</figcaption>')
+    assert 'alt="The map z ↦ z³ near 0, if |z| &lt; 1."' in describe(fig)
+    assert describe(fig).count("<figcaption>") == 1

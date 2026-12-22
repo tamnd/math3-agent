@@ -54,6 +54,7 @@ from . import cover as covers
 from .content import Chapter, Volume
 from .md import label_id
 from .paths import asset
+from .textmath import tex_text
 from .util import shelf_hue
 
 SITE_URL = "https://math3.tamnd.com"
@@ -495,10 +496,13 @@ def plain(s: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(s)).strip()
 
 
-def tex_text(t: str) -> str:
-    t = re.sub(r"\\(?:mathbb|mathbf|mathrm|mathit|operatorname|text|mathcal)\{([^{}]*)\}", r"\1", t)
-    t = re.sub(r"\\([A-Za-z]+)", r"\1", t)
-    return t.replace("{", "").replace("}", "").replace("\\", "")
+def describe(text: str) -> str:
+    """The alternative text of each figure: its caption without the number, with the formulas as plain text."""
+    def one(m: re.Match) -> str:
+        cap = re.sub(r'<span class="fig-n">.*?</span>', "", m.group(3), flags=re.S)
+        return f"{m.group(1)}{html.escape(plain(cap))}{m.group(2)}{m.group(3)}"
+    return re.sub(r'(<img [^>]*data-fig="[^"]+" alt=")[^"]*("[^>]*>\s*<figcaption>)(.*?)(?=</figcaption>)', one, text,
+                  flags=re.S)
 
 
 def shift(text: str, by: int) -> str:
@@ -834,6 +838,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     limit = inline_max()
     for pg in pages:
         # the link to the program of each figure goes into its caption first, while each figure is still an <img>
+        pg.html = describe(pg.html)
         pg.html = re.sub(r'(<img [^>]*data-fig="([^"]+)"[^>]*>\s*<figcaption>)(.*?)(</figcaption>)',
                          lambda m: (f'{m.group(1)}{m.group(3)} <a class="fig-src" '
                                     f'href="{SOURCE_URL}figs/{v.code}/{m.group(2)}.py">{s("site.source")}</a>'
