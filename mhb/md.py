@@ -1183,8 +1183,14 @@ class Converter:
             self.fault(i, "S004", f"the width {width} of a figure must be a number from 0.1 to 1")
             w = 0.8
         word = self.s("kind.figure")
+        alt = ""
+        if prog and not self.collect:   # the alt of the record, of the sidecar in a translated book; else the caption
+            from .figs import figure_alt
+            folder = self.fig_variant[1:] if self.fig_variant and self.text_lang != "en" else ""
+            alt = figure_alt(self.root, self.volume.code, prog, folder)
+            alt = alt.replace("&", "&amp;").replace('"', "&quot;").replace("$", "&#36;")   # $: no math for notation
         self._emit(f"{o.close} {{#{o.anchor} .mhbfig num=\"{num}\" word=\"{word}\" pdf=\"{pdf}\" svg=\"{svg}\" "
-                   f"name=\"{prog}\" width=\"{w:g}\"}}")
+                   f"name=\"{prog}\" width=\"{w:g}\"" + (f" alt=\"{alt}\"" if alt else "") + "}")
 
     def _box(self, o: _Open, kind: str, title: str):
         k = KINDS[kind]

@@ -632,8 +632,10 @@ def inline_max() -> int:
 def inline_svg(svg: str, prefix: str, alt: str, name: str, size: tuple[int, int] | None) -> str:
     """The picture as an <svg> element for the page. Each id of the picture gets `prefix`, and so does each
     reference to it (url(#id), href="#id" and xlink:href="#id"), so that the ids of two pictures on a page never
-    clash. The alt text of the figure becomes the <title> of the picture (role="img"); a <title> or a <desc> of its
-    own stays. The width and height are in CSS pixels, and the viewBox keeps the shape when the CSS scales it."""
+    clash. The alt text of the figure (escaped for an attribute) is the aria-label of the picture (role="img"), and
+    the picture gets no <title>, since a browser shows a <title> as a tooltip; a <title> or a <desc> of its own stays,
+    and with no alt its own <title> names it. The width and height are in CSS pixels, and the viewBox keeps the shape
+    when the CSS scales it."""
     svg = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", svg)
     svg = re.sub(r"<!DOCTYPE[^>]*>\s*", "", svg)
     svg = re.sub(r"<!--.*?-->", "", svg, flags=re.S).strip()
@@ -657,13 +659,11 @@ def inline_svg(svg: str, prefix: str, alt: str, name: str, size: tuple[int, int]
     dims = f' width="{size[0]}" height="{size[1]}"' if size else ""
     rest = svg[m.end():]
     own = re.match(r'\s*<title\b[^>]*\sid="([^"]+)"', rest)
-    if own:
-        label = own.group(1)
+    if own and not alt:
+        name_it = f'aria-labelledby="{own.group(1)}"'
     else:
-        label = f"{prefix}title"
-        rest = f'<title id="{label}">{alt or html.escape(name)}</title>' + rest
-    return (f'<svg{attrs}{dims} class="fig-img" role="img" aria-labelledby="{label}" data-fig="{name}">'
-            + rest)
+        name_it = f'aria-label="{alt or html.escape(name)}"'
+    return f'<svg{attrs}{dims} class="fig-img" role="img" {name_it} data-fig="{name}">' + rest
 
 
 def figure_file(book, v: Volume, name: str, variant: str = "") -> str | None:
