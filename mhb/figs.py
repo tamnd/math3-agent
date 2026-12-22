@@ -1031,6 +1031,29 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     return drawn, failed
 
 
+_HEADS: dict[tuple, dict | None] = {}
+
+
+def _head_record(path: str) -> dict | None:
+    """read_record, once for each version of the file, and from the first 64 KB of an SVG, where the record stands
+    after the <svg> tag: each build reads the record of each figure of the book."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (path, st.st_mtime_ns, st.st_size)
+    if key not in _HEADS:
+        rec = None
+        if path.endswith(".svg"):
+            with contextlib.suppress(OSError, ValueError):
+                m = re.search(r'<metadata id="' + META + r'">([^<]*)</metadata>',
+                              open(path, encoding="utf-8").read(65536))
+                if m:
+                    rec = json.loads(m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+        _HEADS[key] = rec if rec is not None else read_record(path)
+    return _HEADS[key]
+
+
 def figure_alt(root: str, code: str, name: str, folder: str = "") -> str:
     """The alt text of a figure for its readers (the pages and the EPUB): the alt of the record of the picture beside
     the program, figs/<code>/<name>.svg (or .png). With the folder of a language, the alt of the map `alt:` of its
@@ -1038,7 +1061,7 @@ def figure_alt(root: str, code: str, name: str, folder: str = "") -> str:
     from .figlib import i18n
 
     base = os.path.join(root, "figs", code, name)
-    rec = next((r for r in (read_record(base + e) for e in (".svg", ".png") if os.path.exists(base + e)) if r), {})
+    rec = next((r for r in (_head_record(base + e) for e in (".svg", ".png") if os.path.exists(base + e)) if r), {})
     alt = i18n.norm(rec.get("alt", "") or "")
     src = rec.get("source", "")
     if folder and isinstance(src, str) and src.endswith(".py"):
