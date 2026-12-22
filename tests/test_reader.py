@@ -555,6 +555,7 @@ def test_a_title_with_a_plain_star_keeps_its_heading(tmp_path, web, monkeypatch)
     assert _p001(root) == []
     monkeypatch.setattr(md, "escape_title", lambda s: s)
     monkeypatch.setenv("MHB_WEB_DIR", str(tmp_path / "web-store-2"))
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")      # the source is the same: only the converter changed
     found = _p001(root)
     assert [(d.path, d.level) for d in found] == [(rel, "fault")]
     assert "prints its attributes" in found[0].msg and "C\\*-algebras" in found[0].hint
