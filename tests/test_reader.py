@@ -666,8 +666,10 @@ console.log(JSON.stringify(tex.map((t) => render(katex, t, false).split('class="
 
 def test_the_description_of_a_figure_keeps_its_formulas():
     from mhb.reader import describe
-    fig = ('<img src="a.svg" data-fig="a" alt="The map  near .">\n<figcaption><span class="fig-n">Figure 2.1.</span> '
+    fig = ('<img src="a.svg" data-fig="a" alt="">\n<figcaption><span class="fig-n">Figure 2.1.</span> '
            'The map <span class="tex">z \\mapsto z^3</span> near <span class="tex">0</span>, if '
            '<span class="tex">|z| &lt; 1</span>.</figcaption>')
     assert 'alt="The map z ↦ z³ near 0, if |z| &lt; 1."' in describe(fig)
     assert describe(fig).count("<figcaption>") == 1
+    kept = fig.replace('alt=""', 'alt="Three dots &amp; a line."')        # the alt of the record stays
+    assert describe(kept) == kept

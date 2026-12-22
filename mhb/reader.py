@@ -509,11 +509,12 @@ def plain(s: str) -> str:
 
 
 def describe(text: str) -> str:
-    """The alternative text of each figure: its caption without the number, with the formulas as plain text."""
+    """The alternative text of each figure whose record has no alt (filters/site.lua leaves it empty): its caption
+    without the number, with the formulas as plain text. An alt of the record or of a sidecar stays."""
     def one(m: re.Match) -> str:
         cap = re.sub(r'<span class="fig-n">.*?</span>', "", m.group(3), flags=re.S)
         return f"{m.group(1)}{html.escape(plain(cap))}{m.group(2)}{m.group(3)}"
-    return re.sub(r'(<img [^>]*data-fig="[^"]+" alt=")[^"]*("[^>]*>\s*<figcaption>)(.*?)(?=</figcaption>)', one, text,
+    return re.sub(r'(<img [^>]*data-fig="[^"]+" alt=")("[^>]*>\s*<figcaption>)(.*?)(?=</figcaption>)', one, text,
                   flags=re.S)
 
 

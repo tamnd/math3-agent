@@ -133,8 +133,8 @@ local function figure(el)
   local width = tonumber(a["width"] or "0.8") or 0.8
   local w = math.max(1, math.min(10, math.floor(width * 10 + 0.5))) * 10
   local cap = blocks_inlines(el.content)
-  local alt = a["alt"] or ""            -- the alt of the record of the figure (md.py), else the caption
-  if alt == "" then alt = pandoc.utils.stringify(cap) end
+  -- the alt of the record of the figure (md.py); with none, reader.describe() writes the caption with its formulas
+  local alt = a["alt"] or ""
   local out = {
     pandoc.RawBlock("html", '<figure id="' .. el.identifier .. '" class="fig fig-w' .. w .. '">'),
     pandoc.RawBlock("html", '<img src="' .. esc(a["svg"] or "") .. '" data-fig="' .. esc(a["name"] or "") ..
