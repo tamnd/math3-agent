@@ -367,6 +367,7 @@ The default is no `--remote`: the books build on the Mac. A measure on 2026-12-1
 | `scripts/registry_merge.py` | The merge of notation/registry.yaml of the handbook, entry by entry: run `uv run python scripts/registry_merge.py HANDBOOK` at a conflict in the registry, then `git add notation/registry.yaml`; with `--check` it says what a merge lost against main |
 | `scripts/roadmap_status.py` | The `status` of each volume in the roadmap of the handbook, from the chapters on disk and in the latest release: run `uv run python scripts/roadmap_status.py HANDBOOK --write` after a volume starts or is complete, and after a release |
 | `scripts/tabcheck.py` | The tables of symbols of every volume against notation/registry.yaml, and labels that two volumes define: run `uv run python scripts/tabcheck.py HANDBOOK` on a full checkout before the full check, when a branch adds a symbol, a label or a folder |
+| `scripts/overfull.py` | The boxes that are too wide in the books of a build, from the logs of TeX, with the source line of each one |
 | `scripts/termcheck.py` | The bold terms of one translated chapter against the concept registry, with the forms of the language, as `mhb check` reads them (I002) |
 | `scripts/tiekind.py` | The kinds of the Lean ties in a checkout of math3-lean, from the source and before its build, as `mhb check` matches them to the kinds of the labels (L002): run `uv run python scripts/tiekind.py LEAN_ROOT [PATH ...]` before each merge of Lean ties |
 | `.github/` | The workflow, Dependabot and the pull request template |
