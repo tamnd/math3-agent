@@ -2,7 +2,7 @@
 
 import os
 
-__version__ = "0.2.45"
+__version__ = "0.2.46"
 
 # One BLAS thread, unless the user asks for another number. The figure programs run inside mhb and in the worker
 # processes that it starts, and numpy reads these variables once, when it is imported, so they are set here, before

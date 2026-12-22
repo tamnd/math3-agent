@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.46] - 2026-12-23
+
 ### Added
 
 - `mhb check` gives F008, a warning, for a picture of a figure with a decorator, in English or in a language, whose record has no alt. The hint tells you to run `mhb figs` when the decorator has an alt, and to give the decorator an `alt=` when it has none. A `tikz()` or `draw()` program has no place for an alt and gives no F008. The tables of docs/quality.md of the handbook get the new row with `mhb rules` (#86).
@@ -697,7 +699,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.45...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.46...HEAD
+
+[0.2.46]: https://github.com/tamnd/math3-agent/compare/v0.2.45...v0.2.46
 
 [0.2.45]: https://github.com/tamnd/math3-agent/compare/v0.2.44...v0.2.45
 
