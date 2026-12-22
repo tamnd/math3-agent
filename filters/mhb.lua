@@ -208,6 +208,8 @@ end
 function Span(el)
   if is_latex and has(el, "html-only") then return {} end
   local cmd = el.attributes["latex-cmd"]
+  -- the head of an algorithm (md.py): \mhbalgohead keeps it with the top of its box (tex/math3.sty)
+  if cmd == "mhbsthead" and has(el, "algohead") then cmd = "mhbalgohead" end
   if is_latex and cmd then
     local out = { pandoc.RawInline("latex", "\\" .. cmd .. "{") }
     for _, x in ipairs(el.content) do table.insert(out, x) end

@@ -1168,8 +1168,9 @@ class Converter:
         text = self._head_text(self.s(f'kind.{o.kind}'), num, name, i)
         head = f"[{text}]{{latex-cmd=\"mhbsthead\"}}"
         if o.kind == "algorithm":
-            # the anchor goes inside the head: the PDF keeps the head, its anchor and the box together (\mhbalgohead)
-            self._emit(f"[[]{{#{o.anchor}}}{text}]{{latex-cmd=\"mhbalgohead\"}}")
+            # the anchor goes inside the head: the PDF keeps the head, its anchor and the box together (\mhbalgohead,
+            # from the class algohead in filters/mhb.lua; filters/site.lua reads it as any \mhbsthead)
+            self._emit(f"[[]{{#{o.anchor}}}{text}]{{.algohead latex-cmd=\"mhbsthead\"}}")
             self._emit("")
             return
         self._emit(f"{o.close} {{#{o.anchor} .stmt .{o.kind} latex-env=\"{k.env}\"}}")

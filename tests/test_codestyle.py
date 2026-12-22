@@ -178,9 +178,11 @@ def test_the_head_of_an_algorithm_is_kept_with_the_lines_of_its_box_that_do_not_
             body += "Some steps.\n"
         else:
             body += "```go\n" + "\n".join(f"x{i} := {i}" for i in range(code_lines)) + "\n```\n"
-        return '[[]{#alg-x}Algorithm 1.1 (X).]{latex-cmd="mhbalgohead"}\n\n' + body + "::::\n"
+        return '[[]{#alg-x}Algorithm 1.1 (X).]{.algohead latex-cmd="mhbsthead"}\n\n' + body + "::::\n"
 
-    assert r"\begin{mhbalgo}[3]" in latex.pandoc_latex(algo(2))
+    tex = latex.pandoc_latex(algo(2))
+    assert r"\mhbalgohead{\phantomsection\label{alg-x}Algorithm 1.1 (X).}" in tex
+    assert r"\begin{mhbalgo}[3]" in tex
     assert r"\begin{mhbalgo}[2]" in latex.pandoc_latex(algo(2, src=False))
     kept = codestyle.LINES_KEPT
     assert rf"\begin{{mhbalgo}}[{kept + 1}]" in latex.pandoc_latex(algo(kept))
