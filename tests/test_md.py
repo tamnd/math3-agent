@@ -45,7 +45,7 @@ def test_blocks_get_numbers_and_heads(handbook):
     assert '[Definition 1.1 (Set).]{latex-cmd="mhbsthead"} A set is' in md
     assert '::: {#thm-three .stmt .theorem latex-env="mhbthm"}' in md
     assert "[Theorem 1.2 (Three dots).]" in md
-    assert "[Algorithm 1.3 (Count).]" in md and "[Example 1.4.]" in md
+    assert '[[]{#alg-count}Algorithm 1.3 (Count).]{.algohead latex-cmd="mhbsthead"}' in md and "[Example 1.4.]" in md
     assert '::: {#fig-dots .mhbfig num="1.1" word="Figure"' in md and 'width="0.5"' in md
     assert "[]{#eq-sum}\n$$\n1 + 1 + 1 = 3\n\\tag{1.1}$$" in md
     assert "Count them one by one. [∎]{.qed" in md
