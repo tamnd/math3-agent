@@ -289,3 +289,10 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("MHB_PACK", raising=False)
     monkeypatch.delenv("MHB_KATEX", raising=False)
+    # P003 with no npm ci: a KaTeX that renders each formula. The tests of P003 set their own, or none.
+    from mhb import texcheck
+    node = tmp_path_factory.mktemp("node")
+    (node / "node_modules" / "katex").mkdir(parents=True)
+    (node / "node_modules" / "katex" / "package.json").write_text('{"version": "0.19.1"}')
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: str(node))
+    monkeypatch.setattr(texcheck, "render", lambda items, d: [""] * len(items))

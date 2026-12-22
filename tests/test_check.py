@@ -289,12 +289,12 @@ def test_the_list_of_katex_commands_is_the_katex_of_the_site():
     import subprocess
 
     from mhb.paths import asset
-    from mhb.texcheck import katex_dir
+    from mhb.texcheck import node_dir
     have = open(asset("site", "katex-commands.txt"), encoding="utf-8").read()
     assert "\\leftarrow\n" in have and "\\Pr\n" in have and "\\N\t\\mathbb{N}\n" in have and "\n\\C\n" not in have
-    d = katex_dir() if shutil.which("node") else None
-    if d is None:
-        pytest.skip("needs node and the KaTeX of the site")
+    d = node_dir()
+    if not shutil.which("node") or not os.path.isdir(os.path.join(d, "node_modules", "katex")):
+        pytest.skip("needs node and the KaTeX of the site, installed before (no npm in the tests)")
     out = subprocess.run(["node", asset("site", "katex-commands.mjs")], capture_output=True, text=True, check=True,
                          env={**os.environ, "MHB_NODE_DIR": d}).stdout
     assert out == have, "make site/katex-commands.txt again with site/katex-commands.mjs"

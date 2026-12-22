@@ -48,6 +48,7 @@ class Formula:
     plain: bool         # a page whose language is not English
     page: str           # the page, relative to the reader
     source: str         # the source of the page, relative to the handbook ("" when the page has none)
+    line: int = 0       # the line of the formula in `source`, when it comes from the source file itself
 
     def key(self, salt: str) -> str:
         return hashlib.sha256(f"{salt}\0{int(self.display)}{int(self.plain)}\0{self.tex}".encode()).hexdigest()[:24]
@@ -138,6 +139,8 @@ def where(root: str, f: Formula) -> tuple[str, int]:
     summary are on the chapter page), at the first line that has the start of the formula."""
     if not f.source:
         return "", 0
+    if f.line:
+        return f.source, f.line
     first = next((ln.strip() for ln in html.unescape(f.tex).strip().splitlines() if ln.strip()), "")[:40]
     folder = f.source if os.path.isdir(os.path.join(root, f.source)) else os.path.dirname(f.source)
     files = [f.source] if os.path.isfile(os.path.join(root, f.source)) else []
@@ -155,10 +158,36 @@ def where(root: str, f: Formula) -> tuple[str, int]:
     return (files[0] if files else f.source), 0
 
 
+def from_files(files, notation, plain: bool) -> list[Formula]:
+    """The formulas of the Markdown files, each with its file and line, and with the macros of the registry written
+    out as the build writes them (Notation.expand), as the reader would put them in a page. Fenced code and inline
+    code hold no formula. `plain` is a page whose language is not English."""
+    out = []
+    for f in files:
+        body = f.body
+        masked = _CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), body)
+        for m in _MATH.finditer(masked):
+            text = notation.expand(body[m.start():m.end()])
+            display = text.startswith("$$")
+            tex = text[2:-2] if display else text[1:-1]
+            if tex.strip():
+                out.append(Formula(html.escape(tex, quote=False), display, plain, "", f.rel,
+                                   f.line0 + body.count("\n", 0, m.start())))
+    return out
+
+
+_CODE = re.compile(r"^(?:`{3,}|~{3,})[^\n]*\n(?:.*?\n)?(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`", re.M | re.S)
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)      # as notation._MATHS
+
+
 def check(read: str, root: str, store: str) -> list[tuple[str, int, str, str, bool]]:
     """The formulas of the reader under `read` that the site cannot render: (path, line, message, hint, fault). A
     fault comes from KaTeX itself; with no KaTeX, the rule of thumb gives warnings."""
-    items = formulas(read)
+    return check_items(formulas(read), root, store)
+
+
+def check_items(items: list[Formula], root: str, store: str) -> list[tuple[str, int, str, str, bool]]:
+    """The formulas of `items` that the site cannot render, as `check` gives them."""
     if not items:
         return []
     out = []
@@ -177,7 +206,7 @@ def check(read: str, root: str, store: str) -> list[tuple[str, int, str, str, bo
             why = guess(f)
             if why:
                 path, line = where(root, f)
-                out.append((path, line, f"{f.page}: KaTeX may not render {_short(f.tex)}: {why} (no KaTeX here: "
+                out.append((path, line, f"{_page(f)}KaTeX may not render {_short(f.tex)}: {why} (no KaTeX here: "
                                         "node or npm is missing, so this is a rule of thumb)", HINT, False))
         return out
     salt = _salt(d)
@@ -204,13 +233,17 @@ def check(read: str, root: str, store: str) -> list[tuple[str, int, str, str, bo
             if err:
                 path, line = where(root, f)
                 why = err.splitlines()[0][:300]
-                out.append((path, line, f"{f.page}: the site cannot render {_short(f.tex)}: {why}", HINT, True))
+                out.append((path, line, f"{_page(f)}the site cannot render {_short(f.tex)}: {why}", HINT, True))
     os.makedirs(store, exist_ok=True)
     tmp = f"{okfile}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write("\n".join(sorted(ok)) + "\n")
     os.replace(tmp, okfile)      # also the time of use, for the prune of mhb publish
     return out
+
+
+def _page(f: Formula) -> str:
+    return f"{f.page}: " if f.page else ""
 
 
 def _short(tex: str) -> str:
