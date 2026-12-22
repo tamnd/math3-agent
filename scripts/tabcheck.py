@@ -9,12 +9,13 @@ take a label that another volume has (R001). scripts/precheck.py prints the line
 too before the full check, when a branch adds a symbol, a label or a folder. It takes about one minute with one thread,
 draws nothing and writes nothing.
 
-The checkout must have all of content/ on the disk: in a sparse checkout the other volumes are not read. With --volume the
-script reads the tables of that volume only and prints only their faults, C007 and C008. This also works in a sparse
+The checkout must have all of content/ on the disk: in a sparse checkout the other volumes are not read. With --volume
+the script reads the tables of that volume only and prints only their faults, C007 and C008. This also works in a sparse
 checkout that has the volume, concepts/ and notation/. It takes a few seconds and finds, for example, a symbol that one
-chapter introduces and whose concept has its home in another chapter (C007), which precheck.py does not see. The script
-reads no style rule and draws no picture, so it does not take the place of precheck.py or of the full `mhb check`.
-The exit code is 1 when a fault is left.
+chapter introduces and whose concept has its home in another chapter (C007), which precheck.py does not see.
+
+The script reads no style rule and draws no picture, so it does not take the place of precheck.py or of the full
+`mhb check`. The exit code is 1 when a fault is left.
 """
 
 from __future__ import annotations
