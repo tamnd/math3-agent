@@ -218,13 +218,12 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     english = languages.load(root)[0]
     alts = [reader.Alt(english.tag, english.name, "/read/", "/")] + [
         reader.Alt(x.tag, x.name, f"{x.url}read/", x.url, codes) for x, _, codes in others]
-    kw = {"split_mode": split, "downloads": downloads, "alts": alts if others else None}
+    squeeze = module("squeeze").squeeze                  # on a Mac: the pages take a quarter of the space
+    kw = {"split_mode": split, "downloads": downloads, "alts": alts if others else None, "after": squeeze}
     bad = False
     try:
         webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
         bad = report(webs, faults) or bad
-        squeeze = module("squeeze").squeeze              # on a Mac: the pages take a quarter of the space
-        squeeze(out)
         splits = {w.volume.code: w.splits for w in webs}
         outs = {english.tag: out}
         for x, tb, codes in others:
@@ -232,7 +231,6 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
                                       home=x.url, splits=splits, shared=(out, "/read/"), **kw)
             bad = report(webs, faults, x.tag) or bad
-            squeeze(lout)
             outs[x.tag] = lout
         # the old pages of the notes and the summary of a chapter go to their place on the chapter page; build.sh
         # copies <site>/site/_redirects into public/

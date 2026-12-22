@@ -356,6 +356,19 @@ def test_the_vietnamese_pages(vi_site):
         assert not (vi_site / "vi" / "read" / "z0" / "figs").exists()
 
 
+def test_each_volume_is_handed_over_when_its_pages_are_written(copy, tmp_path):
+    """The build on a Mac compresses the folder of each volume as soon as it is written (site/squeeze.py), so that the
+    plain pages of one volume at most are on the disk. Z0 has no figure files, so it comes only with its pages."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    seen = []
+    out = str(tmp_path / "read")
+    webs, _ = reader.run(Book(copy), out, downloads="no", after=lambda d: seen.append(
+        (os.path.relpath(d, out), os.path.exists(os.path.join(d, "index.html")))))
+    names = [w.url[len("/read/"):].strip("/") for w in webs]
+    assert names and seen == [(name, True) for name in names]
+
+
 def test_a_translated_reader_links_the_english_styles(vi_site):
     """The style sheets and the scripts of the reader are the same in each language: one copy, in /read/."""
     from mhb import codestyle
