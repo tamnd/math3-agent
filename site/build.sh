@@ -86,7 +86,9 @@ if [[ ! -d "$node_dir/node_modules/katex" ]] || ! cmp -s "$tools/package-lock.js
   cp "$tools/package.json" "$tools/package-lock.json" "$node_dir/"
   (cd "$node_dir" && npm ci --silent --no-audit --no-fund)
 fi
-MHB_NODE_DIR="$node_dir" node "$tools/tex.mjs" "$out"
+# On a Mac, squeeze.py keeps the pages compressed on the disk while the math and the hashes are written (the site is
+# over 4 GB as plain files).
+MHB_NODE_DIR="$node_dir" "$py" "$tools/squeeze.py" --during "$out" -- node "$tools/tex.mjs" "$out"
 
 # The Worker, for the URLs with no static file: the pages that pack.py puts into the pack of their chapter (deploy.sh
 # packs them), and the 404 page. .assetsignore keeps the code of the Worker out of the static files.
@@ -94,7 +96,7 @@ cp "$tools/worker.js" "$out/_worker.js"
 printf '_worker.js\n' >"$out/.assetsignore"
 
 # Each link to a style sheet or a script gets the hash of the file (?v=...), so that no browser keeps an old copy.
-"$py" "$tools/fingerprint.py" "$out"
+"$py" "$tools/squeeze.py" --during "$out" -- "$py" "$tools/fingerprint.py" "$out"
 
 echo "built $out: $(find "$out" -type f | wc -l | tr -d ' ') files, $(du -sk "$out" | cut -f1) KB"
 

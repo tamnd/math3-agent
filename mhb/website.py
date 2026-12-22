@@ -112,8 +112,13 @@ def unpack(site: str) -> int:
 
 def pack_module():
     """site/pack.py as a module: read() and index() of a pack."""
+    return module("pack")
+
+
+def module(name: str):
+    """A script of site/ as a module."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("mhb_site_pack", tool("pack.py"))
+    spec = importlib.util.spec_from_file_location(f"mhb_site_{name}", tool(f"{name}.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -218,6 +223,8 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     try:
         webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
         bad = report(webs, faults) or bad
+        squeeze = module("squeeze").squeeze              # on a Mac: the pages take a quarter of the space
+        squeeze(out)
         splits = {w.volume.code: w.splits for w in webs}
         outs = {english.tag: out}
         for x, tb, codes in others:
@@ -225,6 +232,7 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
                                       home=x.url, splits=splits, shared=(out, "/read/"), **kw)
             bad = report(webs, faults, x.tag) or bad
+            squeeze(lout)
             outs[x.tag] = lout
         # the old pages of the notes and the summary of a chapter go to their place on the chapter page; build.sh
         # copies <site>/site/_redirects into public/
