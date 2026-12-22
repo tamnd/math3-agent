@@ -82,8 +82,8 @@ def test_a_chapter_page(site):
     # a figure is an <svg> in the page, with ids of its own, and points at its program
     if TOOLS:
         svg = re.search(r'<svg [^>]*data-fig="z0-pairs".*?</svg>', p, flags=re.S).group(0)
-        assert 'class="fig-img" role="img" aria-labelledby="z0-pairs--title"' in svg
-        assert re.search(r'<title id="z0-pairs--title">[^<]+</title>', svg)
+        assert re.search(r'class="fig-img" role="img" aria-label="[^"<]+" data-fig="z0-pairs"', svg)
+        assert "<title" not in svg          # a <title> would show as a tooltip
         assert not (site / "z0" / "figs" / "z0-pairs.svg").exists()
         ids = re.findall(r'\sid="([^"]+)"', svg)
         assert ids and all(i.startswith("z0-pairs--") for i in ids)
@@ -477,17 +477,21 @@ def test_a_picture_in_the_page_has_ids_of_its_own():
     out = reader.inline_svg(svg, "s1-cars--", "Two &amp; three cars", "s1-cars", (40, 20))
     assert out.startswith('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
                           'viewBox="0 0 30 15" width="40" height="20" class="fig-img" role="img" '
-                          'aria-labelledby="s1-cars--title" data-fig="s1-cars">'
-                          '<title id="s1-cars--title">Two &amp; three cars</title><defs>')
+                          'aria-label="Two &amp; three cars" data-fig="s1-cars"><defs>')
     assert "<?xml" not in out and "<!--" not in out and 'width="30pt"' not in out
     assert 'id="s1-cars--c1"' in out and 'clip-path="url(#s1-cars--c1)"' in out
     assert 'xlink:href="#s1-cars--glyph-0-1"' in out and '<use href="#s1-cars--glyph-0-1"/>' in out
     assert 'fill="url(#s1-cars--g)"' in out
     assert '<a href="#elsewhere">' in out             # not an id of the picture: left as it is
-    own = reader.inline_svg('<svg viewBox="0 0 1 1"><title id="t">Own</title><desc>More</desc></svg>', "p--", "alt",
-                            "n", None)
-    assert own == ('<svg viewBox="0 0 1 1" class="fig-img" role="img" aria-labelledby="p--t" data-fig="n">'
-                   '<title id="p--t">Own</title><desc>More</desc></svg>')
+    assert "<title" not in out
+    own = '<svg viewBox="0 0 1 1"><title id="t">Own</title><desc>More</desc></svg>'
+    assert reader.inline_svg(own, "p--", "alt", "n", None) == (
+        '<svg viewBox="0 0 1 1" class="fig-img" role="img" aria-label="alt" data-fig="n">'
+        '<title id="p--t">Own</title><desc>More</desc></svg>')
+    assert reader.inline_svg(own, "p--", "", "n", None) == (     # with no alt, its own title names it
+        '<svg viewBox="0 0 1 1" class="fig-img" role="img" aria-labelledby="p--t" data-fig="n">'
+        '<title id="p--t">Own</title><desc>More</desc></svg>')
+    assert 'aria-label="n&lt;1&gt;"' in reader.inline_svg("<svg viewBox=\"0 0 1 1\"></svg>", "p--", "", "n<1>", None)
 
 
 @pytest.fixture(scope="module")

@@ -34,8 +34,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
 and the text rules W001 and S005), the faults that the converter finds in them (R002), the terms of the concept
-registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), and the
-strings (I003), and the dry run of the reader of the language (P001).
+registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), a name in the
+map `alt:` of a sidecar that is no figure (I007), and the strings (I003), and the dry run of the reader of the language
+(P001).
 
 A comment `<!-- mhb:allow CODE reason -->` (in YAML `# mhb:allow CODE reason`) on the line before allows the
 diagnostics of that code on its line. The reason is required. `mhb check --allowed` lists the allowances.
@@ -671,17 +672,40 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
     """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, the
     entries of a sidecar that are no label of its figures (mhb/figlib/i18n.py), and a picture of the language beside
     the program (figs/<code>/<name>.<folder>.svg) that is missing or drawn from another version of its program (by
-    the hash in its record, not the file times)."""
+    the hash in its record, not the file times). A sidecar with only the map `alt:` draws no picture of the language,
+    so none is missing. I007 (a fault): a name in the map `alt:` of a sidecar that is no figure of its program, or
+    whose alt is no text."""
     from . import figs
+    from .figlib import i18n
 
     lang = book.lang
+    names: dict[str, set[str]] = {}
+    for p in figs.programs(book.root, v.code):
+        names.setdefault(i18n.sidecar(book.root, lang.folder, p.path), set()).add(p.name)
+    for side, have in sorted(names.items()):
+        rel = os.path.relpath(side, book.root).replace(os.sep, "/")
+        try:
+            whole = i18n.data(side).get("alt")
+        except Exception:       # noqa: BLE001 - a sidecar that does not read: no labels of it count
+            continue
+        if not isinstance(whole, dict):
+            continue
+        for name, alt in whole.items():
+            prog = os.path.relpath(side, os.path.join(book.root, "i18n", lang.folder))[:-5] + ".py"
+            if name not in have:
+                diags.fault(rel, _line_of_alt(book.root, rel, name), 1, "I007",
+                            f"“{name}” in alt: is no figure of {prog}",
+                            f"a name of alt: is the name of a figure of {prog}, as in its @figure")
+            elif not isinstance(alt, str):
+                diags.fault(rel, _line_of_alt(book.root, rel, name), 1, "I007",
+                            f"the alt of “{name}” in alt: is no text", "write the alt text on one line, in quotes")
     for p, rel, missing, extra in figs.label_report(book.root, lang.tag, v.code):
         if missing:
             shown = ", ".join(f"“{x}”" for x in missing[:8]) + (", ..." if len(missing) > 8 else "")
             n = len(missing)
             diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {n} label{'s' if n != 1 else ''} with no {lang.tag} "
                        f"entry: {shown}", f"map each English label to its translation in {rel}")
-        if os.path.exists(os.path.join(book.root, rel)):
+        if os.path.exists(os.path.join(book.root, rel)) and figs.lang_draws(os.path.join(book.root, rel)):
             why = figs.stale(book.root, p, f".{lang.folder}")
             if why:
                 diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {why}",
@@ -740,6 +764,17 @@ def figure_labels_stored(book: Book, v, diags: Diags) -> None:
                 json.dump([d.json() for d in found], fh)
             os.replace(tmp, f)
     diags.extend(found)
+
+
+def _line_of_alt(root: str, rel: str, name: str) -> int:
+    """The line of a name in the map `alt:` of a sidecar (indented, with or without quotes), or 0."""
+    try:
+        for i, ln in enumerate(open(os.path.join(root, rel), encoding="utf-8"), 1):
+            if re.match(r"\s+[\"']?" + re.escape(name) + r"[\"']?\s*:", ln):
+                return i
+    except OSError:
+        pass
+    return 0
 
 
 def _line_of_key(root: str, rel: str, key: str) -> int:

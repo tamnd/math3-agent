@@ -28,6 +28,8 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
 - I006 (warning, in check.py): a label of a figure of a translated volume that the sidecar of its program,
   i18n/<folder>/figs/<code>/<program>.yaml, does not translate, or an entry of a sidecar that is no label of its
   figures (mhb/figlib/i18n.py). The sidecars get I004 and I005 too.
+- I007 (fault, in check.py): a name in the map `alt:` of a sidecar that is no figure of its program, or whose alt is
+  no text.
 """
 
 from __future__ import annotations

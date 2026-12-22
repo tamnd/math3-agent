@@ -501,3 +501,113 @@ def test_the_records_keep_the_alt_of_the_program(copy):
     assert figs.read_record(vi)["alt"] == "One dot."
     assert figs.run(copy, "Z0") == (0, [])                       # nothing to draw, but the record is written again
     assert figs.read_record(en)["alt"] == "One dot."
+
+
+# ---------------------------------------------------------------------------------------------- the alt of a language
+ALT2 = ('from mhb.figlib import figure\n\n\n'
+        '@figure("z0-alt", size=(1, 1), alt="One dot.")\ndef alt(c):\n    c.point((0, 0))\n\n\n'
+        '@figure("z0-alt2", size=(1, 1), alt="Two dots.")\ndef alt2(c):\n    c.point((0, 0))\n    c.point((1, 0))\n')
+
+
+@pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
+def test_the_record_of_a_language_takes_the_alt_of_its_sidecar(copy):
+    """The map alt: of a sidecar gives the alt of the record of the picture of the language; a figure that is not in
+    it keeps the English alt. A new alt changes the record, not the drawing."""
+    write(copy, "figs/Z0/z0-alt.py", ALT2)
+    side = "i18n/vi/figs/Z0/z0-alt.yaml"
+    write(copy, side, '"dot": "chấm"\nalt:\n  z0-alt: "Một chấm."\n')
+    assert figs.run(copy, "Z0")[1] == [] and figs.run(copy, "Z0", lang="vi")[1] == []
+    rec = {n: figs.read_record(os.path.join(copy, "figs", "Z0", n + ".vi.svg")) for n in ("z0-alt", "z0-alt2")}
+    assert rec["z0-alt"]["alt"] == "Một chấm." and rec["z0-alt2"]["alt"] == "Two dots."
+    assert figs.figure_alt(copy, "Z0", "z0-alt", "vi") == "Một chấm."
+    assert figs.figure_alt(copy, "Z0", "z0-alt2", "vi") == "Two dots."
+    assert figs.figure_alt(copy, "Z0", "z0-alt") == "One dot."
+    p = next(x for x in figs.programs(copy, "Z0") if x.name == "z0-alt")
+    before = figs.lang_stamp(p, os.path.join(copy, side))
+    write(copy, side, '"dot": "chấm"\nalt:\n  z0-alt: "Một chấm đen."\n')
+    assert figs.lang_stamp(p, os.path.join(copy, side)) == before
+    assert figs.run(copy, "Z0", lang="vi") == (0, [])           # nothing drawn, the record is new
+    assert figs.read_record(os.path.join(copy, "figs", "Z0", "z0-alt.vi.svg"))["alt"] == "Một chấm đen."
+    write(copy, side, '"dot": "chấm"\n"more": "thêm"\nalt:\n  z0-alt: "Một chấm đen."\n')
+    assert figs.lang_stamp(p, os.path.join(copy, side)) != before      # a label: drawn again
+
+
+ONLY_ALT = 'alt:\n  z0-pairs: "Bảy chấm, \\"ba\\" cặp <1> & một chấm $x$."\n'
+
+
+@pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
+def test_a_sidecar_with_only_alt_draws_no_picture(copy, tmp_path):
+    """A sidecar with no label, only alt:, draws no second picture: the Vietnamese page shows the English picture,
+    with the Vietnamese alt as the aria-label, escaped, and with no <title>. A figure of a file with no translation
+    keeps the English alt."""
+    assert figs.run(copy, "Z0", lang="vi")[1] == []
+    assert os.path.exists(os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg"))
+    write(copy, SIDE, ONLY_ALT)
+    assert figs.run(copy, "Z0", lang="vi")[1] == []
+    assert not os.path.exists(os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg"))      # removed
+    assert not os.path.exists(os.path.join(copy, ".cache", "figs", "Z0", "z0-pairs.vi.svg"))
+    assert i006(copy) == ["figure z0-pairs: 1 label with no vi entry: “left over”"]      # and no picture is missing
+    assert [d for d in check(Book(copy, "vi")) if d.code == "I007"] == []
+    site = _vi_site(copy, tmp_path)
+
+    def svg(folder, name):
+        text = "".join(p.read_text(encoding="utf-8") for p in folder.rglob("index.html"))
+        return re.search(r'<svg [^>]*data-fig="' + name + '".*?</svg>', text, flags=re.S).group(0)
+    vi = svg(site / "vi" / "read" / "z0", "z0-pairs")
+    assert 'aria-label="Bảy chấm, &quot;ba&quot; cặp &lt;1&gt; &amp; một chấm $x$."' in vi and "<title" not in vi
+    assert vi.split(">", 1)[1] == svg(site / "read" / "z0", "z0-pairs").split(">", 1)[1]    # the English picture
+    assert "Bảy" not in svg(site / "read" / "z0", "z0-pairs")                                 # English: the caption
+    gnomons = svg(site / "vi" / "read" / "z0", "z0-gnomons")       # in a file with no translation: English
+    assert gnomons.split(">", 1)[0] == svg(site / "read" / "z0", "z0-gnomons").split(">", 1)[0]
+
+
+def test_an_unknown_figure_in_alt_is_a_fault(copy):
+    write(copy, SIDE, '"left over": "còn thừa"\nalt:\n  z0-pairs: "Bảy chấm."\n  z0-nope: "x"\n')
+    d = [x for x in check(Book(copy, "vi")) if x.code == "I007"]
+    assert [(x.level, x.path, x.line) for x in d] == [("fault", SIDE, 4)] and "z0-nope" in d[0].msg
+    write(copy, SIDE, '"left over": "còn thừa"\nalt:\n  z0-pairs:\n    a: b\n')
+    d = [x for x in check(Book(copy, "vi")) if x.code == "I007"]
+    assert len(d) == 1 and d[0].line == 3 and "no text" in d[0].msg
+    write(copy, SIDE, '"left over": "còn thừa"\nalt:\n  z0-pairs: "Bảy chấm."\n')
+    assert [x for x in check(Book(copy, "vi")) if x.code in ("I006", "I007")] == []
+
+
+def test_an_edit_of_a_vi_alt_rebuilds_only_the_vi_books(copy):
+    """The alt that a translated book reads from a sidecar is in its Markdown, so in the key of its books and of its
+    pages (volume_key, reader.pandoc); the English books keep theirs."""
+    from mhb.__main__ import volume_key
+
+    def keys():
+        out = {}
+        for lang in ("en", "vi"):
+            b = Book(copy, lang)
+            v = b.volume("Z0")
+            md = b.markdown(v)[0]
+            out[lang] = (volume_key(b, v, md, {"pdf", "epub"}), md)
+        return out
+    write(copy, SIDE, '"left over": "còn thừa"\nalt:\n  z0-pairs: "Bảy chấm & \\"ba\\" cặp."\n')
+    one = keys()
+    assert re.search(r'name="z0-pairs" width="[\d.]+" alt="Bảy chấm &amp; &quot;ba&quot; cặp."\}', one["vi"][1])
+    assert "Bảy" not in one["en"][1]
+    write(copy, SIDE, '"left over": "còn thừa"\nalt:\n  z0-pairs: "Bảy chấm thành ba cặp."\n')
+    two = keys()
+    assert two["vi"][0] != one["vi"][0] and two["en"] == one["en"]
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_the_epub_and_the_site_take_the_alt_of_the_figure():
+    from mhb.paths import asset
+    md = ('::: {#fig-a .mhbfig num="1.1" word="Figure" pdf="a.pdf" svg="a.svg" name="a" width="0.8" '
+          'alt="Dots &amp; &quot;pairs&quot; &lt;3"}\nThe caption $x$.\n:::\n\n'
+          '::: {#fig-b .mhbfig num="1.2" word="Figure" pdf="b.pdf" svg="b.svg" name="b" width="0.8"}\nPlain caption.\n'
+          ':::\n')
+
+    def run(lua):
+        return subprocess.run(["pandoc", "-f", "markdown", "-t", "html5", "--lua-filter", asset("filters", lua)],
+                              input=md, capture_output=True, text=True, check=True).stdout
+    epub = run("mhb.lua")
+    assert 'src="a.svg"' in epub and 'alt="Dots &amp; &quot;pairs&quot; &lt;3"' in epub
+    assert re.search(r'<img src="b.svg" [^>]*alt="Plain caption."', epub)
+    site = run("site.lua")
+    assert '<img src="a.svg" data-fig="a" alt="Dots &amp; &quot;pairs&quot; &lt;3">' in site
+    assert '<img src="b.svg" data-fig="b" alt="Plain caption.">' in site

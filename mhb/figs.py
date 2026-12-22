@@ -932,8 +932,28 @@ def picture_langs(root: str) -> list[str]:
 
 
 def lang_stamp(p: Program, side: str) -> str:
-    """What a translated picture is from: what the English one is from, and its sidecar."""
-    return hashlib.sha256((stamp(p) + "\0").encode() + open(side, "rb").read()).hexdigest()
+    """What a translated picture is from: what the English one is from, and its sidecar. The map `alt:` of the
+    sidecar is not in it: a new alt changes the record of the picture, not its drawing."""
+    from .figlib import i18n
+
+    data = open(side, "rb").read()
+    with contextlib.suppress(Exception):    # a sidecar that does not read: the draw reports it
+        whole = i18n.data(side)
+        if isinstance(whole.get("alt"), dict):
+            rest = {k: v for k, v in whole.items() if k != "alt"}
+            data = json.dumps(rest, sort_keys=True, ensure_ascii=False).encode()
+    return hashlib.sha256((stamp(p) + "\0").encode() + data).hexdigest()
+
+
+def lang_draws(side: str) -> bool:
+    """Whether a sidecar makes a picture of the language (i18n.draws); one that does not read does, and its draw
+    reports the fault."""
+    from .figlib import i18n
+
+    try:
+        return i18n.draws(side)
+    except Exception:       # noqa: BLE001 - a sidecar that does not read: the draw reports it
+        return True
 
 
 def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int = JOBS,
@@ -955,7 +975,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             continue
         side = i18n.sidecar(root, folder, p.path)
         base = os.path.join(cache_dir(root, p.code), f"{p.name}.{folder}")
-        if not os.path.exists(side):
+        if not os.path.exists(side) or not lang_draws(side):     # no sidecar, or only the alt of the figures
             for b, exts in ((base, (".pdf", ".svg", ".png", ".hash")),
                             (os.path.join(p.folder, f"{p.name}.{folder}"), (".svg", ".png"))):
                 for e in exts:
@@ -1004,8 +1024,50 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     used = uses(root, code) if sides else {}
     for p in sides:
         if f"{p.code}/{p.name}" not in bad:
-            beside(root, p, record(root, p, used, program_alt(p, loaded, alts)), f".{folder}")
+            alt = ""
+            with contextlib.suppress(Exception):
+                alt = i18n.alts(i18n.sidecar(root, folder, p.path)).get(p.name, "")
+            beside(root, p, record(root, p, used, alt or program_alt(p, loaded, alts)), f".{folder}")
     return drawn, failed
+
+
+_HEADS: dict[tuple, dict | None] = {}
+
+
+def _head_record(path: str) -> dict | None:
+    """read_record, once for each version of the file, and from the first 64 KB of an SVG, where the record stands
+    after the <svg> tag: each build reads the record of each figure of the book."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (path, st.st_mtime_ns, st.st_size)
+    if key not in _HEADS:
+        rec = None
+        if path.endswith(".svg"):
+            with contextlib.suppress(OSError, ValueError):
+                m = re.search(r'<metadata id="' + META + r'">([^<]*)</metadata>',
+                              open(path, encoding="utf-8").read(65536))
+                if m:
+                    rec = json.loads(m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+        _HEADS[key] = rec if rec is not None else read_record(path)
+    return _HEADS[key]
+
+
+def figure_alt(root: str, code: str, name: str, folder: str = "") -> str:
+    """The alt text of a figure for its readers (the pages and the EPUB): the alt of the record of the picture beside
+    the program, figs/<code>/<name>.svg (or .png). With the folder of a language, the alt of the map `alt:` of its
+    sidecar first (mhb/figlib/i18n.py), then the English one. "" when there is none; the caption stands in."""
+    from .figlib import i18n
+
+    base = os.path.join(root, "figs", code, name)
+    rec = next((r for r in (_head_record(base + e) for e in (".svg", ".png") if os.path.exists(base + e)) if r), {})
+    alt = i18n.norm(rec.get("alt", "") or "")
+    src = rec.get("source", "")
+    if folder and isinstance(src, str) and src.endswith(".py"):
+        with contextlib.suppress(Exception):    # a sidecar that does not read: mhb check reports it
+            alt = i18n.alts(os.path.join(root, "i18n", folder, src[:-3] + ".yaml")).get(name) or alt
+    return alt
 
 
 def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program, str, list[str], list[str]]]:

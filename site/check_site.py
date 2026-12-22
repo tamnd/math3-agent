@@ -94,8 +94,8 @@ class Page(HTMLParser):
             self.main = True
         if tag in ("code", "pre"):
             self.skip += 1
-        if tag == "svg" and a.get("role") == "img":
-            self.svg_img += 1
+        if tag == "svg" and a.get("role") == "img" and not (a.get("aria-label") or "").strip():
+            self.svg_img += 1           # named by a <title> of its own (aria-labelledby), not by aria-label
         if tag == "title" and self.svg_img > self.svg_title:
             self.svg_title += 1
         if tag == "script" and not a.get("src"):
@@ -173,7 +173,7 @@ def read_page(rel: Path, html: str, banned) -> dict:
     if not p.main:
         out.append("no <main>")
     if p.svg_img != p.svg_title:
-        out.append("an SVG with role=img has no <title>")
+        out.append("an SVG with role=img has no aria-label and no <title>")
     text = " ".join(p.text)
     if re.search(r"\$[^$\s]", " ".join(p.prose)):
         out.append("a dollar sign of TeX in the text")

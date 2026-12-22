@@ -25,6 +25,17 @@ The sidecar is read with all values as text, so true, no and 7 stay words, and t
 translated file (source, source_hash, translator, reviewed_by) may sit at the top of it. A figure label that is one
 of these words is still a label: `source: mã nguồn` translates the label "source", while `source: figs/F4/x.py` is
 the front matter (is_meta).
+
+The alt text of a figure in the language is in the map `alt:` of the sidecar, from the name of the figure to its alt:
+
+    alt:
+      s2-tally-cars: "Năm vạch đếm ..."
+
+The record of the picture of the language takes it (`mhb figs --lang vi`), and the pages and the EPUB of the language
+use it. A figure that is not in the map keeps the English alt. A sidecar with no label, only `alt:`, draws no second
+picture (the picture of the language would be the English one): the books of the language use the English picture
+and read the alt from the sidecar when they are built (draws, figs.figure_alt). A name in `alt:` that is no figure of
+the program is I007 of `mhb check --lang vi`, a fault.
 """
 
 from __future__ import annotations
@@ -50,15 +61,38 @@ def sidecar(root: str, folder: str, program: str) -> str:
 
 def load(path: str) -> dict[str, str]:
     """The map of a sidecar: English label to its translation. An empty translation is no translation."""
+    whole = data(path)
+    return {norm(k): v.strip() for k, v in whole.items()
+            if isinstance(v, str) and v.strip() and not is_meta(k, v.strip())}
+
+
+def data(path: str) -> dict:
+    """The whole sidecar, as read (all values text), or {} when there is none."""
     import yaml
 
     if not os.path.exists(path):
         return {}
-    data = yaml.load(open(path, encoding="utf-8").read(), Loader=yaml.BaseLoader) or {}
-    if not isinstance(data, dict):
+    out = yaml.load(open(path, encoding="utf-8").read(), Loader=yaml.BaseLoader) or {}
+    if not isinstance(out, dict):
         raise ValueError(f"{path}: a sidecar is a map of English labels to their translations")
-    return {norm(k): v.strip() for k, v in data.items()
-            if isinstance(v, str) and v.strip() and not is_meta(k, v.strip())}
+    return out
+
+
+def alts(path: str) -> dict[str, str]:
+    """The map `alt:` of a sidecar: the name of a figure to its alt text in the language. An empty alt is no alt. A
+    value that is no text stays in the map as "" (I007 of mhb check reports it)."""
+    m = data(path).get("alt")
+    if not isinstance(m, dict):
+        return {}
+    return {str(k).strip(): norm(v) if isinstance(v, str) else "" for k, v in m.items()}
+
+
+def draws(path: str) -> bool:
+    """Whether a sidecar makes a picture of the language: it has an entry for a label, and not only `alt:`."""
+    whole = data(path)
+    if not isinstance(whole.get("alt"), dict):
+        return True
+    return any(k != "alt" and isinstance(v, str) and v.strip() and not is_meta(k, v.strip()) for k, v in whole.items())
 
 
 def is_meta(key: str, value: str) -> bool:
