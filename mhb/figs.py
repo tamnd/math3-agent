@@ -874,7 +874,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bo
             to_store(base, stamp(p))          # a cache of an older mhb fills the store
             continue
         if not force and from_store(base, stamp(p)):
-            _done(root, p, used, alts)
+            _done(root, p, used, alts, loaded)
             COUNTS["reused"] += 1
             continue
         out = cache_dir(root, p.code)
@@ -907,7 +907,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bo
     bad = set(failed)
     for p in progs:
         if f"{p.code}/{p.name}" not in bad and current(root, p):
-            beside(root, p, record(root, p, used, alts.get(p.name, _old_alt(p))))
+            beside(root, p, record(root, p, used, program_alt(p, loaded, alts)))
     return drawn, failed
 
 
@@ -948,6 +948,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     tikz: dict[str, list[tuple[Program, str]]] = {}
     drawn, failed = 0, []
     loaded: dict[str, tuple] = {}
+    alts: dict[str, str] = {}
     sides: list[Program] = []
     for p in programs(root, code):
         if only and only not in p.name:
@@ -974,7 +975,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             continue
         os.makedirs(os.path.dirname(base), exist_ok=True)
         try:
-            t = _produce(p, loaded, base, {}, i18n.load(side), lang=lang)
+            t = _produce(p, loaded, base, alts, i18n.load(side), lang=lang)
         except Exception as e:
             print(f"figure {p.code}/{p.name} ({folder}): {type(e).__name__}: {e}", file=sys.stderr)
             failed.append(f"{p.code}/{p.name}")
@@ -1003,7 +1004,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
     used = uses(root, code) if sides else {}
     for p in sides:
         if f"{p.code}/{p.name}" not in bad:
-            beside(root, p, record(root, p, used, _old_alt(p)), f".{folder}")
+            beside(root, p, record(root, p, used, program_alt(p, loaded, alts)), f".{folder}")
     return drawn, failed
 
 
@@ -1046,10 +1047,70 @@ def _old_alt(p: Program) -> str:
     return rec.get("alt", "")
 
 
-def _done(root: str, p: Program, used, alts):
+def pictures_with_no_alt(p: Program) -> list[str]:
+    """The pictures of a figure, in English and in each language, whose record has no alt (F008 of mhb check). A
+    picture with no record is F003."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(p.folder), glob.escape(p.name) + ".*"))):
+        if not re.fullmatch(re.escape(p.name) + r"(\.[A-Za-z-]+)?\.(svg|png)", os.path.basename(path)):
+            continue
+        rec = read_record(path)
+        if rec is not None and not str(rec.get("alt", "")).strip():
+            out.append(path)
+    return out
+
+
+def decorator_alt(p: Program) -> str | None:
+    """The alt of the @figure decorator of a figure, read from the text of its program with no Python run: "" for a
+    decorator with no alt, and None for a program with no decorator or with an alt that is no plain string."""
+    if not p.function:
+        return None
+    try:
+        tree = ast.parse(open(p.path, encoding="utf-8").read())
+    except (OSError, SyntaxError, ValueError):
+        return None
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name != p.function:
+            continue
+        for d in node.decorator_list:
+            if isinstance(d, ast.Call) and d.args and isinstance(d.args[0], ast.Constant) and d.args[0].value == p.name:
+                kw = next((k for k in d.keywords if k.arg == "alt"), None)
+                if kw is None:
+                    return ""
+                try:
+                    v = ast.literal_eval(kw.value)
+                except ValueError:
+                    return None
+                return v if isinstance(v, str) else None
+    return None
+
+
+def program_alt(p: Program, loaded: dict, alts: dict[str, str]) -> str:
+    """The alt of the record of a figure. A figure with a decorator takes the alt of the program: the one its run
+    gave (`alts`), else the one in the text of the decorator, else the one of the module, which then runs. The
+    picture beside it is no source, so a picture that lost its alt does not keep the gap. A program with no
+    decorator (tikz() or draw()) has no alt of its own: its record keeps the alt of the picture beside it."""
+    if p.name in alts:
+        return alts[p.name]
+    if not p.function:
+        return _old_alt(p)
+    alt = decorator_alt(p)
+    if alt is None:
+        try:
+            if p.path not in loaded:
+                loaded[p.path] = _load(p.path, p.code)
+            f = loaded[p.path][1].get(p.name)
+            alt = f.alt if f is not None else ""
+        except Exception:       # noqa: BLE001 - a program that does not run: the draw reports it
+            alt = _old_alt(p)
+    alts[p.name] = alt
+    return alt
+
+
+def _done(root: str, p: Program, used, alts, loaded: dict | None = None):
     base = os.path.join(cache_dir(root, p.code), p.name)
     if os.path.exists(base + ".pdf"):
-        pdf_info(base + ".pdf", record(root, p, used, alts.get(p.name, "")))
+        pdf_info(base + ".pdf", record(root, p, used, program_alt(p, {} if loaded is None else loaded, alts)))
     open(base + ".hash", "w").write(stamp(p))
 
 

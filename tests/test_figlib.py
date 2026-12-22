@@ -767,3 +767,70 @@ def test_a_program_knows_the_language_it_is_drawn_in(tmp_path):
     assert figs._produce(p, {}, base, {}) == "\\node {en};"
     assert figs._produce(p, {}, base, {}, {}, None, lang="vi") == "\\node {vi};"
     assert figlib.lang() == "en"
+
+
+ALTS = '''
+from mhb.figlib import figure
+
+WORDS = "Two dots"
+
+
+@figure("t9-said", size=(1, 1), alt="One dot " "at the origin.")
+def said(c):
+    c.point((0, 0))
+
+
+@figure("t9-none", size=(1, 1))
+def none(c):
+    c.point((0, 0))
+
+
+@figure("t9-made", size=(1, 1), alt=WORDS + ".")
+def made(c):
+    c.point((0, 0))
+'''
+
+
+def test_the_alt_comes_from_the_program(tmp_path):
+    """The record of a figure takes the alt of its decorator, read from the text with no run when it is a string,
+    else from the module. The picture beside the program is no source: one that lost its alt does not keep the gap
+    (#86)."""
+    root = str(tmp_path)
+    write(root, {"figs/T9/t9-alts.py": ALTS})
+    progs = {p.name: p for p in figs.programs(root, "T9")}
+    assert figs.decorator_alt(progs["t9-said"]) == "One dot at the origin."
+    assert figs.decorator_alt(progs["t9-none"]) == ""
+    assert figs.decorator_alt(progs["t9-made"]) is None          # no plain string: the module tells
+    loaded, alts = {}, {}
+    assert figs.program_alt(progs["t9-said"], loaded, alts) == "One dot at the origin." and not loaded
+    assert figs.program_alt(progs["t9-made"], loaded, alts) == "Two dots." and loaded
+    assert figs.program_alt(progs["t9-none"], loaded, {}) == ""
+    assert figs.program_alt(progs["t9-said"], loaded, {"t9-said": "From the run."}) == "From the run."
+
+
+def test_f008_a_picture_with_no_alt(tmp_path):
+    """F008 (a warning): the record of a picture of a figure with a decorator has no alt. A picture that lost the alt
+    of its decorator needs a new run of mhb figs; a decorator with no alt needs one. A tikz() program has no place
+    for an alt, so its picture gives no F008."""
+    from types import SimpleNamespace
+
+    from mhb.check import _alts
+    from mhb.diag import Diags
+    root = str(tmp_path)
+    write(root, {"figs/T9/t9-alts.py": ALTS, "figs/T9/t9-old.py": "def tikz():\n    return ''\n"})
+    progs = {p.name: p for p in figs.programs(root, "T9")}
+    for name in ("t9-said", "t9-none", "t9-old"):
+        open(os.path.join(root, "figs", "T9", name + ".svg"), "w").write(figs.stamp_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg">\n</svg>\n', figs.record(root, progs[name], {})))
+    open(os.path.join(root, "figs", "T9", "t9-said.vi.svg"), "w").write(figs.stamp_svg(
+        '<svg xmlns="http://www.w3.org/2000/svg">\n</svg>\n', figs.record(root, progs["t9-said"], {}, "Có.")))
+    assert [os.path.basename(x) for x in figs.pictures_with_no_alt(progs["t9-said"])] == ["t9-said.svg"]
+    diags = Diags()
+    _alts(SimpleNamespace(root=root), "T9", [(progs[n], x) for n in ("t9-said", "t9-none")
+                             for x in figs.pictures_with_no_alt(progs[n])], diags)
+    got = sorted((d.code, d.path, d.level, d.msg) for d in diags)
+    assert got == [
+        ("F008", "figs/T9/t9-none.svg", "warning",
+         "1 picture of figs/T9/ has no alt in the record, and the decorator of the figure has none"),
+        ("F008", "figs/T9/t9-said.svg", "warning",
+         "1 picture of figs/T9/ has no alt in the record, though the decorator of the figure has one")]

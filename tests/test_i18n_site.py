@@ -480,3 +480,24 @@ def test_the_vietnamese_home_page(tmp_path):
     out = page.read_text(encoding="utf-8")
     assert '<a href="/vi/read/s1/" hreflang="vi" lang="vi">Tiếng Việt</a>' in out
     assert '<span class="spine-title">Advanced Linear Algebra</span>' in out and "Chưa dịch" not in out
+
+
+@pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
+def test_the_records_keep_the_alt_of_the_program(copy):
+    """A picture of a figure with a decorator takes its alt from the program, in English and in Vietnamese, also
+    when the drawing is current: the English picture of s5-parts-opening lost its alt in handbook #252, and each
+    redraw then gave the Vietnamese one no alt (#86)."""
+    write(copy, "figs/Z0/z0-alt.py", 'from mhb.figlib import figure\n\n\n'
+          '@figure("z0-alt", size=(1, 1), alt="One dot.")\ndef alt(c):\n    c.point((0, 0))\n')
+    write(copy, "i18n/vi/figs/Z0/z0-alt.yaml", '"dot": "chấm"\n')
+    assert figs.run(copy, "Z0")[1] == []
+    en = os.path.join(copy, "figs", "Z0", "z0-alt.svg")
+    vi = os.path.join(copy, "figs", "Z0", "z0-alt.vi.svg")
+    assert figs.read_record(en)["alt"] == "One dot."
+    text = open(en, encoding="utf-8").read()
+    open(en, "w", encoding="utf-8").write(text.replace(', "alt": "One dot."', ""))     # the picture lost its alt
+    assert "alt" not in figs.read_record(en)
+    assert figs.run(copy, "Z0", lang="vi")[1] == []
+    assert figs.read_record(vi)["alt"] == "One dot."
+    assert figs.run(copy, "Z0") == (0, [])                       # nothing to draw, but the record is written again
+    assert figs.read_record(en)["alt"] == "One dot."

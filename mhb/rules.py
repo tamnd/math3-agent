@@ -116,6 +116,8 @@ RULES = (
     Rule("F006", WARNING, "Each SVG picture of a figure, in English or in a language, is at most 300 KB"),
     Rule("F007", WARNING, "A figure program takes its colours from the palette (no hex colour, no colour of "
          "xcolor), and a figure uses the accent or the series colours, not both"),
+    Rule("F008", WARNING, "The record of each picture of a figure with a decorator, in English or in a language, has "
+         "an alt text for readers who cannot see it"),
 
     Rule("W001", FAULT, "No em dash, no en dash, no ellipsis character"),
     Rule("W002", FAULT, "No word of the banned list"),

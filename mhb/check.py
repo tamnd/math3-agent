@@ -190,7 +190,7 @@ def _pictures(book: Book, code: str, diags: Diags):
     run of `mhb figs` writes it again, so a writer of one volume finds pictures of another volume in the diff."""
     from . import figs
 
-    bare, legacy = [], []
+    bare, legacy, no_alt = [], [], []
     for p in figs.programs(book.root, code):
         why = figs.stale(book.root, p)
         rel = os.path.relpath(p.path, book.root).replace(os.sep, "/")
@@ -199,6 +199,9 @@ def _pictures(book: Book, code: str, diags: Diags):
         elif why:
             diags.fault(rel, p.line, 1, "F003", why, f"run mhb figs --volume {code}, and commit the picture")
         legacy += [os.path.relpath(x[0], book.root).replace(os.sep, "/") for x in figs.legacy_pictures(p)]
+        if p.function:      # a program with no decorator (tikz() or draw()) has no place for an alt
+            no_alt += [(p, x) for x in figs.pictures_with_no_alt(p)]
+    _alts(book, code, no_alt, diags)
     if legacy:
         n = len(legacy)
         what = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"
@@ -209,6 +212,26 @@ def _pictures(book: Book, code: str, diags: Diags):
         what = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"
         diags.warn(bare[0], 1, 1, "F003", what.format(c=code) + " no record of the program",
                    f"run mhb figs --volume {code}, and commit the pictures")
+
+
+def _alts(book: Book, code: str, no_alt: list, diags: Diags):
+    """F008 (a warning): a picture of a figure with a decorator whose record has no alt, the text for readers who
+    cannot see it. When the decorator has an alt, a new run of mhb figs writes it; else the decorator needs one
+    (math3-agent#86). One warning for each volume and kind, at its first picture."""
+    from . import figs
+
+    write = [x for p, x in no_alt if figs.decorator_alt(p) == ""]
+    redraw = [x for p, x in no_alt if figs.decorator_alt(p) != ""]
+    for found, what, hint in (
+            (redraw, "though the decorator of the figure has one", f"run mhb figs --volume {code}, and commit the "
+             "pictures"),
+            (write, "and the decorator of the figure has none", "give the decorator @figure an alt=\"...\" for "
+             "readers who cannot see the picture")):
+        if found:
+            n = len(found)
+            head = "1 picture of figs/{c}/ has" if n == 1 else f"{n} pictures of figs/{{c}}/ have"
+            diags.warn(os.path.relpath(found[0], book.root).replace(os.sep, "/"), 1, 1, "F008",
+                       head.format(c=code) + f" no alt in the record, {what}", hint)
 
 
 SVG_MAX = 300_000      # bytes: F006
