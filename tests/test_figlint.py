@@ -80,6 +80,17 @@ def test_a_fill_under_an_axis_or_on_it_is_clean():
     assert kinds("bars-on-axis") == []
 
 
+def test_a_big_dot_on_an_axis_is_a_point(monkeypatch):
+    # dots 9, 11 (in a group with a transform) and 8 pt wide on the axes, as on a number line: each hides more of the
+    # axis than RUN, but a round fill at most DOT wide is a point on the axis
+    assert kinds("dots-on-axis") == []
+    pic = figlint.Picture(open(os.path.join(HERE, "dots-on-axis.svg"), encoding="utf-8").read())
+    dots = sorted(d for *_, ds in pic.axes()[:1] for d in ds)
+    assert [tuple(round(v, 2) for v in d) for d in dots] == [(30, 30, 4.5), (60, 15, 4), (90, 30, 5.5)]
+    monkeypatch.setattr(figlint, "DOT", 6.0)       # one fault for each axis: the dots are fills that hide it
+    assert kinds("dots-on-axis") == ["fill-axis", "fill-axis"]
+
+
 def test_the_rule_of_a_fraction_counts_when_it_is_not_known(monkeypatch):
     monkeypatch.setattr(figlint, "RULE", 0.0)
     assert kinds("fraction") == ["text-drawing"]

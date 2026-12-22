@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120pt" height="60pt" viewBox="0 0 120 60">
+<!-- a figlint fixture: big dots on the axes, as on a number line: a dot 9 pt wide on the x axis, one 11 pt wide in
+a group with a transform, and one 8 pt wide on the y axis -->
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 5 30 L 115 30 "/>
+<path fill="none" stroke-width="0.498" stroke="#1f2328" d="M 60 55 L 60 5 "/>
+<path fill="#8b2252" stroke="none" d="M 34.5 30 C 34.5 32.49 32.49 34.5 30 34.5 C 27.51 34.5 25.5 32.49 25.5 30 C 25.5 27.51 27.51 25.5 30 25.5 C 32.49 25.5 34.5 27.51 34.5 30 Z M 34.5 30 "/>
+<g fill="#1d4ed8" transform="matrix(1, 0, 0, 1, 80, 20)">
+<path d="M 15.5 10 C 15.5 13.04 13.04 15.5 10 15.5 C 6.96 15.5 4.5 13.04 4.5 10 C 4.5 6.96 6.96 4.5 10 4.5 C 13.04 4.5 15.5 6.96 15.5 10 Z M 15.5 10 "/>
+</g>
+<path fill="#8b2252" stroke="none" d="M 64 15 C 64 17.21 62.21 19 60 19 C 57.79 19 56 17.21 56 15 C 56 12.79 57.79 11 60 11 C 62.21 11 64 12.79 64 15 Z M 64 15 "/>
+</svg>

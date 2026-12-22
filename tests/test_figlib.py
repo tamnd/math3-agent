@@ -158,6 +158,33 @@ def test_a_circle_in_the_plane_is_one_short_line():
     assert "ellipse [x radius=" in figlib.picture(c, 2.5, 1.2)
 
 
+def test_scatter_draws_many_dots_in_few_paths():
+    pts = np.random.default_rng(1).random((1200, 2)) * 4 + (1, -1)
+    c = Canvas()
+    c.scatter(pts, color="accent", r=0.8)
+    c.scatter([])
+    c.point((0, 0), "P")
+    t = figlib.picture(c, 2.5, 2.5)
+    draws = [x for x in t.split("\n") if "line cap=round" in x]
+    assert len(draws) == 3 and sum(x.count(" -- ++(0,0)") for x in draws) == 1200      # 500 dots to a path
+    assert all("line width=1.6pt" in x for x in draws) and t.count(" circle (") == 1
+    x0, x1, y0, y1 = c.bbox()
+    assert (x0, y0) == (0, min(pts[:, 1])) and (x1, y1) == (max(pts[:, 0]), max(pts[:, 1]))
+    assert len([it for it in c.items if it["kind"] == "scatter"]) == 1
+
+
+def test_a_number_line_and_an_angle_have_a_halo_only_when_asked():
+    def tikz(**halo):
+        c = Canvas()
+        c.number_line(0, 4, **halo)
+        c.angle((0, 1), (4, 1), (1, 3), r"\alpha", **halo)
+        return figlib.picture(c, 2.5, 1.2)
+
+    plain = tikz()
+    assert "fill=white" not in plain and tikz(halo=False) == plain
+    assert tikz(halo=True).count("fill=white,fill opacity=0.85,text opacity=1,rounded corners=1pt") == 6
+
+
 def test_text_size_grows_with_the_text():
     assert text_size("$x$")[0] < text_size("$x + y + z$")[0]
     assert text_size("x", "large")[0] > text_size("x", "small")[0]

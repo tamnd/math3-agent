@@ -30,6 +30,7 @@ AXES = 1.5         # the lines of axes() and number_line(): over the fills, unde
 CM = 2.54          # centimetres in an inch
 PT = 2.54 / 72.27  # centimetres in a TeX point
 HALO = ["fill=white", "fill opacity=0.85", "text opacity=1", "rounded corners=1pt"]   # a label on a white box
+SCATTER = 500       # the dots of scatter() in one path of TikZ
 
 SIZES = {"scriptsize": 7, "footnotesize": 8, "small": 9, "normalsize": 10, "large": 12, "Large": 14.4, "LARGE": 17.28}
 DASH = {"solid": "", "dashed": "dash pattern=on 2.4pt off 1.8pt", "dotted": "dash pattern=on 0.5pt off 1.5pt",
@@ -224,6 +225,15 @@ class Canvas:
         for i, p in enumerate(pts):
             self.point(p, labels[i] if labels else None, pos=pos[i] if isinstance(pos, (list, tuple)) else pos, **kw)
 
+    def scatter(self, pts, color="ink", r: float = 1.0):
+        """Many dots of radius r (in points), for a cloud of data: each dot is a line of no length with a round cap,
+        in one path for SCATTER dots, so a dot costs about 30 bytes of SVG and not about 200 as with point(), and
+        TeX draws tens of thousands of them. The dots are in the layer of the points, and labels keep clear of them.
+        Use point() for a dot with a label or a hollow dot."""
+        if len(pts):
+            self._add(MARK, "scatter", pts=self.P(np.asarray(pts, dtype=float).reshape(len(pts), -1)), color=color,
+                      r=r)
+
     def label(self, p, text: str, pos="auto", color="ink", size: str = "", math: bool = True, gap: float = 2.2,
               halo: bool = False, avoid_dir=None, box: tuple[float, float] | None = None):
         """A label at p. pos is "auto", a name (above, below right, ...), "center", or an angle in degrees (the
@@ -240,10 +250,11 @@ class Canvas:
 
     # ------------------------------------------------------------------------------------------ marks
     def angle(self, v, a, b, label: str | None = None, r: float = 11.0, color="ink", fill: bool = False,
-              width: float = style.CTRL):
-        """The mark of the angle at v from the ray toward a to the ray toward b, counterclockwise; r in points."""
+              width: float = style.CTRL, halo: bool = False):
+        """The mark of the angle at v from the ray toward a to the ray toward b, counterclockwise; r in points. The
+        label is on a white box with halo=True."""
         self._add(MAIN, "angle", v=self.P(v), a=self.P(a), b=self.P(b), r=r, color=color, label=label,
-                  fill=fill, width=width)
+                  fill=fill, width=width, halo=halo)
 
     def right_angle(self, v, a, b, s: float = 5.5, color="ink", width: float = style.CTRL):
         """The square mark of a right angle at v between the rays toward a and b; s in points."""
@@ -323,13 +334,15 @@ class Canvas:
             self.label((ox, oy), zero, pos="below left", size="footnotesize", gap=2.6, halo=every or "0" in halo)
 
     def number_line(self, a: float, b: float, step: float = 1.0, y: float = 0.0, labels=True, every: int = 1,
-                    over: float = 0.4, arrows: str = "<->", size: str = "footnotesize", color="ink"):
-        """A number line from a to b at height y, a tick at each step and a number at every `every`-th tick."""
+                    over: float = 0.4, arrows: str = "<->", size: str = "footnotesize", color="ink",
+                    halo: bool = False):
+        """A number line from a to b at height y, a tick at each step and a number at every `every`-th tick. The
+        numbers are on a white box with halo=True, so that a point or a region drawn on the line keeps them clear."""
         self.path([(a - over, y), (b + over, y)], color=color, width=style.AXIS, arrow=arrows, layer=AXES)
         for k, x in enumerate(_range(a, b, step)):
             self.tick((x, y), (0, 1), length=4.0 if k % every == 0 else 2.5)
             if labels and k % every == 0:
-                self.label((x, y), fmt(x), pos="below", size=size, gap=3)
+                self.label((x, y), fmt(x), pos="below", size=size, gap=3, halo=halo)
 
     # ------------------------------------------------------------------------------------------ space
     def polygon3(self, pts, fill="accent", k: float = 0.8, opacity: float = 0.75, edge="muted",
@@ -405,6 +418,9 @@ class Canvas:
                 p = it["p"] if "p" in it else it["v"]
                 xs.append(p[0])
                 ys.append(p[1])
+            elif it["kind"] == "scatter":
+                xs += list(it["pts"][:, 0])
+                ys += list(it["pts"][:, 1])
             elif it["kind"] in ("brace", "hash"):
                 xs += [it["p"][0], it["q"][0]]
                 ys += [it["p"][1], it["q"][1]]
@@ -663,6 +679,12 @@ def _write(items, T, clip) -> str:
                         f"circle ({fmt(it['r'], 2)}pt);")
             else:
                 line = f"\\fill[{tc(it['color'])}] {_c(p)} circle ({fmt(it['r'], 2)}pt);"
+        elif k == "scatter":
+            ps = [T(p) for p in it["pts"]]
+            dots += [(p, it["r"] * PT) for p in ps]
+            o = f"{tc(it['color'])},line width={fmt(2 * it['r'], 2)}pt,line cap=round"
+            line = "\n".join(f"\\draw[{o}] " + " ".join(f"{_c(p)} -- ++(0,0)" for p in ps[i:i + SCATTER]) + ";"
+                              for i in range(0, len(ps), SCATTER))
         elif k == "angle":
             v, a, b = T(it["v"]), T(it["a"]), T(it["b"])
             t0 = math.degrees(math.atan2(*(a - v)[::-1]))
@@ -683,7 +705,8 @@ def _write(items, T, clip) -> str:
                 lab = f"${it['label']}$" if not it["label"].startswith("$") else it["label"]
                 anchor = _anchor(*d)
                 q = v + d * (r + 1.8 * PT)
-                out.append(f"\\node[anchor={anchor},inner sep=1pt,font=\\small,text={tc(it['color'])}] "
+                halo = "".join("," + h for h in HALO) if it.get("halo") else ""
+                out.append(f"\\node[anchor={anchor},inner sep=1pt,font=\\small,text={tc(it['color'])}{halo}] "
                            f"at {_c(q)} {{{lab}}};")
         elif k == "right":
             v, a, b = T(it["v"]), T(it["a"]), T(it["b"])

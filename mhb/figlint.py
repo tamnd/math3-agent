@@ -19,8 +19,9 @@ Then it measures, in square points (pt^2) of the picture:
   upright, at most AXIS_W wide, at least AXIS_MIN of the width or height of the picture; figlint draws it again on top
   and measures the length of the axis where it changes to the colour of a later fill, in runs of at least RUN pt, and
   the drawing SIDE pt away on both sides has one colour that is not white. So a region that only ends at the axis (a
-  bar on it, with its ticks below), a curve or a point on the axis, a fill over an end of the line (a node at the end
-  of an edge of a graph) and a white fill (a halo, a hollow point) do not count. Its score is that length in pt, not
+  bar on it, with its ticks below), a curve or a point on the axis (a round fill at most DOT pt wide, as TikZ draws
+  a dot: four curves), a fill over an end of the line (a node at the end of an edge of a graph) and a white fill (a
+  halo, a hollow point) do not count. Its score is that length in pt, not
   an area.
 
 A fault is reported when its score is above the limit of its kind (LIMIT). The score of a fault is its area in pt^2
@@ -74,6 +75,7 @@ PIECE = 0.3         # pt: the pieces of one sign share a centre line or an edge 
 BAR = 1.0           # pt: the thickness of the bar of an arrow or the repeated piece of a bracket at most
 END = 1.0           # pt: a fill over the end of a line (a node at the end of an edge) does not hide an axis
 RUN = 6.0           # pt: the shortest piece of an axis under a fill that counts (a point on an axis does not)
+DOT = 12.0          # pt: a round fill at most this wide is a point, and a point on an axis does not hide it
 SIDE = 1.5          # pt: a fill hides an axis where the drawing this far on both sides of it has its colour
 RULE = 1.0          # pt: a short level line thinner than this, over glyphs of its colour, is a TeX rule
 
@@ -261,6 +263,31 @@ def _line(p, parents=None):
     return ax, ay, bx, by
 
 
+_DOT = re.compile(r"\s*M [-\d.e]+ [-\d.e]+(?: C(?: [-\d.e]+){6}){4} Z(?: M [-\d.e]+ [-\d.e]+)?\s*")
+
+
+def _dot(p, parents=None):
+    """The centre and radius (x, y, r) in the viewBox of a path that is a round dot, as TikZ draws a filled circle
+    (four curves), at most DOT wide; else None. The transform counts as in _line."""
+    d = p.get("d", "")
+    if not _DOT.fullmatch(d):
+        return None
+    v = [float(x) for x in re.findall(r"-?[\d.]+(?:e-?\d+)?", d.split("Z")[0])]
+    xs, ys = v[0::2], v[1::2]
+    t = _attr(parents or {}, p, "transform")
+    if t:
+        tm = re.fullmatch(r"\s*matrix\(([^)]*)\)\s*", t)
+        if not tm:
+            return None
+        a, b, c, e, f, g = (float(x) for x in tm.group(1).replace(",", " ").split())
+        xs, ys = ([a * x + c * y + f for x, y in zip(xs, ys, strict=True)],
+                  [b * x + e * y + g for x, y in zip(xs, ys, strict=True)])
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    if not 0 < w <= DOT or abs(w - h) > 0.1 * w:
+        return None
+    return (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, w / 2
+
+
 def _runs(a: np.ndarray, n: int, end: int = 0) -> np.ndarray:
     """a (bool, 1D) with only its runs of True of length at least n that keep `end` away from each end of a."""
     out = np.zeros_like(a)
@@ -443,7 +470,8 @@ class Picture:
 
     def axes(self) -> list:
         """The paths that look like axes (a long dark straight line, level or upright, with no dash) and that have an
-        opaque fill after them in the file, which can hide them: (path, ends, the colours of the fills after it)."""
+        opaque fill after them in the file, which can hide them: (path, ends, the colours of the fills after it, the
+        round dots (x, y, r) among these fills)."""
         order = [e for e in self.root.iter(f"{{{SVG}}}path")
                  if not any(a.tag in (f"{{{SVG}}}clipPath", f"{{{SVG}}}defs") for a in self._ups(e))]
         filled = [i for i, e in enumerate(order) if _attr(self.parents, e, "fill") not in ("", "none")
@@ -466,7 +494,9 @@ class Picture:
             ax, ay, bx, by = line
             w, h = abs(bx - ax), abs(by - ay)
             if (h < 0.5 and w >= AXIS_MIN * self.vb[2]) or (w < 0.5 and h >= AXIS_MIN * self.vb[3]):
-                out.append((e, line, {_rgb(_attr(self.parents, order[j], "fill")) for j in filled if j > i}))
+                after = [order[j] for j in filled if j > i]
+                dots = [d for d in (_dot(f, self.parents) for f in after) if d]
+                out.append((e, line, {_rgb(_attr(self.parents, f, "fill")) for f in after}, dots))
         return out
 
     def _ups(self, e):
@@ -702,7 +732,7 @@ def lint_svg(svg: str, scale: float = SCALE, limits: dict | None = None) -> list
 
     # an axis under a fill: draw it again on top, and measure the length of it that changes where the drawing is
     # not white on both sides of it (a region that only ends at the axis covers half its width, and is not a fault)
-    for e, (ax, ay, bx, by), fills in pic.axes():
+    for e, (ax, ay, bx, by), fills, dots in pic.axes():
         rgb2 = _paper(_canvas(pic.drawing_svg(top=e), H, W))
         hid = (np.abs(rgb2 - rgb).max(axis=2) >= INK) & (rgb.min(axis=2) < PAPER)
         S, off = pic.scale, int(round(SIDE * pic.scale))
@@ -722,7 +752,12 @@ def lint_svg(svg: str, scale: float = SCALE, limits: dict | None = None) -> list
         same = (lo.min(axis=1) < PAPER) & (hi.min(axis=1) < PAPER) & (np.abs(lo - hi).max(axis=1) <= HUE)
         mid = (rgb[k, i0:i1] if level else rgb[i0:i1, k])[:, None, :]
         tint = (np.abs(mid - np.array(sorted(fills))[None]).max(axis=2) <= HUE).any(axis=1)
-        cut = _runs(band.any(axis=0) & same & tint, int(RUN * S), int(END * S))
+        point = np.zeros(i1 - i0, dtype=bool)        # a dot on the axis is a point on it, not a fill that hides it
+        for x, y, r in dots:
+            along, off_axis = (x, y) if level else (y, x)
+            if abs(off_axis - c) < r:
+                point[max(0, int((along - r - o) * S) - i0):max(0, int((along + r - o) * S) + 1 - i0)] = True
+        cut = _runs(band.any(axis=0) & same & tint & ~point, int(RUN * S), int(END * S))
         length = cut.sum() / S
         if length > limits["fill-axis"]:
             mask = np.zeros(hid.shape, dtype=bool)
