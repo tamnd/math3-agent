@@ -11,8 +11,13 @@ Usage: scripts/volcheck.sh REF VOLUME [en|vi|both] [TIMEOUT_SECONDS]
   en|vi|both   the languages to check (default both); vi runs `mhb check --lang vi`
   TIMEOUT_SECONDS   the limit for each language (default 5400)
 
+Each run writes a line "RESULT REF SHA VOLUME LANG rc=N HH:MM" to the log, to chk/logs/results.txt and to
+stdout. It writes this line also when the run stops early: no slot, too little disk, a failed fetch, the
+timeout (rc=124), a TERM or INT (rc=143 or 130, with the word "stopped"). A lost ssh connection does not stop
+the run. Only a KILL signal leaves no line.
+
 Exit 0 only when every language passed, 75 when there is no slot or too little disk, 2 when the fetch or the
-checkout failed. Read the log for the line "RESULT" before you trust a run under nohup.
+checkout failed.
 
 It needs bash, git, flock and timeout, as on a Linux host.
 
@@ -31,32 +36,68 @@ ref=${1:?ref}; vol=${2:?volume}; lang=${3:-both}; lim=${4:-5400}
 R=${MATH3_ROOT:-$HOME/math3}; G=$R/chk/hb.git; mkdir -p "$R/chk/logs" "$R/chk/wt"
 MHB=${MHB:-mhb}; URL=${HANDBOOK_URL:-https://github.com/tamnd/math3-handbook.git}
 export MHBSLOTS=${MHBSLOTS:-4}
+
+# stdout is often an ssh connection that can go away. Then a write to it must not stop the run.
+trap '' HUP PIPE
+sha=-; log=""; cur=""; pid=""; W=""; start=""
+say() { printf '%s\n' "$*" 2>/dev/null; }
+# The RESULT line goes to the files first and to stdout last, so a closed stdout cannot lose it.
+result() {
+  local line
+  line="RESULT $ref $sha $vol $1 rc=$2 $(date +%H:%M)${3:+ $3}"
+  [ -n "$log" ] && printf '%s\n' "$line" >> "$log"
+  printf '%s\n' "$line" >> "$R/chk/logs/results.txt"
+  say "$line"; cur=""
+}
+# Runs a command as a child and waits for it: bash runs a TERM or INT trap only after a foreground child
+# ends, but it runs it at once during `wait`.
+sub() { "$@" & pid=$!; wait "$pid"; local rc=$?; pid=""; return "$rc"; }
+# shellcheck disable=SC2329 # finish is the EXIT trap
+finish() {
+  local rc=$?
+  [ -n "$pid" ] && { kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
+  [ -n "$cur" ] && result "$cur" "$rc" stopped
+  if [ -n "$start" ] && [ -e "$start" ]; then rm -f "$start"; result "$lang" "$rc" "not started"; fi
+  if [ -n "$W" ]; then cd / && rm -rf "$W" "$W.cache"; git -C "$G" worktree prune; fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
 # The slot comes first: a check that waits holds no checkout.
 if [ -z "${VOLCHECK_IN_SLOT:-}" ]; then
   slot=${MHBSLOT-$(command -v mhbslot)}
-  export VOLCHECK_IN_SLOT=1
-  [ -n "$slot" ] && exec "$slot" "$0" "$ref" "$vol" "$lang" "$lim"
+  if [ -n "$slot" ]; then
+    # The check in the slot removes this file when it starts. If the file is still there, no check ran.
+    start=$R/chk/wt/.start-$$; : > "$start"; export VOLCHECK_IN_SLOT=$start
+    sub "$slot" "$0" "$ref" "$vol" "$lang" "$lim"; exit $?
+  fi
+else
+  rm -f "$VOLCHECK_IN_SLOT"
 fi
 free=$(df -k "$R" | awk 'NR==2{print int($4/1048576)}')
-[ "$free" -ge "${MIN_FREE_GB:-6}" ] || { echo "RESULT $ref $vol: only ${free} GB free, not started"; exit 75; }
+[ "$free" -ge "${MIN_FREE_GB:-6}" ] || { result "$lang" 75 "only ${free} GB free, not started"; exit 75; }
 # One fetch at a time into the shared bare clone (blobs come when a checkout needs them).
-exec 9>"$R/chk/git.lock"; flock 9
-[ -d "$G" ] || git clone -q --bare --filter=blob:none "$URL" "$G" || exit 2
+exec 9>"$R/chk/git.lock"; sub flock 9
+if [ ! -d "$G" ]; then
+  sub git clone -q --bare --filter=blob:none "$URL" "$G" || { result "$lang" 2 "clone failed"; exit 2; }
+fi
 git -C "$G" config gc.auto 0; git -C "$G" config maintenance.auto false
-git -C "$G" fetch -q origin "+$ref" || { echo "RESULT $ref $vol: fetch failed"; exit 2; }
+sub git -C "$G" fetch -q origin "+$ref" || { result "$lang" 2 "fetch failed"; exit 2; }
 sha=$(git -C "$G" rev-parse FETCH_HEAD); id=$vol-${sha:0:9}-$$; W=$R/chk/wt/$id
-git -C "$G" worktree add -q --detach "$W" "$sha" || { echo "RESULT $ref $vol: checkout failed"; exit 2; }
+git -C "$G" worktree add -q --detach "$W" "$sha" || { result "$lang" 2 "checkout failed"; exit 2; }
 flock -u 9; exec 9>&-
-trap 'cd /; rm -rf "$W" "$R/chk/wt/$id.cache"; git -C "$G" worktree prune' EXIT
-cd "$W" || exit 2; bad=0
+cd "$W" || { result "$lang" 2 "checkout failed"; exit 2; }
+bad=0
 [ "$lang" = both ] && lang="en vi"
 for l in $lang; do
   log=$R/chk/logs/$id-$l.log; x=""; [ "$l" = vi ] && x="--lang vi"
-  echo "log: $log"
+  say "log: $log"; cur=$l
   # shellcheck disable=SC2086
-  XDG_CACHE_HOME=$R/chk/wt/$id.cache timeout "$lim" "$MHB" check --root . --volume "$vol" --no-web $x > "$log" 2>&1
+  sub env XDG_CACHE_HOME="$W.cache" timeout "$lim" "$MHB" check --root . --volume "$vol" --no-web $x > "$log" 2>&1
   rc=$?
-  tail -4 "$log"; echo "RESULT $ref $sha $vol $l rc=$rc $(date +%H:%M)" | tee -a "$log" "$R/chk/logs/results.txt"
-  [ $rc = 0 ] || bad=1
+  tail -4 "$log" 2>/dev/null; result "$l" "$rc"
+  [ "$rc" = 0 ] || bad=1
 done
 exit $bad
