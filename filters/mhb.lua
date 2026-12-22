@@ -6,7 +6,8 @@
 --   Div  latex-env=NAME             LaTeX: \begin{NAME} ... \end{NAME}, after the label of the Div
 --   Div  .box title=T               a box (pitfall, check, note, ...): LaTeX \begin{NAME}{T}; EPUB a title line
 --   Div  .mhbfig num word pdf svg width alt   a figure: LaTeX \mhbfig[width]{pdf}{num}{caption}{id}; EPUB the SVG,
---                                   with the alt (else the caption) as its description
+--                                   with the alt (else the caption, its formulas as the text of alt-math) as its
+--                                   description
 --   Div  .algorithm                 pseudocode; each line is a paragraph that starts with Span .ln (number, depth)
 --   Span latex-cmd=NAME             LaTeX: \NAME{...}
 --   Link .pageref to #id            LaTeX: \mhbseeref{id}{text}, the text and the page; EPUB: the link
@@ -113,6 +114,12 @@ local function figure(el)
   local pct = tostring(math.floor(tonumber(width) * 100 + 0.5)) .. "%"
   local alt = el.attributes["alt"] or ""   -- the alt of the record of the figure (md.py), else the caption
   local desc = alt ~= "" and { pandoc.Str(alt) } or cap
+  local said = {}   -- the formulas of the caption as plain text (figure_math() in mhb/epub.py)
+  for tex, text in (el.attributes["alt-math"] or ""):gmatch("(.-)\u{E000}(.-)\u{E001}") do said[tex] = text end
+  if alt == "" and next(said) then
+    desc = pandoc.Inlines(cap):walk({
+      Math = function(m) return pandoc.Str(said[m.text:match("^%s*(.-)%s*$")] or m.text) end })
+  end
   local img = pandoc.Image(desc, el.attributes["svg"], "", { style = "width: " .. pct })
   return pandoc.Div({ pandoc.Para({ img }), pandoc.Div({ pandoc.Para(inl) }, { class = "caption" }) },
     { id = el.identifier, class = "figure" })

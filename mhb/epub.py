@@ -16,6 +16,7 @@ from .book import Book
 from .content import Volume
 from .latex import copyright_text, nice
 from .paths import ASSETS, asset
+from .textmath import tex_text
 from .util import shelf_hue
 
 
@@ -105,6 +106,32 @@ def mathml_safe(md: str) -> str:
     return _MATH.sub(span, md)
 
 
+_FIG_OPEN = re.compile(r"^(:{3,}) \{#[^{}]*\.mhbfig [^{}]*\}$")
+
+
+def figure_math(md: str) -> str:
+    """Give each figure that has no alt of its own the formulas of its caption as plain text, in the attribute
+    alt-math: the TeX of each formula, then its text (mhb/textmath.py), with U+E000 between the two and U+E001 after
+    each pair. filters/mhb.lua puts the text in place of the formula in the description of the figure, so that a
+    screen reader says z ↦ z³ and not z \\mapsto z^3."""
+    lines = md.split("\n")
+    for i, ln in enumerate(lines):
+        m = _FIG_OPEN.match(ln)
+        if not m or ' alt="' in ln:
+            continue
+        j = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == m.group(1)), i + 1)
+        pairs = {}
+        for f in _MATH.finditer("\n".join(lines[i + 1:j])):
+            tex = f.group(0).strip("$").strip()
+            pairs.setdefault(tex, tex_text(tex))
+        if pairs:
+            text = "".join(f"{tex}\ue000{plain}\ue001" for tex, plain in pairs.items())
+            text = (text.replace("&", "&amp;").replace('"', "&quot;").replace("$", "&#36;")
+                    .replace("\\", "&#92;"))
+            lines[i] = f'{ln[:-1]} alt-math="{text}"}}'
+    return "\n".join(lines)
+
+
 _HEADING = re.compile(r"^(#{1,6} .*?)(?:\s*(?<!\])\{([^{}]*)\})?\s*$")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
@@ -132,7 +159,7 @@ def heading_ids(md: str) -> str:
 
 def source(book: Book, vol: Volume, body: str, version: str, date: str) -> str:
     """The Markdown that pandoc makes the EPUB from: the metadata, the page of the copyright and the volume (`body`,
-    the Markdown of the volume through mathml_safe() and heading_ids())."""
+    the Markdown of the volume through mathml_safe(), figure_math() and heading_ids())."""
     return metadata(book, vol, version, date) + "\n" + copyright_md(book, vol, version, date) + "\n\n" + body
 
 
@@ -143,7 +170,7 @@ def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: s
     sources for the key of the book (bookstore.output_key), without the version and the date."""
     from .latex import cover as draw_cover
     os.makedirs(outdir, exist_ok=True)
-    body = heading_ids(mathml_safe(md))
+    body = heading_ids(figure_math(mathml_safe(md)))
     open(os.path.join(outdir, "epub.md"), "w", encoding="utf-8").write(source(book, vol, body, version, date))
     if cover is None or not os.path.exists(os.path.join(outdir, "cover.png")):
         cover = draw_cover(book, vol, outdir, version)

@@ -46,6 +46,9 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - An algorithm title, a subsection title or a paragraph title is not left alone at the foot of a page: it goes to the next page with the lines after it (P4 en of v0.1.49, pages 55, 96, 157, 337, 344 and 388). An algorithm title asks for room for the lines at the top of its box that do not break, the line of the source and a short listing (`\begin{mhbalgo}[n]` from filters/mhb.lua), since the box moves to the next page as one block when they do not fit. A title right after another title does not ask for space again, so two titles stay together.
 - A code block with no language that has a letter beyond ASCII takes the font fallback of the code font, as a highlighted block does. Before, such a letter was a missing glyph.
 - The PDF prints `ー` (U+30FC, the long vowel mark of パーセント in S6), which no font of the chain has, as the em dash of FandolSong. The source does not change.
+- On the site, `≠`, `∉`, `≢` and the other negated signs are one letter of the text font (site/texrender.mjs). Before, KaTeX drew the slash of its own font over the narrower sign of the text font, so the slash stood beside the sign. All formulas of the site are drawn again once.
+- The alt text of a figure on the site is its caption without the number, with the formulas as plain text (mhb/textmath.py): `$z \mapsto z^3$` gives `z ↦ z³` and `$\frac{2\pi}{3}$` gives `2π/3`. Before, the formulas were missing from it.
+- The alt text of a figure in the EPUB, when the record of the figure has no alt, says the formulas of the caption as plain text in the same way (figure_math() in mhb/epub.py, filters/mhb.lua). Before, a screen reader read the TeX source, as `z \mapsto z^3`.
 
 ## [0.2.45] - 2026-12-20
 
