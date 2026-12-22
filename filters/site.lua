@@ -107,7 +107,7 @@ function Span(el)
   local cmd = el.attributes["latex-cmd"]
   strip_latex(el)
   if cmd == "mhbsolrefs" then return {} end
-  if cmd == "mhbsthead" then
+  if cmd == "mhbsthead" or cmd == "mhbalgohead" then
     el.classes:insert("head")
     return el
   end

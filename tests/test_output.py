@@ -86,3 +86,27 @@ def test_the_mathlib_orthogonal_complement_is_drawn_and_not_missing():
     assert "ᗮ" not in fb.missing
     tex = fonts.LOOKALIKE["ᗮ"]
     assert "`" not in tex and not re.search(r"\\[A-Za-z]+ ", tex)
+
+
+def test_the_japanese_long_vowel_mark_is_drawn_and_not_missing():
+    """No font of the chain has ー (U+30FC), which S6 writes in パーセント: the PDF draws the full-width em dash of
+    FandolSong in its place, and the build does not fail on it."""
+    from mhb import fonts
+    fb = fonts.Fallback.__new__(fonts.Fallback)
+    fb.common, fb.memo, fb.missing = set(), {}, {}
+    out = fb.apply("people say パーセント")
+    assert "ー" not in out.replace("}{ー}", "") and out.count('{\\mhbfbE{}\\symbol{"2014}}') == 1
+    assert "ー" not in fb.missing
+
+
+def test_a_code_block_with_a_letter_beyond_ascii_takes_the_font_fallback():
+    """A plain code block (no highlighting) with ᗮ: the fallback puts LaTeX in place of the letter, so the block takes
+    commands, with its own backslashes and braces escaped. A block in ASCII stays as pandoc wrote it."""
+    tex = ("\\begin{verbatim}\nexample (K : Submodule ℝ E) : {x} ⊆ Kᗮ := \\a\n\\end{verbatim}\n"
+           "\\begin{verbatim}\ndef f {x} := \\a\n\\end{verbatim}\n")
+    out = latex._VERBATIM.sub(latex._verbatim, tex)
+    one, two = out.split("\\end{Verbatim}")[:2]
+    assert one.startswith("\\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\\small,"
+                          "commandchars=\\\\\\{\\}]\n")
+    assert "\\{x\\} ⊆ Kᗮ := \\textbackslash{}a" in one
+    assert two == "\n\\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\\small]\ndef f {x} := \\a\n"

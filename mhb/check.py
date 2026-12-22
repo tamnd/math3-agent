@@ -49,6 +49,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
+import glob
 import json
 import os
 import re
@@ -120,7 +121,7 @@ def _style(book: Book, diags: Diags):
                 _touch_file(f_)
         if found is None:
             text = raw.decode("utf-8")
-            found = style.check_text(text, md)
+            found = style.check_text(text, md) + style.dash_faults(text, md)
             if md:
                 words = words or prose.load_words(book.root, book.s.lang)
                 found += prose.check(text, words)
@@ -133,6 +134,17 @@ def _style(book: Book, diags: Diags):
         for f in found:
             add = diags.warn if f.code in WARNINGS else diags.fault
             add(rel, f.line, f.col, f.code, f.message, f.hint)
+
+
+def _registry_dashes(book: Book, diags: Diags):
+    """W009 in the text fields of refs/*.yaml and concepts/*.yaml, which the site, the EPUB and the PDF print: `--` and
+    `---`, which pandoc prints as dashes, and the em and en dashes, which W001 reads only under content/."""
+    for folder in ("refs", "concepts"):
+        for path in sorted(glob.glob(os.path.join(book.root, folder, "*.yaml"))):
+            text = open(path, encoding="utf-8").read()
+            rel = os.path.relpath(path, book.root).replace(os.sep, "/")
+            for f in style.dash_faults(text, False, dashes=True):
+                diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
 
 
 def _concepts(book: Book, v, conv, diags: Diags):
@@ -503,6 +515,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     if book.lang is not None:
         return check_lang(book, codes, web_pages)
     _style(book, book.diags)
+    _registry_dashes(book, book.diags)
     book.collect()
     cited: set[str] = set()
     all_codes = [v.code for v in book.volumes]

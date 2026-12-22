@@ -833,7 +833,7 @@ class Notation:
         return "".join(chunks)
 
 
-_MATHS = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
+_MATHS = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$", re.S)
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 
 

@@ -177,15 +177,16 @@
    \ifblank{#1}{}{{\color{mhbaccent}#1}\hspace{0.6em}}#2\par}%
   \nobreak\vspace{2pt}{\noindent\color{mhbrule}\rule{\textwidth}{0.5pt}\par}\nobreak
   \vspace{6pt}\@afterheading}
-% \mhbsubsection{title}{label}
+% \mhbsubsection{title}{label}. Right after a heading (\if@nobreak) it asks no space: \needspace may break the page,
+% and the heading above would stay alone at the foot of the page. The \needspace of that heading keeps room for both.
 \newcommand\mhbsubsection[2]{%
-  \par\addvspace{12pt plus 3pt}\needspace{5\baselineskip}%
+  \par\addvspace{12pt plus 3pt}\if@nobreak\else\needspace{5\baselineskip}\fi%
   \phantomsection\label{#2}%
   {\noindent\raggedright\sffamily\bfseries\normalsize\color{mhbaccentdark}#1\par}%
   \nobreak\vspace{3pt}\@afterheading}
 % \mhbparagraph{title}{label}: a heading inside a section, run into the first line of the text
 \newcommand\mhbparagraph[2]{%
-  \par\addvspace{8pt plus 2pt}\needspace{3\baselineskip}%
+  \par\addvspace{8pt plus 2pt}\if@nobreak\else\needspace{3\baselineskip}\fi%
   \phantomsection\label{#2}%
   {\noindent\sffamily\bfseries\small\color{mhbink}#1}\enspace\ignorespaces}
 
@@ -218,11 +219,44 @@
 \newcommand\mhbsolrefs[1]{\par{\small\sffamily\color{mhbmuted}#1}\par}
 % \mhbhomeref{A1 §3.2}: the home of a concept, at its first use in a chapter, in the outer margin
 \RequirePackage{marginnote}
-\newcommand\mhbhomeref[1]{\marginnote{\raggedright\footnotesize\sffamily\color{mhbmuted}#1}}
+\RequirePackage{zref-savepos,zref-abspage}
+% The notes of one page do not overlap: a note that would meet the note above it moves down, and a home note with the
+% same text as the home note above it on the same page is left out. The place of each note comes from the run before
+% (zref-savepos); the notes do not move the text, so they settle at the next run.
+\newcount\mhbmn@n
+\newsavebox\mhbmn@box
+\newdimen\mhbmn@y
+\newdimen\mhbmn@shift
+\gdef\mhbmn@page{0}\gdef\mhbmn@bottom{0pt}\gdef\mhbmn@text{}
+\newcommand\mhbmn@note[3]{% #1 the style, #2 the text, #3 1 to leave out a repeat of the home note above
+  \global\advance\mhbmn@n\@ne
+  \edef\mhbmn@lab{mhbmn\the\mhbmn@n}%
+  \zsavepos{\mhbmn@lab}\zref@labelbyprops{\mhbmn@lab p}{abspage}%
+  \edef\mhbmn@pg{\zref@extractdefault{\mhbmn@lab p}{abspage}{0}}%
+  \mhbmn@y=\zposy{\mhbmn@lab}sp\relax
+  \@tempswatrue
+  \ifnum#3=\@ne\ifnum\mhbmn@pg>\z@\ifnum\mhbmn@pg=\mhbmn@page\relax
+    \def\mhbmn@t{#2}\ifx\mhbmn@t\mhbmn@text\@tempswafalse\fi\fi\fi\fi
+  \if@tempswa
+    \sbox\mhbmn@box{\parbox[t]{\marginparwidth}{#1#2}}%
+    \mhbmn@shift=\z@
+    \ifnum\mhbmn@pg>\z@\ifnum\mhbmn@pg=\mhbmn@page\relax
+      \mhbmn@shift=\dimexpr\mhbmn@y+\ht\mhbmn@box+2pt-\mhbmn@bottom\relax
+      \ifdim\mhbmn@shift<\z@\mhbmn@shift=\z@\fi\fi\fi
+    \marginnote{#1#2}[\mhbmn@shift]%
+    \xdef\mhbmn@page{\mhbmn@pg}%
+    \xdef\mhbmn@bottom{\the\dimexpr\mhbmn@y-\mhbmn@shift-\dp\mhbmn@box\relax}%
+    \ifnum#3=\@ne\gdef\mhbmn@text{#2}\else\gdef\mhbmn@text{}\fi
+  \fi}
+\newcommand\mhbhomeref[1]{\mhbmn@note{\raggedright\footnotesize\sffamily\color{mhbmuted}}{#1}{1}}
 % a file that a translated book prints in English: a note before it, with a mark in the outer margin
 \newenvironment{mhbuntranslated}{\par\addvspace{4pt}\noindent\small\itshape\color{mhbmuted}}{\par\addvspace{6pt}}
-\newcommand\mhbuntranslatedmark[1]{\marginnote{\raggedright\footnotesize\sffamily\bfseries\upshape\color{mhbaccentdark}#1}}
+\newcommand\mhbuntranslatedmark[1]{\mhbmn@note{\raggedright\footnotesize\sffamily\bfseries\upshape
+  \color{mhbaccentdark}}{#1}{0}}
 \newcommand\mhbsthead[1]{{\upshape\sffamily\bfseries\color{mhbaccentdark}#1}}
+% the head of an algorithm, kept with the first lines of its box: never alone at the foot of a page. Right after a
+% heading it asks no space, as \mhbsubsection
+\newcommand\mhbalgohead[1]{\par\if@nobreak\else\needspace{7\baselineskip}\fi\mhbsthead{#1}\par\nobreak}
 % the end of a proof: the square at the right of the last line, or on a new line if it does not fit
 \newcommand\mhbqed[1]{\ifhmode\unskip\nobreak\hfil\penalty50\hskip1em\null\nobreak\hfil{\upshape#1}%
   {\parfillskip=0pt\finalhyphendemerits=0\par}\else\hfill{\upshape#1}\par\fi}
@@ -272,7 +306,7 @@
 % ------------------------------------------------------------------ algorithms
 % \begin{mhbalgo} ... \mhbpli{number}{depth}{text} ... \end{mhbalgo}
 \newtcolorbox{mhbalgobox}{enhanced,breakable,colback=mhbtintgray,colframe=mhbtintgray,boxrule=0pt,arc=1pt,
-  left=6pt,right=8pt,top=6pt,bottom=6pt,before skip=6pt,after skip=10pt,
+  left=6pt,right=8pt,top=6pt,bottom=6pt,before={\par\nobreak\vskip6pt\nobreak},after skip=10pt,
   borderline north={0.6pt}{0pt}{mhbaccent!60},borderline south={0.6pt}{0pt}{mhbaccent!60}}
 \newenvironment{mhbalgo}{\begin{mhbalgobox}\setlength{\parindent}{0pt}\setlength{\parskip}{1pt}%
   \raggedright\small}{\end{mhbalgobox}\aftergroup\mhbnoindentnext}

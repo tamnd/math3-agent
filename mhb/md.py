@@ -27,6 +27,19 @@ from . import index
 from .diag import Diags
 from .refs import CITE, Refs
 
+# the statement kinds whose word a citation locator prints in the language of the page (Converter._locator)
+_LOC_KINDS = ("definition", "theorem", "proposition", "lemma", "corollary", "example", "remark", "algorithm",
+              "exercise", "figure", "equation", "section", "chapter", "appendix", "solution", "hint")
+
+
+def _plural(word: str) -> str:
+    """The English plural of a kind word: Theorems, Corollaries, Appendices."""
+    if word.endswith("y"):
+        return word[:-1] + "ies"
+    if word.endswith("ix"):
+        return word[:-2] + "ices"
+    return word + "s"
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -99,7 +112,7 @@ _ATTR = re.compile(r'([a-z_]+)=(?:"([^"]*)"|([^\s"]+))')
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*(?:\{([^{}]*)\})?\s*$")
 _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
-_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$", re.S)
 _CODE = re.compile(r"`[^`\n]*`")
 _ALG_LINE = re.compile(r"^\s*(\d+)\.\s+((?:\|\s*)*)(.*?)\s*$")
 _RAW_HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
@@ -112,7 +125,7 @@ _ENDREGION = re.compile(r"^\s*//\s*endregion\b")
 
 
 # what a title keeps as it is: code, mathematics, a link target, an attribute set, raw HTML and an escaped character
-_TITLE_KEEP = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$|\]\([^)\n]*\)|\{[^{}\n]*\}"
+_TITLE_KEEP = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$|\]\([^)\n]*\)|\{[^{}\n]*\}"
                          r"|</?[A-Za-z][^<>\n]*>|\\.")
 _PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
@@ -386,6 +399,7 @@ class Converter:
         self.volume = volume            # content.Volume
         self.s = strings
         self.text_lang = strings.lang    # the language of the file being converted
+        self._loc: tuple | None = None   # the words of a citation locator in the language (_locator)
         self.fig_variant = ""            # in a translated book: ".vi", the translated pictures <name>.vi.pdf
         self.state = state
         self.labels = state.labels
@@ -534,8 +548,32 @@ class Converter:
                 self.cited.append(k)
             self.cited_all.add(k)
             out.append(f"[{r.short_in(self.s)}](#{self.cite_anchor(k)})")
-        loc = f", {m[3]}" if m[3] else ""
+        loc = f", {self._locator(m[3])}" if m[3] else ""
         return "[" + "; ".join(out) + loc + "]"
+
+    def _locator(self, loc: str) -> str:
+        """The locator of a citation in the language of the page: "Theorems 2.1 and 2.3" is "Định lý 2.1 và 2.3" in
+        Vietnamese. The words are those of the cross-references (kind.* in strings.yaml), and "and" comes from
+        cite.two. A kind word changes only before a number, a Roman number, a single capital or §; another word
+        (pp., a name) stays as the author wrote it."""
+        if self.text_lang == "en" or self.text_lang != self.s.lang:
+            return loc
+        if self._loc is None:
+            words: dict[str, str] = {}
+            for k in _LOC_KINDS:
+                en, tr = self.s.english.get(f"kind.{k}", ""), self.s(f"kind.{k}")
+                if en and tr != en:
+                    words[en.lower()] = words[_plural(en).lower()] = tr
+            two = self.s("cite.two", first="\x01", second="\x02")
+            alt = "|".join(sorted(map(re.escape, words), key=len, reverse=True)) or "(?!)"
+            self._loc = (words, re.compile(r"\b(?i:(" + alt + r"))\b(?=\s+(?:[\d(§]|[IVXLC]+\b|[A-Z](?![a-z])))"),
+                         re.compile(r"(?<=[\d)A-Z])\s+and\s+(?=[\d(§]|[IVXLC]+\b|[A-Z](?![a-z])|(?i:" + alt
+                                    + r")\b)"),
+                         two[two.find("\x01") + 1:two.find("\x02")])
+        words, kind, conj, and_ = self._loc
+        if and_:        # first: the "and" before a kind word is found by the English word
+            loc = conj.sub(lambda m: and_, loc)
+        return kind.sub(lambda m: words[m[1].lower()], loc)
 
     def _concept(self, m: re.Match, i: int, plain: bool) -> str:
         """`[[id]]`, `[[id|text]]` or `[[id>]]`: the term (or the text), with a link to the home in this volume, and
@@ -589,8 +627,9 @@ class Converter:
     def cite_anchor(self, key: str) -> str:
         return f"ref-{self.chap or self.scope or 'front'}-{key}".replace(".", "-")
 
-    def ref_text(self, key: str, part: str = "") -> tuple[str, Label | None]:
-        """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2"."""
+    def ref_text(self, key: str, part: str = "", bare: bool = False) -> tuple[str, Label | None]:
+        """The text of a reference to a label: "Theorem 4.2", "Theorem 4.2(b)", "(4.1)", "A1, Theorem 4.2". `bare`
+        leaves out the code of another volume, for a reference whose text names the volume right before it."""
         lab = self.labels.get(key)
         if lab is None:
             return self.open_text(key, part), None
@@ -605,7 +644,7 @@ class Converter:
             text = lab.title + part
         else:
             text = self.s("ref.unnumbered", word=self.s(f"kind.{lab.kind}"), section=lab.section) + part
-        if lab.volume != self.volume.code:
+        if lab.volume != self.volume.code and not bare:
             return self.s("ref.other_volume", volume=lab.volume, ref=text), lab
         return text, lab
 
@@ -705,6 +744,8 @@ class Converter:
                 return text
             return m.group(0)          # not a reference, as an address
         if lab.volume != self.volume.code:
+            if re.search(r"(?<![\w.-])" + re.escape(lab.volume) + r",?[ \t]+$", m.string[:m.start()]):
+                return self.ref_text(key, part, bare=True)[0]       # "A1, @thm:x": the code prints once
             return text
         return f"[{text}](#{lab.anchor})"
 
@@ -1124,9 +1165,11 @@ class Converter:
             self.formal.append(Formal(o.kind, o.label, o.attrs.get("lean"), self._path, self._line0 + i))
         if name and o.kind in ("theorem", "algorithm"):
             self._place(index.name_hit(name), o.anchor, i)
-        head = f"[{self._head_text(self.s(f'kind.{o.kind}'), num, name, i)}]{{latex-cmd=\"mhbsthead\"}}"
+        text = self._head_text(self.s(f'kind.{o.kind}'), num, name, i)
+        head = f"[{text}]{{latex-cmd=\"mhbsthead\"}}"
         if o.kind == "algorithm":
-            self._emit(f"[]{{#{o.anchor}}}{head}")
+            # the anchor goes inside the head: the PDF keeps the head, its anchor and the box together (\mhbalgohead)
+            self._emit(f"[[]{{#{o.anchor}}}{text}]{{latex-cmd=\"mhbalgohead\"}}")
             self._emit("")
             return
         self._emit(f"{o.close} {{#{o.anchor} .stmt .{o.kind} latex-env=\"{k.env}\"}}")

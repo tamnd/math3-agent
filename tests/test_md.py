@@ -571,3 +571,73 @@ def test_a_title_escapes_a_star_that_opens_no_emphasis(title, want):
 def test_a_heading_with_a_plain_star_keeps_its_attributes(handbook):
     root = handbook({SETS: page("C*-sets", "Text.")})
     assert "# C\\*-sets {#" in md_of(root)
+
+
+DOLLAR_LINES = [(r"$\$$", [r"\$"]), (r"a marker $\star \$$ at the left", [r"\star \$"]),
+                (r"it costs \$5 and \$6", []), (r"$a + b$ and $c$", ["a + b", "c"]),
+                (r"The tape is $\$111\#11\#\#1\#$ for the registers $3, 2$.", [r"\$111\#11\#\#1\#", "3, 2"]),
+                ("$a\nb$", []), (r"$x \\$ and $y$", [r"x \\", "y"])]
+
+
+@pytest.mark.parametrize("line,tex", DOLLAR_LINES)
+def test_an_escaped_dollar_does_not_end_inline_math(line, tex):
+    """A \\$ inside inline math is a dollar sign of the formula, not its end: $\\$$ is one formula (F5 put the
+    marker $\\$$ on a tape, and P003 read the formula "\\"). A formula still ends at a line break."""
+    import types
+
+    from mhb import epub, index, md, notation, texcheck
+    page = types.SimpleNamespace(body=line, rel="p.md", line0=1)
+    note = types.SimpleNamespace(expand=lambda s: s)
+    assert [f.tex for f in texcheck.from_files([page], note, False)] == [t.replace("&", "&amp;") for t in tex]
+    for pattern in (md._MATH, epub._MATH, index._MATH, notation._MATHS):
+        assert [m.group(0)[1:-1] for m in pattern.finditer(line)] == tex
+
+
+def test_a_volume_code_right_before_a_reference_prints_once(handbook):
+    """The author writes only the reference, and it prints the code of its volume. When the text right before it
+    names the same volume already, as "Y1, @thm:three" or "(Y1, @thm:three)", the code prints once, not
+    "Y1, Y1, Theorem 1.2". Other text before the reference stays as the author wrote it."""
+    md = md_of(handbook({"content/Y2-adding/01-sums/01-two-sets.md": page("Two sets", "\n\n".join([
+        "By Y1, @thm:three, two and one make three.",
+        "Y1 @thm:three at the start of a line, and (Y1, @thm:three) in brackets.",
+        "Y1, @thm:three and @thm:three.",
+        "Y1, Chapter 1, @thm:three.",
+        "XY1, @thm:three.",
+        "| a | b |\n|---|---|\n| Y1, @thm:three | 1 |"]))}), "Y2")
+    assert "By Y1, Theorem 1.2, two and one make three." in md
+    assert "Y1 Theorem 1.2 at the start of a line, and (Y1, Theorem 1.2) in brackets." in md
+    assert "Y1, Theorem 1.2 and Y1, Theorem 1.2." in md
+    assert "Y1, Chapter 1, Y1, Theorem 1.2." in md
+    assert "XY1, Y1, Theorem 1.2." in md
+    assert "| Y1, Theorem 1.2 | 1 |" in md
+    assert md.count("Y1, Y1") == 1           # in "XY1, Y1, Theorem 1.2" only
+
+
+@pytest.mark.parametrize(("loc", "vi"), [
+    ("Theorem 1.8.5", "Định lý 1.8.5"),
+    ("Chapter 4", "Chương 4"),
+    ("Section 3.2", "Mục 3.2"),
+    ("Lemma 2.1 and Corollary 2.4", "Bổ đề 2.1 và Hệ quả 2.4"),
+    ("Theorems 2.1 and 2.3", "Định lý 2.1 và 2.3"),
+    ("Chapters 4-6", "Chương 4-6"),
+    ("Appendices A and B", "Phụ lục A và B"),
+    ("Chapter IV, Exercise 12", "Chương IV, Bài tập 12"),
+    ("Equation (3.1)", "Công thức (3.1)"),
+    ("pp. 12-15", "pp. 12-15"),
+    ("p. 7 and Proposition 3", "p. 7 và Mệnh đề 3"),
+    ("Theorem of Kolmogorov", "Theorem of Kolmogorov"),
+    ("Section Notes", "Section Notes"),
+    ("§3.2", "§3.2"),
+])
+def test_a_vietnamese_page_prints_the_words_of_a_citation_locator_in_vietnamese(loc, vi):
+    """The words come from kind.* of strings.yaml, as in the cross-references; a word that is not a kind stays."""
+    from types import SimpleNamespace
+
+    from mhb.md import Converter
+    from mhb.strings import Strings
+    page = SimpleNamespace(text_lang="vi", s=Strings("vi"), _loc=None)
+    assert Converter._locator(page, loc) == vi
+    english = SimpleNamespace(text_lang="en", s=Strings("vi"), _loc=None)      # a file the book prints in English
+    assert Converter._locator(english, loc) == loc
+    assert Converter._locator(SimpleNamespace(text_lang="en", s=Strings("en"), _loc=None), loc) == loc
+

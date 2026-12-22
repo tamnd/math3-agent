@@ -171,6 +171,31 @@ def test_a_failed_tectonic_keeps_nothing_in_the_store(handbook, builds, monkeypa
     assert sorted(builds) == ["Y1", "Y1", "Y2", "Y2"]
 
 
+def test_a_letter_that_no_font_has_fails_the_build(handbook, builds, monkeypatch, capsys):
+    """A letter that no font of the chain has shows as a gap in the PDF: the build of the volume fails with a named
+    fault, and the book is not kept in the store, so the next build reports it again."""
+    from mhb.__main__ import main
+    inner = latex.prepare
+
+    def gap(book, v, md, outdir, version, date, log=None):
+        info, parts = inner(book, v, md, outdir, version, date, log)
+        return ({**info, "missing_glyphs": {"\U0010fffd": 2}} if v.code == "Y1" else info), parts
+
+    monkeypatch.setattr(latex, "prepare", gap)
+    root = handbook()
+    with open(os.path.join(root, SETS), "a", encoding="utf-8") as f:
+        f.write("\nA sign: \U0010fffd.\n")
+    line = open(os.path.join(root, SETS), encoding="utf-8").read().splitlines().index("A sign: \U0010fffd.") + 1
+    out = os.path.join(root, "out")
+    for _ in range(2):
+        assert main(["build", "--root", root, "--version", "0.1.0", "--out", out]) == 1
+        err = capsys.readouterr().err
+        assert "fault: missing glyphs, no font of mhb/fonts.py CHAIN has \U0010fffd (U+10FFFD, 2 times)" in err
+        assert f"  \U0010fffd (U+10FFFD) {SETS}:{line}\n" in err
+        assert "1 failed: Y1" in err
+    assert sorted(builds) == ["Y1", "Y1", "Y2"]
+
+
 def test_the_cache_line_counts_the_figures_and_the_pages(monkeypatch):
     monkeypatch.setattr(figs, "COUNTS", {"drawn": 12, "reused": 1460, "failed": 0})
     monkeypatch.setattr(reader, "PANDOC_RUNS", {"run": 2, "reused": 40})

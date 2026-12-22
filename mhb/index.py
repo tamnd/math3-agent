@@ -37,7 +37,7 @@ STOP = {"if", "then", "else", "else if", "elif", "do", "for", "for each", "for a
         "must", "may", "before", "after", "once", "twice", "first", "last", "next", "same", "other", "none"}
 
 _CODE = re.compile(r"`[^`\n]*`")
-_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$")
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$")
 _BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*(\{\.noidx\})?")
 _MARK = re.compile(r"\[([^\[\]]+)\]\{\.idx(?:\s+(key|sub)=\"([^\"]*)\")?\s*\}")
 _NOIDX = re.compile(r"\[\*\*(.+?)\*\*\]\{\.noidx\}")

@@ -386,7 +386,7 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
                             "a translation has the path of its English file below i18n/" + lang.folder + "/")
             continue
         text = open(path, encoding="utf-8").read()
-        for f in style.check_text(text, rel.endswith(".md")):
+        for f in style.check_text(text, rel.endswith(".md")) + style.dash_faults(text, rel.endswith(".md")):
             diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
         text_checks(root, rel, text, words, diags)
         en = english.get(rel)

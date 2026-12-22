@@ -303,6 +303,19 @@ def volume_key(book, v, md: str, fmts: set[str]) -> str:
     return h.hexdigest()[:20]
 
 
+def glyph_places(v, chars, most: int = 5) -> list[str]:
+    """The source lines of the volume (its translated files in a translated book) where each letter stands, `most`
+    of each, as "  ᗮ (U+15EE) content/.../exercises.md:70": a failed build names the line to fix."""
+    files = v.files
+    out = []
+    for c in chars:
+        where = [f"{f.rel}:{n}" for f in files for n, ln in enumerate(f.text.splitlines(), 1) if c in ln]
+        more = f" and {len(where) - most} more" if len(where) > most else ""
+        out.append(f"  {c} (U+{ord(c):04X}) " + (", ".join(where[:most]) + more if where else
+                                                 "in no page of the volume: look in refs/, concepts/ and notation/"))
+    return out
+
+
 def book_jobs() -> int:
     """The books built at once: $MHB_JOBS, else the cores less two (one tectonic or pandoc uses one core; two stay
     for the rest of the computer). The builds run under nice."""
@@ -401,6 +414,7 @@ def cmd_build(args) -> int:
                     info.update(epub.compile_epub(book, v, d))
                 deliver(info, d, name)
                 ok = info.get("ok") is not False and info.get("epub_ok") is not False \
+                    and not info.get("missing_glyphs") \
                     and all(os.path.exists(os.path.join(d, f"main.{e}")) for e in exts)
                 if okey and ok:
                     try:
@@ -413,7 +427,12 @@ def cmd_build(args) -> int:
             info["error"] = traceback.format_exc()
         info["build_s"] = round(time.time() - t0, 1)
         err = info.pop("error", None)
-        failed_build = info.get("ok") is False or info.get("epub_ok") is False
+        if info.get("missing_glyphs"):       # no font of the chain has the letter: the PDF shows a gap in its place
+            log.append("fault: missing glyphs, no font of mhb/fonts.py CHAIN has "
+                       + ", ".join(f"{c} (U+{ord(c):04X}, {n} times)" for c, n in info["missing_glyphs"].items())
+                       + "; add a font to CHAIN or a drawing to LOOKALIKE")
+            log += glyph_places(v, info["missing_glyphs"])
+        failed_build = info.get("ok") is False or info.get("epub_ok") is False or bool(info.get("missing_glyphs"))
         text = f"{v.code} {v.title}: " + json.dumps(info) + "\n" + "".join(x.rstrip() + "\n" for x in log)
         if err:
             text += err.rstrip() + "\n"

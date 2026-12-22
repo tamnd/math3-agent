@@ -212,6 +212,23 @@ def guard_scripts(tex: str) -> str:
     return _MATH_OR_CODE.sub(lambda m: m[0] if m[1] else _SCRIPT.sub(_guard_script, m[0]), tex)
 
 
+_VERBATIM = re.compile(r"\\begin\{verbatim\}\n(.*?)\\end\{verbatim\}", re.S)
+_VERBATIM_ESC = {"\\": "\\textbackslash{}", "{": "\\{", "}": "\\}"}
+
+
+def _verbatim(m: re.Match) -> str:
+    """A code block with no highlighting. A long Lean term in it: let fvextra break it at any character. A block
+    with a letter beyond ASCII takes commands (commandchars), with its backslashes and braces escaped: the font
+    fallback (fonts.Fallback) then puts \\mhbfb{B}{→}, or the drawing of ᗮ, in place of the letter, and the
+    block prints the glyph, not the command. A block in ASCII stays as it was."""
+    opts = "breaklines=true,breakanywhere=true,fontsize=\\small"
+    text = m.group(1)
+    if not text.isascii():
+        opts += ",commandchars=\\\\\\{\\}"
+        text = re.sub(r"[\\{}]", lambda c: _VERBATIM_ESC[c[0]], text)
+    return "\\begin{Verbatim}[" + opts + "]\n" + text + "\\end{Verbatim}"
+
+
 def _math_hats(m: re.Match) -> str:
     s = m.group(0)
     return re.sub(r"([A-Za-z])\u0302", r"\\hat{\1}", s) if "\u0302" in s else s
@@ -294,9 +311,7 @@ def prepare(book: Book, vol: Volume, md: str, outdir: str, version: str, date: s
     t0 = time.time()
     open(os.path.join(outdir, "body.md"), "w").write(md)
     body = pandoc_latex(md, log)
-    # a long Lean term in a code block: let fvextra break it at any character
-    body = body.replace("\\begin{verbatim}", "\\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\\small]")
-    body = body.replace("\\end{verbatim}", "\\end{Verbatim}")
+    body = _VERBATIM.sub(_verbatim, body)
     t1 = time.time()
     fb = Fallback(keep=LANG_LETTERS.get(vol.lang, ""))
     body = fb.apply(body)

@@ -733,3 +733,18 @@ def test_budgets_borrow_the_rate_of_the_same_track(tmp_path, monkeypatch):
     assert budget.per_page(root, "A1", codes) == 550          # its own build first
     assert budget.per_page(root, "S2", ["S2", "A1"]) == 550   # no school build: any built volume
     assert budget.per_page(root, "N7", ["N7"]) == budget.PER_PAGE
+
+
+def test_hyphens_that_print_as_a_dash_are_a_fault(handbook):
+    """W009: the old title of kasami1968, "codes--I", printed "codes–I" on the site. The fault is at the line of the
+    record, and also for a concept term, a chapter title and the prose of a page; the code of a page is no dash."""
+    rec = ("key: kasami1968\ntype: article\nauthors: [Tadao Kasami]\n"
+           "title: New generalizations of the Reed-Muller codes--I\njournal: J\nyear: 1968\n")
+    extra = {"refs/kasami1968.yaml": rec,
+             PAIRS: page("Pairs", "See [@kasami1968]. A pair -- two things. Run `mhb check --no-web`.")}
+    root = handbook(extra)
+    got = sorted((d.path, d.line, d.level) for d in check(Book(root)) if d.code == "W009")
+    assert got == [(PAIRS, 5, "fault"), ("refs/kasami1968.yaml", 4, "fault")]
+    rec = rec.replace("codes--I", "codes, I")
+    root = handbook({"refs/kasami1968.yaml": rec, PAIRS: page("Pairs", "See [@kasami1968]. A pair.")})
+    assert [d for d in check(Book(root)) if d.code == "W009"] == []

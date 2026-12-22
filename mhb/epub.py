@@ -71,7 +71,7 @@ def copyright_md(book: Book, vol: Volume, version: str, date: str) -> str:
 # TeX that pandoc's MathML writer (texmath) cannot read and prints as source. XeTeX reads all of it; the EPUB
 # gets equivalent forms: `{n \atop k}`, `\xRightarrow{a}`, `\textsc{update}` (a procedure name; MathML has no small
 # capitals, so capitals), `{\rm best}`, `\cfrac`, `\tbinom` and `\bmod`.
-_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$", re.S)
 _MATHML = [
     (re.compile(r"(?<!\\)\{\s*([^{}$]*?)\s*\\atop\s*([^{}$]*?)\s*(?<!\\)\}"),
      lambda m: "{\\begin{matrix}" + m[1] + "\\\\" + m[2] + "\\end{matrix}}"),

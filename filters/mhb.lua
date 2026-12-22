@@ -201,7 +201,7 @@ function Span(el)
   end
   if not is_latex then
     el.attributes["latex-cmd"] = nil
-    if cmd == "mhbsthead" then return pandoc.Strong(el.content) end
+    if cmd == "mhbsthead" or cmd == "mhbalgohead" then return pandoc.Strong(el.content) end
     if cmd == "mhbalcm" then table.insert(el.content, 1, pandoc.Str("▷ ")) end
     return el
   end

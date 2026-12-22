@@ -177,7 +177,7 @@ def from_files(files, notation, plain: bool) -> list[Formula]:
 
 
 _CODE = re.compile(r"^(?:`{3,}|~{3,})[^\n]*\n(?:.*?\n)?(?:`{3,}|~{3,})[ \t]*$|`[^`\n]*`", re.M | re.S)
-_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$[^$\n]+\$", re.S)      # as notation._MATHS
+_MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$", re.S)      # as notation._MATHS
 
 
 def check(read: str, root: str, store: str) -> list[tuple[str, int, str, str, bool]]:

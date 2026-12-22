@@ -128,6 +128,9 @@ RULES = (
     Rule("W007", PLANNED, "Spelling against a word list of US English plus the words of the registries"),
     Rule("W008", WARNING, "No subscript such as `S_4` in a box title outside `$...$` and backticks, because the PDF "
          "prints the underscore"),
+    Rule("W009", FAULT, "No `--` or `---`, which pandoc prints as a dash, in the prose of a page outside code and "
+         "math, or in a text field of `volume.yaml`, `chapter.yaml`, `refs/` or `concepts/`; no em or en dash in "
+         "`refs/` or `concepts/`"),
 
     Rule("B001", "fault, warning", "Pages of a chapter against its budget: a warning at 10 percent over; a fault at 25 "
          "percent over, from the pages of a build"),

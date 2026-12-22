@@ -23,9 +23,11 @@ CHAIN = [("F", "LibertinusSerif-Regular.otf"), ("A", "LibertinusMath-Regular.otf
 
 # letters that no font of the chain has, with LaTeX that draws a glyph of the same look. Mathlib writes the orthogonal
 # complement Kᗮ with U+15EE (CANADIAN SYLLABICS CARRIER P): a raised up tack ⊥ in one cell of the mono font.
-# The PDF outline keeps the letter.
+# The Japanese long vowel mark ー (U+30FC, in パーセント, S6) is a full-width bar: the em dash of FandolSong, a
+# Chinese font, has the same look. The PDF outline keeps the letter.
 LOOKALIKE = {
     "ᗮ": r"\texorpdfstring{\makebox[\fontcharwd\font77][l]{\textsuperscript{\mhbfbB{}⊥}}}{ᗮ}",
+    "ー": r'\texorpdfstring{{\mhbfbE{}\symbol{"2014}}}{ー}',
 }
 
 
