@@ -8,6 +8,8 @@ from __future__ import annotations
 import importlib.util
 import os
 
+import pytest
+
 SPEC = importlib.util.spec_from_file_location(
     "tabcheck", os.path.join(os.path.dirname(__file__), "..", "scripts", "tabcheck.py"))
 tc = importlib.util.module_from_spec(SPEC)
@@ -66,3 +68,18 @@ def test_finds_a_folder_name_of_another_volume(handbook):
         A set has things.
     """})
     assert "R001" in codes(root)
+
+
+def test_one_volume_gives_only_the_faults_of_its_tables(handbook, capsys):
+    root = str(handbook({SUMMARY: TABLE, "notation/registry.yaml": REGISTRY}))
+    faults, volumes = tc.tabcheck(root, "Y2")
+    assert volumes == 1
+    assert {(d.path, d.code) for d in faults} == {(SUMMARY, "C008")}
+    assert tc.tabcheck(root, "Y1") == ([], 1)
+    assert tc.main([root, "--volume", "Y2"]) == 1
+    assert "C008 fault" in capsys.readouterr().out
+
+
+def test_a_volume_that_is_not_there_stops_the_run(handbook):
+    with pytest.raises(SystemExit):
+        tc.main([str(handbook({})), "--volume", "Y9"])
