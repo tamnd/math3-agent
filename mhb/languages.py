@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import yamlio
 from .content import front, source_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -72,7 +73,7 @@ def load(root: str = "", diags=None) -> list[Language]:
             diags.fault(rel, line, 1, "S003", msg)
 
     try:
-        data = yaml.safe_load(open(p, encoding="utf-8")) or []
+        data = yamlio.load(open(p, encoding="utf-8")) or []
     except yaml.YAMLError as e:
         bad(1, f"the YAML does not parse: {e}")
         return []
@@ -166,7 +167,7 @@ def translated(lang: Language, rel: str) -> str:
 def meta(text: str, rel: str) -> dict:
     """The fields of a translated file: its front matter, or the top level of a YAML file."""
     try:
-        data = yaml.safe_load(text) if rel.endswith(".yaml") else front(text)[0]
+        data = yamlio.load(text) if rel.endswith(".yaml") else front(text)[0]
     except yaml.YAMLError:
         return {}
     return data if isinstance(data, dict) else {}

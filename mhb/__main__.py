@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from . import __version__, figlint, publish, release, rules, website
+from . import __version__, figlint, publish, release, rules, website, yamlio
 from .paths import ASSETS, HERE
 
 
@@ -68,7 +68,7 @@ def edition_warning(root: str) -> str:
     decides which release the handbook expects, and a different version may report other faults."""
     p = os.path.join(root, "EDITION")
     try:
-        pin = str((yaml.safe_load(open(p, encoding="utf-8")) or {}).get("agent_version") or "")
+        pin = str((yamlio.load(open(p, encoding="utf-8")) or {}).get("agent_version") or "")
     except (OSError, yaml.YAMLError, AttributeError):
         return ""
     want = pin.removeprefix("v")

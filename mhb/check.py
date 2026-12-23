@@ -500,7 +500,7 @@ def check_builder_hash() -> str:
 
 # the files of mhb that the labels of a figure come from: the runner of the programs, the library that they import,
 # and the modules that these import; check.py itself counts by the source of the functions of FIG_LABEL_CODE
-FIG_LABEL_FILES = ("figs.py", "figlib/**/*.py", "util.py", "languages.py", "diag.py", "paths.py")
+FIG_LABEL_FILES = ("figs.py", "figlib/**/*.py", "util.py", "languages.py", "diag.py", "paths.py", "yamlio.py")
 FIG_LABEL_CODE = ("figure_labels", "figure_labels_stored", "_fig_label_key", "_line_of_alt", "_line_of_key")
 
 

@@ -25,8 +25,7 @@ import os
 import re
 from dataclasses import dataclass
 
-import yaml
-
+from . import yamlio
 from .style import Fault, front_end
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,11 +87,11 @@ def _allow(phrases: list[str]) -> re.Pattern | None:
 
 def load_words(root: str = "", lang: str = "en") -> Words:
     """The word lists of a language, with the banned list of the handbook when it has one."""
-    d = yaml.safe_load(open(os.path.join(HERE, "i18n", lang, "style.yaml"), encoding="utf-8")) or {}
+    d = yamlio.load(open(os.path.join(HERE, "i18n", lang, "style.yaml"), encoding="utf-8")) or {}
     banned = d.get("banned") or []
     own = os.path.join(root, "style", "banned.yaml") if root else ""
     if own and os.path.exists(own):
-        data = yaml.safe_load(open(own, encoding="utf-8")) or []
+        data = yamlio.load(open(own, encoding="utf-8")) or []
         if isinstance(data, dict):
             data = data.get("entries", data.get("banned"))
         if not isinstance(data, list):

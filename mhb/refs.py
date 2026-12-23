@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import yamlio
+
 CITE = re.compile(r"\[@([A-Za-z][A-Za-z0-9_+-]*)((?:\s*;\s*@[A-Za-z][A-Za-z0-9_+-]*)*)(?:,\s*([^\]]+))?\]")
 
 
@@ -165,7 +167,7 @@ class Refs:
         for p in sorted(glob.glob(os.path.join(root, "*.yaml"))):
             key = os.path.basename(p)[:-5]
             try:
-                data = yaml.safe_load(open(p, encoding="utf-8")) or {}
+                data = yamlio.load(open(p, encoding="utf-8")) or {}
             except yaml.YAMLError as e:
                 self.errors.append(f"{p}: {e}")
                 continue

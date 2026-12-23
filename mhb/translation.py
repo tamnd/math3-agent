@@ -42,7 +42,7 @@ from dataclasses import dataclass
 
 import yaml
 
-from . import content, languages
+from . import content, languages, yamlio
 from .concepts import norm
 from .diag import Diags
 from .index import _BOLD, mask
@@ -291,8 +291,8 @@ def compare_yaml(root: str, en_rel: str, tr_rel: str, diags: Diags) -> None:
     description of a volume."""
     try:
         en_bytes = open(os.path.join(root, en_rel), "rb").read()
-        en = yaml.safe_load(en_bytes.decode("utf-8")) or {}
-        tr = yaml.safe_load(open(os.path.join(root, tr_rel), encoding="utf-8")) or {}
+        en = yamlio.load(en_bytes.decode("utf-8")) or {}
+        tr = yamlio.load(open(os.path.join(root, tr_rel), encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return                      # the loader reports a file that does not parse (S003)
     if not isinstance(tr, dict) or not isinstance(en, dict):
@@ -318,7 +318,7 @@ def banned(root: str, lang: languages.Language) -> dict[str, str]:
     if not os.path.exists(p):
         return {}
     try:
-        data = yaml.safe_load(open(p, encoding="utf-8")) or {}
+        data = yamlio.load(open(p, encoding="utf-8")) or {}
     except yaml.YAMLError:
         return {}
     if isinstance(data, list):

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from . import yamlio
 from .diag import Diags
 
 LEVELS = ("elementary", "middle", "high", "undergraduate", "graduate", "research")
@@ -46,7 +47,7 @@ def front(text: str) -> tuple[dict, str, int]:
         if end < 0 and text.endswith("\n---"):
             end = len(text) - 4
         if end >= 0:
-            data = yaml.safe_load(text[4:end]) or {}
+            data = yamlio.load(text[4:end]) or {}
             return (data if isinstance(data, dict) else {}), text[end + 5:], text[:end + 5].count("\n") + 1
     return {}, text, 1
 
@@ -186,7 +187,7 @@ class Loader:
 
     def yaml(self, path: str) -> dict:
         try:
-            data = yaml.safe_load(read(path))
+            data = yamlio.load(read(path))
         except yaml.YAMLError as e:
             mark = getattr(e, "problem_mark", None)
             self.diags.fault(self.rel(path), (mark.line + 1) if mark else 1, (mark.column + 1) if mark else 1, "S003",

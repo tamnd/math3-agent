@@ -15,6 +15,8 @@ import re
 
 import yaml
 
+from . import yamlio
+
 WHY = re.compile(r"^\*\*Why read it\.\*\*\s*(.+)$")
 HEAD = re.compile(r"^### ([A-Z][0-9]+) ")
 
@@ -25,7 +27,7 @@ def roadmap(root: str) -> dict[str, dict]:
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
+        data = yamlio.load(f) or {}
     return {str(x["code"]): x for x in data.get("volumes") or [] if isinstance(x, dict) and x.get("code")}
 
 
@@ -35,7 +37,7 @@ def shelves(root: str) -> dict[str, str]:
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
-        return {str(k): str(v) for k, v in ((yaml.safe_load(f) or {}).get("shelves") or {}).items()}
+        return {str(k): str(v) for k, v in ((yamlio.load(f) or {}).get("shelves") or {}).items()}
 
 
 def blurbs(root: str) -> dict[str, str]:
