@@ -899,9 +899,10 @@ def figure_labels_stored(book: Book, v, diags: Diags) -> None:
 
 def _fig_label_key(book: Book, v) -> str:
     """What figure_labels reads for the volume `v`: the parts of mhb that run the programs (fig_label_hash), the
-    language, and the files of figs/<code>/ (the programs, their helpers and the pictures beside them) and of the
-    sidecars, i18n/<folder>/figs/<code>/, and the Python files of the folder of another volume that a file of the
-    volume names as `os.path.join(..., "..", "D1")` (d3kit.py of D3 imports from D1)."""
+    language, and the files of figs/<code>/ (the programs, their helpers and their data; of a picture beside them only
+    its name and the hash in its record, see _picture_part) and of the sidecars, i18n/<folder>/figs/<code>/, and the
+    Python files of the folder of another volume that a file of the volume names as `os.path.join(..., "..", "D1")`
+    (d3kit.py of D3 imports from D1)."""
     import hashlib
 
     lang = book.lang
@@ -914,6 +915,9 @@ def _fig_label_key(book: Book, v) -> str:
             dirs[:] = sorted(x for x in dirs if x != "__pycache__")
             for n in sorted(names):
                 f = os.path.join(top, n)
+                if n.endswith((".svg", ".png", ".pdf")):
+                    h.update(os.path.relpath(f, book.root).encode() + b"\0" + _picture_part(f) + b"\0")
+                    continue
                 with contextlib.suppress(OSError):
                     data = open(f, "rb").read()
                     h.update(os.path.relpath(f, book.root).encode() + b"\0" + data + b"\0")
@@ -924,6 +928,20 @@ def _fig_label_key(book: Book, v) -> str:
             with contextlib.suppress(OSError):
                 h.update(os.path.relpath(f, book.root).encode() + b"\0" + open(f, "rb").read() + b"\0")
     return h.hexdigest()
+
+
+def _picture_part(path: str) -> bytes:
+    """What figure_labels reads of a picture beside a program: only the hash of the program in its record (figs.stale
+    of I006 compares it). A draw writes other metadata into the picture each time, so the bytes of a picture are no
+    part of _fig_label_key: with them the key changed after each draw and the programs ran again. A PDF is not read."""
+    if path.endswith(".pdf"):
+        return b"pdf"
+    from . import figs
+
+    rec = figs.read_record(path)
+    if not isinstance(rec, dict):
+        return b"no record"
+    return b"sha256=" + str(rec.get("sha256")).encode()
 
 
 def _line_of_alt(root: str, rel: str, name: str) -> int:

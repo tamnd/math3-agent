@@ -12,7 +12,7 @@ import types
 
 import pytest
 
-from mhb import check, pool, texcheck
+from mhb import check, figs, pool, texcheck
 from mhb.book import Book
 
 FORK = sys.platform != "win32"
@@ -158,6 +158,37 @@ def test_a_change_of_what_makes_a_label_gives_a_new_key(tmp_path, monkeypatch):
     monkeypatch.setattr(check, "figure_labels", figure_labels)
     codes.append(check._fig_code_hash(str(mhb)))
     assert len(set(codes)) == len(codes)
+
+
+def test_a_new_draw_of_the_pictures_keeps_the_key(tmp_path):
+    """A draw writes other metadata into the pictures (an SVG, or a PNG), and the labels do not come from them: the
+    key stays. Only the hash of the program in the record of a picture counts (the stale picture of I006), and a
+    change of a program gives another key."""
+    src = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
+    root = tmp_path / "hb"
+    shutil.copytree(src, root)
+    book = Book(str(root), "vi")
+    v = types.SimpleNamespace(code="Z0")
+    key = check._fig_label_key(book, v)
+    for rel in ("figs/Z0/z0-pairs.svg", "figs/Z0/z0-pairs.vi.svg"):
+        f = root / rel
+        text = f.read_text()
+        f.write_text(text.replace("<svg", "<!-- drawn again, other ids -->\n<svg", 1) + "\n<!-- more -->\n")
+        assert f.read_text() != text
+    (root / "figs/Z0/z0-pairs.pdf").write_bytes(b"%PDF-1.5 a new draw\n")
+    assert check._fig_label_key(book, v) == key
+
+    pic = root / "figs/Z0/z0-pairs.vi.svg"
+    old = figs.read_record(str(pic))["sha256"]
+    pic.write_text(pic.read_text().replace(old, "0" * len(old)))
+    stale = check._fig_label_key(book, v)
+    assert stale != key
+    pic.unlink()
+    assert check._fig_label_key(book, v) not in (key, stale)
+
+    f = root / "figs/Z0/z0-gnomons.py"
+    f.write_text(f.read_text() + "\n# changed\n")
+    assert check._fig_label_key(book, v) not in (key, stale)
 
 
 def test_the_rendered_formulas_of_two_processes_are_kept(tmp_path, monkeypatch):
