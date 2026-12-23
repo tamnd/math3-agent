@@ -289,6 +289,7 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("MHB_PACK", raising=False)
     monkeypatch.delenv("MHB_KATEX", raising=False)
+    monkeypatch.delenv("MHB_NICE", raising=False)     # mhb publish sets it: no test keeps it for the next
     # P003 with no npm ci: a KaTeX that renders each formula. The tests of P003 set their own, or none.
     from mhb import texcheck
     node = tmp_path_factory.mktemp("node")

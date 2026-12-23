@@ -563,6 +563,22 @@ def remote_run(tmp_path, monkeypatch, release_tag="", ssh_exit=0):
     return main(argv), calls
 
 
+def test_the_builds_of_a_release_run_at_its_priority(tmp_path, monkeypatch):
+    """The tools of a build (pandoc, tectonic) run at nice 10 beside other work, at nice $MHB_NICE when it is set, and
+    with no nice for 0. mhb publish sets MHB_NICE=0: on 2026-12-23 the release at nice 10 on a loaded Mac got almost
+    no CPU."""
+    from mhb import latex
+
+    monkeypatch.setattr(latex.shutil, "which", lambda tool: "/usr/bin/" + tool)
+    assert latex.nice() == ["nice", "-n", "10"]
+    for value, want in (("0", []), ("5", ["nice", "-n", "5"]), ("x", ["nice", "-n", "10"]), ("", ["nice", "-n", "10"])):
+        monkeypatch.setenv("MHB_NICE", value)
+        assert latex.nice() == want
+    monkeypatch.delenv("MHB_NICE")
+    remote_run(tmp_path, monkeypatch)
+    assert os.environ.get("MHB_NICE") == "0" and latex.nice() == []
+
+
 def test_publish_builds_on_the_server_and_deploys_here(tmp_path, monkeypatch):
     code, calls = remote_run(tmp_path, monkeypatch)
     assert code == publish.OK

@@ -19,6 +19,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The YAML of the check (the concepts, the references, the registry, the front matter of each file) is read with libyaml, the C reader of PyYAML, when PyYAML has it (mhb/yamlio.py). The data is the same: the constructor and the resolver of the types are those of yaml.SafeLoader, and a text that libyaml does not read goes to the Python reader, so an error has the words of yaml.safe_load. In a profile of `mhb check --volume N7` the Python reader of YAML was about a third of the time.
 - The dry run of the reader (P001) takes the hash of the Markdown of a volume that the check made before, and does not convert the volume a second time for its key.
 - site/hourly/com.math3.hourly-release.plist.in runs the hourly release at Nice 0 and without LowPriorityIO, so the release gets the cores when the Mac has work beside it.
+- The tools of a book build (pandoc, tectonic) run at `nice -n $MHB_NICE`, 10 when it is not set, and with no nice for 0. `mhb publish` sets `MHB_NICE=0`, so the builds of a release run at the priority of the release. On 2026-12-23 the release at nice 10 on a loaded Mac got almost no CPU: in the figure phase its 10 workers had 7 to 17 s of CPU each in 13 minutes, while three helpers at nice 0 drew the 230 figures of S16 in 188 s.
 
 ## [0.2.46] - 2026-12-23
 

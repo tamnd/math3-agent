@@ -43,8 +43,15 @@ def pandoc_latex(md: str, log: list[str] | None = None) -> str:
 
 
 def nice() -> list[str]:
-    """The prefix that runs a tool of the build at a low priority: the books build in parallel beside other work."""
-    return ["nice", "-n", "10"] if shutil.which("nice") else []
+    """The prefix that runs a tool of the build (pandoc, tectonic) at a low priority, so that the books build in
+    parallel beside other work: nice -n $MHB_NICE, 10 when it is not set or is no number, no prefix for 0. `mhb
+    publish` sets MHB_NICE=0: the release is the work that must get the cores, and on a loaded Mac its processes at
+    nice 10 got almost no CPU (the release of 2026-12-23)."""
+    try:
+        n = int(os.environ.get("MHB_NICE") or 10)
+    except ValueError:
+        n = 10
+    return ["nice", "-n", str(n)] if n > 0 and shutil.which("nice") else []
 
 
 def copyright_text(book: Book, vol: Volume, version: str, date: str) -> list[str]:

@@ -1096,6 +1096,7 @@ def cmd_publish(args) -> int:
     state = state_dir(args.state)
     logs = os.path.join(state, "logs")
     os.makedirs(logs, exist_ok=True)
+    os.environ.setdefault("MHB_NICE", "0")      # the builds of the release at the priority of the release (latex.nice)
     rid = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     run = Run(rid, state, os.path.join(logs, f"{rid}.log"), args.dry_run)
     lock = Lock(os.path.join(state, "lock"))
