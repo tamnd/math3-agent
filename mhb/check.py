@@ -56,7 +56,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import budget, languages, lean, notation, prose, style
+from . import budget, languages, lean, notation, pool, prose, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -498,6 +498,31 @@ def check_builder_hash() -> str:
     return h.hexdigest()
 
 
+# the files of mhb that the labels of a figure come from: the runner of the programs, the library that they import,
+# and the modules that these import; check.py itself counts by the source of the functions of FIG_LABEL_CODE
+FIG_LABEL_FILES = ("figs.py", "figlib/**/*.py", "util.py", "languages.py", "diag.py", "paths.py")
+FIG_LABEL_CODE = ("figure_labels", "figure_labels_stored", "_fig_label_key", "_line_of_alt", "_line_of_key")
+
+
+@functools.cache
+def fig_label_hash() -> str:
+    """A hash of the parts of mhb that figure_labels runs (FIG_LABEL_FILES and the code of FIG_LABEL_CODE), so that a
+    new mhb that does not change them keeps the stored labels of the figures. Before mhb 0.2.47 the key was
+    check_builder_hash, and each release ran every figure program again in the check of each language."""
+    import hashlib
+    import inspect
+    here = os.path.dirname(os.path.abspath(__file__))
+    h = hashlib.sha256()
+    for pat in FIG_LABEL_FILES:
+        for f in sorted(glob.glob(os.path.join(here, pat), recursive=True)):
+            if os.path.isfile(f) and "__pycache__" not in f:
+                h.update(os.path.relpath(f, here).replace(os.sep, "/").encode() + b"\0" + open(f, "rb").read())
+    mod = sys.modules[__name__]
+    for name in FIG_LABEL_CODE:
+        h.update(name.encode() + b"\0" + inspect.getsource(getattr(mod, name)).encode() + b"\0")
+    return h.hexdigest()
+
+
 def texcheck_needed() -> bool:
     """MHB_KATEX=need (mhb release and mhb publish set it): P003 must run with KaTeX, and with no node or npm it is a
     fault, not the rule of thumb."""
@@ -550,11 +575,12 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     book.collect()
     cited: set[str] = set()
     all_codes = [v.code for v in book.volumes]
-    for v in book.volumes:
-        if codes is not None and v.code not in codes:
-            continue
+
+    def one(code: str) -> tuple[list[Diag], set[str]]:
+        """The converter and the checks of one volume (in a process of pool.py)."""
+        v = book.volume(code)
+        mark = len(book.diags)
         _, _, conv = book.markdown(v)
-        cited |= conv.cited_all
         _concepts(book, v, conv, book.diags)
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
@@ -562,6 +588,13 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         _heavy(book, v.code, book.diags)
         _colours(book, v.code, book.diags)
         lean.check_volume(book, v, conv, book.diags)
+        found = book.diags[mark:]
+        del book.diags[mark:]
+        return found, conv.cited_all
+
+    for found, seen in pool.run(one, [v.code for v in book.volumes if codes is None or v.code in codes]):
+        book.diags.extend(found)
+        cited |= seen
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
     for v in book.volumes:
@@ -604,67 +637,83 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
     web_builder_hash). With no pandoc on PATH there is no reader and no dry run; MHB_NO_WEB=1 (or `mhb check
     --no-web`) skips it too."""
     import shutil
-    import tempfile
 
-    from . import reader, texcheck, website
+    from . import texcheck, website
 
     if os.environ.get("MHB_NO_WEB", "") not in ("", "0") or shutil.which("pandoc") is None:
         return
     books = [book]
     if english:
         books += [Book(book.root, x.tag) for x in website.site_languages(book.root)]
-    for b in books:
-        who = f"{b.lang.tag}: " if b.lang is not None else ""
-        prefix = f"{b.lang.url}read/" if b.lang is not None else "/read/"
+    todo = []
+    for i, b in enumerate(books):
         b.collect()
         for v in b.volumes:
             if not v.chapters or (codes is not None and v.code not in codes):
                 continue
             if b.lang is not None and v.translation.get("total", 0) <= v.translation.get("missing", 0):
                 continue
-            mark = len(b.diags)
-            key = _web_key(b, v, prefix)
-            done = os.path.join(web_store(), key)
-            faults = []
-            math = []
-            if not os.path.exists(done):
-                out = tempfile.mkdtemp(prefix="mhb-web-")
-                try:
-                    _, faults = reader.run(b, os.path.join(out, "read"), volumes=v.code, prefix=prefix,
-                                           downloads="yes")
-                    if not any(not f.startswith("warning:") for f in faults):
-                        math = texcheck.check(os.path.join(out, "read"), b.root, check_store())
-                except Exception as e:      # noqa: BLE001 - any error stops `mhb site pages`, so it is a fault here
-                    faults = [f"{v.code}: the reader stops: {type(e).__name__}: {str(e).strip()[:500]}"]
-                finally:
-                    shutil.rmtree(out, ignore_errors=True)
-                if not any(not f.startswith("warning:") for f in faults) and not math:
-                    _touch(done)
-            else:
-                _touch(done)        # in use: the prune of mhb publish keeps it
-            if b is book:
-                del b.diags[mark:]      # the converter ran again: its diagnostics are in the list already
-            for f in faults:
-                if f.startswith("warning:"):
-                    continue
-                path = (v.yaml_rel if b.lang is None else
-                        f"i18n/{b.lang.folder}/" + v.yaml_rel.removeprefix("content/"))     # the files of check_lang
-                hint = f"run mhb site pages --volume {v.code} to see the fault"
-                m = FIGURE.match(f)
-                if m:
-                    prog = f"figs/{v.code}/{m.group(2)}.py"
-                    if b.lang is None and os.path.exists(os.path.join(book.root, prog)):
-                        path = prog
-                    hint = (f"commit the picture figs/{v.code}/{m.group(2)}.svg (or .png) beside the program, "
-                            f"drawn with mhb figs --volume {v.code}")
-                k = KEPT.match(f)
-                if k:
-                    path = k.group(1) or path
-                    hint = "escape a * or _ of the title that opens no emphasis, as C\\*-algebras"
-                diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
-            for path, line, msg, hint, fault in dict.fromkeys(math):
-                path = path or v.yaml_rel
-                (diags.fault if fault else diags.warn)(path, line, 0, "P003", who + msg, hint)
+            todo.append((i, v.code))
+    if pool.jobs() > 1 and len(todo) > 1:
+        texcheck.katex_dir()        # npm ci, when it is needed, once and before the processes of the pool
+    for found in pool.run(lambda t: _web_volume(book, books[t[0]], books[t[0]].volume(t[1])), todo):
+        diags.extend(found)
+
+
+def _web_volume(book: Book, b: Book, v) -> list[Diag]:
+    """The dry run of the reader of the book `b` (`book` or a book of a language) on the volume `v`, for web: the
+    faults P001 and P003, and nothing when a dry run with the same key passed before."""
+    import shutil
+    import tempfile
+
+    from . import reader, texcheck
+
+    diags = Diags()
+    who = f"{b.lang.tag}: " if b.lang is not None else ""
+    prefix = f"{b.lang.url}read/" if b.lang is not None else "/read/"
+    mark = len(b.diags)
+    key = _web_key(b, v, prefix)
+    done = os.path.join(web_store(), key)
+    faults = []
+    math = []
+    if not os.path.exists(done):
+        out = tempfile.mkdtemp(prefix="mhb-web-")
+        try:
+            _, faults = reader.run(b, os.path.join(out, "read"), volumes=v.code, prefix=prefix, downloads="yes")
+            if not any(not f.startswith("warning:") for f in faults):
+                math = texcheck.check(os.path.join(out, "read"), b.root, check_store())
+        except Exception as e:      # noqa: BLE001 - any error stops `mhb site pages`, so it is a fault here
+            faults = [f"{v.code}: the reader stops: {type(e).__name__}: {str(e).strip()[:500]}"]
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+        if not any(not f.startswith("warning:") for f in faults) and not math:
+            _touch(done)
+    else:
+        _touch(done)        # in use: the prune of mhb publish keeps it
+    if b is book:
+        del b.diags[mark:]      # the converter ran again: its diagnostics are in the list already
+    for f in faults:
+        if f.startswith("warning:"):
+            continue
+        path = (v.yaml_rel if b.lang is None else
+                f"i18n/{b.lang.folder}/" + v.yaml_rel.removeprefix("content/"))     # the files of check_lang
+        hint = f"run mhb site pages --volume {v.code} to see the fault"
+        m = FIGURE.match(f)
+        if m:
+            prog = f"figs/{v.code}/{m.group(2)}.py"
+            if b.lang is None and os.path.exists(os.path.join(book.root, prog)):
+                path = prog
+            hint = (f"commit the picture figs/{v.code}/{m.group(2)}.svg (or .png) beside the program, "
+                    f"drawn with mhb figs --volume {v.code}")
+        k = KEPT.match(f)
+        if k:
+            path = k.group(1) or path
+            hint = "escape a * or _ of the title that opens no emphasis, as C\\*-algebras"
+        diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
+    for path, line, msg, hint, fault in dict.fromkeys(math):
+        path = path or v.yaml_rel
+        (diags.fault if fault else diags.warn)(path, line, 0, "P003", who + msg, hint)
+    return list(diags)
 
 
 def web_runs(web_pages: bool) -> bool:
@@ -793,34 +842,10 @@ _OTHER_FIGS = re.compile(r"""["']\.\.["']\s*,\s*["']([A-Z]\d+)["']""")
 
 
 def figure_labels_stored(book: Book, v, diags: Diags) -> None:
-    """figure_labels, from check_store()/figlabels/ when nothing that it reads changed: mhb, the language, and the
-    files of figs/<code>/ (the programs, their helpers and the pictures beside them) and of the sidecars,
-    i18n/<folder>/figs/<code>/, and the Python files of the folder of another volume that a file of the volume names
-    as `os.path.join(..., "..", "D1")` (d3kit.py of D3 imports from D1). figure_labels runs every program of the
-    volume: on server1 that was 3 of the 4 minutes of a vi check after an edit of one section."""
-    import glob
-    import hashlib
-
-    lang = book.lang
-    h = hashlib.sha256()
-    for part in (check_builder_hash(), lang.tag, lang.folder, v.code):
-        h.update(part.encode() + b"\0")
-    other: set[str] = set()         # the folders of other volumes that a helper imports from, as D3 from D1
-    for d in (os.path.join(book.root, "figs", v.code), os.path.join(book.root, "i18n", lang.folder, "figs", v.code)):
-        for top, dirs, names in os.walk(d):
-            dirs[:] = sorted(x for x in dirs if x != "__pycache__")
-            for n in sorted(names):
-                f = os.path.join(top, n)
-                with contextlib.suppress(OSError):
-                    data = open(f, "rb").read()
-                    h.update(os.path.relpath(f, book.root).encode() + b"\0" + data + b"\0")
-                    if n.endswith(".py"):
-                        other.update(_OTHER_FIGS.findall(data.decode("utf-8", "replace")))
-    for c in sorted(other - {v.code}):
-        for f in sorted(glob.glob(os.path.join(book.root, "figs", c, "*.py"))):
-            with contextlib.suppress(OSError):
-                h.update(os.path.relpath(f, book.root).encode() + b"\0" + open(f, "rb").read() + b"\0")
-    key = h.hexdigest()
+    """figure_labels, from check_store()/figlabels/ when nothing that it reads changed (see _fig_label_key).
+    figure_labels runs every program of the volume: on server1 that was 3 of the 4 minutes of a vi check after an
+    edit of one section."""
+    key = _fig_label_key(book, v)
     f = os.path.join(check_store(), "figlabels", key[:2], f"{key}.json")
     try:
         with open(f, encoding="utf-8") as fh:
@@ -837,6 +862,35 @@ def figure_labels_stored(book: Book, v, diags: Diags) -> None:
                 json.dump([d.json() for d in found], fh)
             os.replace(tmp, f)
     diags.extend(found)
+
+
+def _fig_label_key(book: Book, v) -> str:
+    """What figure_labels reads for the volume `v`: the parts of mhb that run the programs (fig_label_hash), the
+    language, and the files of figs/<code>/ (the programs, their helpers and the pictures beside them) and of the
+    sidecars, i18n/<folder>/figs/<code>/, and the Python files of the folder of another volume that a file of the
+    volume names as `os.path.join(..., "..", "D1")` (d3kit.py of D3 imports from D1)."""
+    import hashlib
+
+    lang = book.lang
+    h = hashlib.sha256()
+    for part in (fig_label_hash(), lang.tag, lang.folder, v.code):
+        h.update(part.encode() + b"\0")
+    other: set[str] = set()         # the folders of other volumes that a helper imports from, as D3 from D1
+    for d in (os.path.join(book.root, "figs", v.code), os.path.join(book.root, "i18n", lang.folder, "figs", v.code)):
+        for top, dirs, names in os.walk(d):
+            dirs[:] = sorted(x for x in dirs if x != "__pycache__")
+            for n in sorted(names):
+                f = os.path.join(top, n)
+                with contextlib.suppress(OSError):
+                    data = open(f, "rb").read()
+                    h.update(os.path.relpath(f, book.root).encode() + b"\0" + data + b"\0")
+                    if n.endswith(".py"):
+                        other.update(_OTHER_FIGS.findall(data.decode("utf-8", "replace")))
+    for c in sorted(other - {v.code}):
+        for f in sorted(glob.glob(os.path.join(book.root, "figs", c, "*.py"))):
+            with contextlib.suppress(OSError):
+                h.update(os.path.relpath(f, book.root).encode() + b"\0" + open(f, "rb").read() + b"\0")
+    return h.hexdigest()
 
 
 def _line_of_alt(root: str, rel: str, name: str) -> int:
@@ -869,13 +923,21 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     lang = book.lang
     translation.check(book, lang, codes, book.diags)
     book.collect()
-    for v in book.volumes:
-        if codes is not None and v.code not in codes:
-            continue
+
+    def one(code: str) -> list[Diag]:
+        """The converter, the terms and the labels of the figures of one volume (in a process of pool.py)."""
+        v = book.volume(code)
+        mark = len(book.diags)
         _, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels_stored(book, v, book.diags)
+        found = book.diags[mark:]
+        del book.diags[mark:]
+        return found
+
+    for found in pool.run(one, [v.code for v in book.volumes if codes is None or v.code in codes]):
+        book.diags.extend(found)
     languages.check_strings(book.root, book.diags)
     if web_pages:
         web(book, codes, book.diags, english=False)

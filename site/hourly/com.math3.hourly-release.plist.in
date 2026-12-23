@@ -15,9 +15,7 @@
   <key>RunAtLoad</key>
   <false/>
   <key>Nice</key>
-  <integer>10</integer>
-  <key>LowPriorityIO</key>
-  <true/>
+  <integer>0</integer>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>

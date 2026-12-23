@@ -17,6 +17,7 @@ MHB_KATEX=need, as `mhb release` and `mhb publish` set it, no KaTeX is a fault: 
 from __future__ import annotations
 
 import dataclasses
+import contextlib
 import hashlib
 import html
 import json
@@ -39,6 +40,8 @@ HINT = ("write the symbol as TeX: $\\delta$ inside \\text{...}, or \\delta in th
 
 
 _said = False        # the line "P003 skipped" goes out once in a check
+SKIPPED = ("mhb check: P003 skipped: no node (or npm ci failed), so no KaTeX; only a rule of thumb for letters inside "
+           "\\text, as warnings. Install node and npm to check each formula as the site renders it.")
 
 
 @dataclasses.dataclass
@@ -199,9 +202,7 @@ def check_items(items: list[Formula], root: str, store: str) -> list[tuple[str, 
         global _said
         if not _said:
             _said = True
-            print("mhb check: P003 skipped: no node (or npm ci failed), so no KaTeX; only a rule of thumb for letters "
-                  "inside \\text, as warnings. Install node and npm to check each formula as the site renders it.",
-                  file=sys.stderr)
+            print(SKIPPED, file=sys.stderr)
         for f in items:
             why = guess(f)
             if why:
@@ -235,6 +236,8 @@ def check_items(items: list[Formula], root: str, store: str) -> list[tuple[str, 
                 why = err.splitlines()[0][:300]
                 out.append((path, line, f"{_page(f)}the site cannot render {_short(f.tex)}: {why}", HINT, True))
     os.makedirs(store, exist_ok=True)
+    with contextlib.suppress(OSError):     # what the other processes of a check (pool.py) wrote since the read
+        ok |= set(open(okfile, encoding="utf-8").read().split())
     tmp = f"{okfile}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write("\n".join(sorted(ok)) + "\n")

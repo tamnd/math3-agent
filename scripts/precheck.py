@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -48,6 +50,17 @@ def precheck(root: str, code: str) -> list[Diag]:
     check._pictures(book, code, diags)
     check._heavy(book, code, diags)
     check._colours(book, code, diags)
+    # a registry entry whose LaTeX holds its own macro (`. \\leftarrow .` with `\\leftarrow`) rewrites that command in
+    # every book: 480 P003 faults in the release check of Dec 22. No volume check sees it, so stop here.
+    loops = [s for s in book.notation.symbols if s.defines and s.macro in (s.body or s.latex)]
+    if loops:
+        raise SystemExit("precheck: FAULT in notation/registry.yaml: " + "; ".join(
+            f"line {s.line}: {s.latex} has the macro {s.macro}, a command of LaTeX: delete its `macro:` line"
+            for s in loops))
+    twice = double_concepts(root)
+    if twice:
+        raise SystemExit("precheck: FAULT S003, a concept is defined twice (keep the one that is on main): "
+                         + "; ".join(twice))
     homes: dict[str, list[str]] = {}
     for c in book.concepts.concepts.values():
         if c.home and c.home.volume == code:
@@ -63,8 +76,46 @@ def precheck(root: str, code: str) -> list[Diag]:
             add = diags.warn if f.code in check.WARNINGS else diags.fault
             add(rel, f.line, f.col, f.code, f.message, f.hint)
     concepts = {c.path for c in book.concepts.concepts.values() if c.home and c.home.volume == code}
+    codes = committed_volumes(root)
     return [d for d in dict.fromkeys(diags) if d.code not in QUIET and
-            (f"/{code}/" in d.path or f"/{code}-" in d.path or d.path in concepts)]
+            (f"/{code}/" in d.path or f"/{code}-" in d.path or d.path in concepts
+             or (d.path == "notation/registry.yaml" and d.level == FAULT))
+            and not of_absent_volume(d, codes)]
+
+
+def double_concepts(root) -> list[str]:
+    """The ids that two files of concepts/ define: files of the worktree, and the files of origin/main beside them, so
+    that a branch behind main shows it too. N13 Chapter 10 defined an id of T3, and only the full check saw it."""
+    pat = re.compile(r"^- id: *([\w-]+)", re.M)
+    where: dict[str, set[str]] = {}
+    twice = []
+    for f in sorted(pathlib.Path(root, "concepts").glob("*.yaml")):
+        ids = pat.findall(f.read_text(encoding="utf-8"))
+        twice += [f"{i} two times in concepts/{f.name}" for i in sorted({i for i in ids if ids.count(i) > 1})]
+        for i in ids:
+            where.setdefault(i, set()).add(f.name)
+    ls = subprocess.run(["git", "-C", str(root), "ls-tree", "--name-only", "origin/main", "concepts/"],
+                        capture_output=True, text=True).stdout.split()
+    for name in ls:
+        if name.endswith(".yaml"):
+            text = subprocess.run(["git", "-C", str(root), "show", f"origin/main:{name}"],
+                                  capture_output=True, text=True).stdout
+            for i in pat.findall(text):
+                where.setdefault(i, set()).add(name.split("/")[-1])
+    return twice + [f"{i} in {', '.join(sorted(w))}" for i, w in sorted(where.items()) if len(w) > 1]
+
+
+def committed_volumes(root) -> set[str]:
+    """Codes of the volumes in HEAD, also those that a sparse worktree does not check out."""
+    r = subprocess.run(["git", "-C", str(root), "ls-tree", "--name-only", "HEAD", "content/"],
+                       capture_output=True, text=True)
+    return {line.split("/")[1].split("-")[0] for line in r.stdout.splitlines() if "/" in line}
+
+
+def of_absent_volume(d: Diag, codes: set[str]) -> bool:
+    """Is it the S003 of a symbol whose volume is only absent from this sparse worktree?"""
+    m = re.search(r"must be the code of a volume of the series, not (\w+)", d.msg)
+    return d.code == "S003" and m is not None and m.group(1) in codes
 
 
 def of_chapter(d: Diag, number: int) -> bool:

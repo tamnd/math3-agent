@@ -1,0 +1,120 @@
+"""Tests of mhb/pool.py: the work of each volume of a check in a pool of processes gives what one process gives.
+
+    uv run pytest tests/test_pool.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+from mhb import check, pool, texcheck
+from mhb.book import Book
+
+FORK = sys.platform != "win32"
+
+
+def _shout(n: int) -> int:
+    print(f"out {n}")
+    print(f"err {n}", file=sys.stderr)
+    return n * n
+
+
+def _fail(n: int) -> int:
+    if n == 3:
+        raise ValueError("three")
+    return n
+
+
+def test_jobs(monkeypatch):
+    monkeypatch.delenv("MHB_CHECK_JOBS", raising=False)
+    assert pool.jobs() == min(pool.JOBS, os.cpu_count() or 1)
+    monkeypatch.setenv("MHB_CHECK_JOBS", "1")
+    assert pool.jobs() == 1
+    monkeypatch.setenv("MHB_CHECK_JOBS", "x")
+    assert pool.jobs() == min(pool.JOBS, os.cpu_count() or 1)
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
+def test_the_results_and_the_output_come_in_order(capsys):
+    assert pool.run(_shout, range(7), 1) == [n * n for n in range(7)]
+    one = capsys.readouterr()
+    assert pool.run(_shout, range(7), 3) == [n * n for n in range(7)]
+    three = capsys.readouterr()
+    assert one.out == three.out == "".join(f"out {n}\n" for n in range(7))
+    assert one.err == three.err == "".join(f"err {n}\n" for n in range(7))
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
+def test_an_error_of_a_volume_stops_the_check():
+    with pytest.raises(ValueError, match="three"):
+        pool.run(_fail, range(6), 3)
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
+def test_the_note_of_no_katex_prints_once(monkeypatch, capsys):
+    def note(n: int) -> int:
+        if not texcheck._said:
+            texcheck._said = True
+            print(texcheck.SKIPPED, file=sys.stderr)
+        return n
+
+    monkeypatch.setattr(texcheck, "_said", False)
+    pool.run(note, range(5), 3)
+    assert capsys.readouterr().err == texcheck.SKIPPED + "\n"
+    assert texcheck._said
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
+def test_a_check_with_a_pool_is_a_check_with_one_process(handbook, monkeypatch):
+    root = handbook({"content/Y1-counting/01-small-numbers/02-pairs.md": """
+        ---
+        title: Pairs
+        ---
+
+        A pair has two things, by @thm:thre. It is **bold words**.
+    """})
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    got = {}
+    for n in ("1", "4"):
+        monkeypatch.setenv("MHB_CHECK_JOBS", n)
+        out = check.check(Book(root))
+        got[n] = ([d.json() for d in out], [(a.path, a.line, a.codes, a.used) for a in out.allowed])
+    assert got["1"] == got["4"]
+    assert {"R002", "C001"} <= {d["code"] for d in got["1"][0]}
+
+
+def test_the_labels_of_the_figures_keep_their_key_with_a_new_mhb(monkeypatch):
+    """A new mhb that does not change the code of the figures keeps the stored labels (figure_labels_stored)."""
+    root = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
+    book = Book(root, "vi")
+    v = book.volumes[0]
+    key = check._fig_label_key(book, v)
+    monkeypatch.setattr(check, "check_builder_hash", lambda: "another mhb")
+    assert check._fig_label_key(book, v) == key
+    monkeypatch.setattr(check, "fig_label_hash", lambda: "other figure code")
+    assert check._fig_label_key(book, v) != key
+
+
+def test_the_rendered_formulas_of_two_processes_are_kept(tmp_path, monkeypatch):
+    """Two processes of a check render formulas into one store: each keeps the formulas of the other."""
+    node = tmp_path / "node"
+    (node / "node_modules" / "katex").mkdir(parents=True)
+    (node / "node_modules" / "katex" / "package.json").write_text('{"version": "0.19.1"}')
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: str(node))
+    store = tmp_path / "store"
+    okfile = store / f"katex-{texcheck._salt(str(node))}.txt"
+    a = texcheck.Formula("x^2", False, False, "p.html", "")
+    b = texcheck.Formula("y^2", False, False, "p.html", "")
+
+    def render(items, d):       # another process writes its formula while this one renders
+        store.mkdir(exist_ok=True)
+        okfile.write_text(b.key(texcheck._salt(d)) + "\n")
+        return [""] * len(items)
+
+    monkeypatch.setattr(texcheck, "render", render)
+    assert texcheck.check_items([a], str(tmp_path), str(store)) == []
+    salt = texcheck._salt(str(node))
+    assert set(okfile.read_text().split()) == {a.key(salt), b.key(salt)}
