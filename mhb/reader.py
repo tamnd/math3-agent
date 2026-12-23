@@ -933,8 +933,8 @@ def redirects(prefixes: list[str], moved: list[tuple[str, str]] = ()) -> str:
     /read/:code/:v-answers/, would also take a page such as a1-milestone-answers, since the host reads _redirects
     before the files. Cloudflare takes at most 2,000 static rules and 100 dynamic ones, and a static rule after the
     first dynamic one counts as dynamic, so the static rules come first."""
-    lines = ["# made by mhb/reader.py of tamnd/math3-agent: the files of the guide of a volume are on one page, and the "
-             "notes and the summary of a chapter are on its page"]
+    lines = ["# made by mhb/reader.py of tamnd/math3-agent: the files of the guide of a volume are on one page, and "
+             "the notes and the summary of a chapter are on its page"]
     lines += [f"{old} {new} 301" for old, new in moved]
     dynamic = [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for p in prefixes for name in FOLDED]
     if len(moved) > STATIC_RULES or len(dynamic) > DYNAMIC_RULES:
