@@ -224,6 +224,7 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     try:
         webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
         bad = report(webs, faults) or bad
+        moved = [m for w in webs for m in w.moved]
         splits = {w.volume.code: w.splits for w in webs}
         outs = {english.tag: out}
         for x, tb, codes in others:
@@ -231,11 +232,12 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
                                       home=x.url, splits=splits, shared=(out, "/read/"), **kw)
             bad = report(webs, faults, x.tag) or bad
+            moved += [m for w in webs for m in w.moved]
             outs[x.tag] = lout
-        # the old pages of the notes and the summary of a chapter go to their place on the chapter page; build.sh
-        # copies <site>/site/_redirects into public/
+        # the old pages of the notes and the summary of a chapter go to their place on the chapter page, and those of
+        # the files of the guide of a volume to theirs on its page; build.sh copies <site>/site/_redirects into public/
         with open(os.path.join(os.path.dirname(out), "_redirects"), "w", encoding="utf-8") as f:
-            f.write(reader.redirects(["/read/"] + [f"{x.url}read/" for x, _, _ in others]))
+            f.write(reader.redirects(["/read/"] + [f"{x.url}read/" for x, _, _ in others], moved))
         if others:
             n = reader.fix_alternates(alts, outs)
             if n:
