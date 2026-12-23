@@ -439,7 +439,8 @@ def test_a_translated_reader_links_the_english_styles(vi_site):
     assert data["css"].startswith("/read/covers-") and (vi_site / data["css"].lstrip("/")).is_file()
     assert re.search(r'href="/read/covers-[0-9a-f]{8}\.css"', p)
     rules = [ln for ln in (vi_site / "_redirects").read_text().splitlines() if not ln.startswith("#")]
-    assert len(rules) == 4 and "/vi/read/:code/:chapter/summary/ /vi/read/:code/:chapter/#summary 301" in rules
+    assert len(rules) == 6 and "/vi/read/:code/:chapter/summary/ /vi/read/:code/:chapter/#summary 301" in rules
+    assert "/vi/read/z0/index/ /vi/read/z0/notation/#index 301" in rules     # the index is on the notation page
 
 
 def test_a_figure_without_labels_of_the_language_links_the_english_file(copy, tmp_path, monkeypatch):
