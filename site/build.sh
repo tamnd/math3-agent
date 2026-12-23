@@ -91,9 +91,26 @@ fi
 MHB_NODE_DIR="$node_dir" "$py" "$tools/squeeze.py" --during "$out" -- node "$tools/tex.mjs" "$out"
 
 # The Worker, for the URLs with no static file: the pages that pack.py puts into the pack of their chapter (deploy.sh
-# packs them), and the 404 page. .assetsignore keeps the code of the Worker out of the static files.
-cp "$tools/worker.js" "$out/_worker.js"
-printf '_worker.js\n' >"$out/.assetsignore"
+# packs them), the old URLs of the sections on the page of another section (the map _moved.json of mhb site pages,
+# which goes into the code in place of "const MOVED = {};"), and the 404 page. .assetsignore keeps the code of the
+# Worker and the map out of the static files; pack.py --static-config keeps the Worker when there is a map.
+"$py" - "$tools/worker.js" "$out/_moved.json" "$out/_worker.js" <<'EOF'
+import json
+import os
+import sys
+
+src, mapped, dst = sys.argv[1:4]
+code = open(src, encoding="utf-8").read()
+empty = "const MOVED = {};"
+assert code.count(empty) == 1, "build: worker.js has no line " + empty
+if os.path.exists(mapped):
+    with open(mapped, encoding="utf-8") as f:
+        data = json.load(f)
+    code = code.replace(empty, "const MOVED = " + json.dumps(data, sort_keys=True, separators=(",", ":")) + ";")
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(code)
+EOF
+printf '_worker.js\n_moved.json\n' >"$out/.assetsignore"
 
 # Each link to a style sheet or a script gets the hash of the file (?v=...), so that no browser keeps an old copy.
 "$py" "$tools/squeeze.py" --during "$out" -- "$py" "$tools/fingerprint.py" "$out"

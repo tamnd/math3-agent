@@ -32,6 +32,7 @@ covers from site/<folder>/read/volumes.json, and the row of volumes to come from
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -227,11 +228,14 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
         moved = [m for w in webs for m in w.moved]
         splits = {w.volume.code: w.splits for w in webs}
         joins = {w.volume.code: w.joined for w in webs}
+        pieces = {w.volume.code: w.pieces for w in webs}
+        relocated = [m for w in webs for m in w.relocated]
         outs = {english.tag: out}
         for x, tb, codes in others:
             lout = os.path.join(os.path.dirname(out), x.url.strip("/"), "read")
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
-                                      home=x.url, splits=splits, shared=(out, "/read/"), joins=joins, **kw)
+                                      home=x.url, splits=splits, shared=(out, "/read/"), joins=joins,
+                                      pieces=pieces, **kw)
             bad = report(webs, faults, x.tag) or bad
             moved += [m for w in webs for m in w.moved]
             outs[x.tag] = lout
@@ -242,6 +246,16 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
             f.write(reader.redirects(["/read/"] + [f"{x.url}read/" for x, _, _ in others], moved))
         print(f"_redirects: {len(moved)} static rules for the parts on a joined page (at most {reader.STATIC_RULES})",
               file=sys.stderr)
+        # the old URLs of the sections on the page of another section, for the Worker of the site: build.sh puts the
+        # map into public/_worker.js (the URLs of each language are those of English)
+        mapped = os.path.join(os.path.dirname(out), "_moved.json")
+        if relocated:
+            with open(mapped, "w", encoding="utf-8") as f:
+                json.dump(reader.moved_map(relocated), f, sort_keys=True, separators=(",", ":"))
+                f.write("\n")
+        elif os.path.exists(mapped):
+            os.remove(mapped)
+        print(f"_moved.json: {len(relocated)} sections on the page of another section (MHB_JOIN_KB)", file=sys.stderr)
         if others:
             n = reader.fix_alternates(alts, outs)
             if n:

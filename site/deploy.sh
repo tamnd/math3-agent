@@ -13,10 +13,12 @@
 #
 # Before wrangler, pack.py puts the pages of each chapter of the reader into one file (pack.txt), which the Worker
 # reads. MHB_PACK=0 deploys each page as a file of its own, as before. A folder that is packed stays as it is.
-# With no packed chapter the Worker only gives the 404 page, so the deploy goes up with no Worker code and with
+# With no packed chapter and no old URL of a section to send on (_moved.json), the Worker only gives the 404 page,
+# so the deploy goes up with no Worker code and with
 # "not_found_handling": "404-page" (pack.py --static-config writes these settings from wrangler.jsonc to a file in a
 # temporary folder): no request then runs Worker code, and the daily limit of the Workers of the account does not
-# touch the site. With packs, the settings of wrangler.jsonc as they are.
+# touch the site. With packs or with old URLs of sections, the settings of wrangler.jsonc as they are: the Worker
+# then runs only for a URL with no file.
 set -euo pipefail
 
 tools="$(cd "$(dirname "$0")" && pwd)"
@@ -64,7 +66,7 @@ set -- deploy
 conf="$(mktemp -d)"
 trap 'rm -rf "$conf"' EXIT
 if "${PYTHON:-python3}" "$tools/pack.py" --static-config "$root/public" >"$conf/wrangler.jsonc"; then
-  echo "deploy: no packed chapter: no Worker code, and a URL with no file gets 404.html from the static files" >&2
+  echo "deploy: no packed chapter and no moved section: no Worker code, and a URL with no file gets 404.html" >&2
   set -- "$@" --config "$conf/wrangler.jsonc"
 fi
 npx -y wrangler@4 "$@"

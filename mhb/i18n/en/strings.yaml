@@ -105,6 +105,7 @@ site.read_title: Read Math 3.0
 site.read_intro: The volumes that have written chapters. Each chapter is on the web as it is in the PDF, with the solutions and the Lean statements that open in place.
 site.contents: Contents
 site.in_chapter: In this chapter
+site.on_page: On this page
 site.of_chapter: "{part} of Chapter {num}"
 site.previous: Previous
 site.next: Next

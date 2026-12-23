@@ -256,12 +256,22 @@ _NICE_AS_HASHED = ('def nice() -> list[str]:\n'
                    '    return ["nice", "-n", "10"] if shutil.which("nice") else []\n\n\n')
 
 
+# The messages of mhb/i18n/*/strings.yaml that no book reads: those of the web reader that came after mhb 0.2.48.
+# book_builder_hash leaves out their lines (each one line, "key: text"), so that a new message of the site builds no
+# book again. A message that the PDF or the EPUB shows may not be here.
+WEB_ONLY = ("site.on_page",)
+
+
 def _builder_bytes(path: str) -> bytes:
-    """The bytes of a file of book_builder_hash: latex.py with _NICE_AS_HASHED for its nice()."""
+    """The bytes of a file of book_builder_hash: latex.py with _NICE_AS_HASHED for its nice(), and strings.yaml
+    without the lines of WEB_ONLY."""
     data = open(path, "rb").read()
     if os.path.basename(path) == "latex.py":
         text = data.decode("utf-8")
         data = _NICE.sub(lambda _: _NICE_AS_HASHED, text, count=1).encode("utf-8")
+    elif os.path.basename(path) == "strings.yaml":
+        lines = data.decode("utf-8").splitlines(keepends=True)
+        data = "".join(x for x in lines if x.split(":", 1)[0] not in WEB_ONLY).encode("utf-8")
     return data
 
 
@@ -270,7 +280,7 @@ def book_builder_hash() -> str:
     """A hash of what shapes a book besides its Markdown: the modules of BOOK_MODULES, the templates and the fonts of
     tex/, the filters, the strings of mhb/i18n/, and the versions of pandoc and tectonic. The version of mhb is not in
     it: a release of mhb that does not change these builds no book again. Nor is the priority of the tools
-    (latex.nice, _NICE_AS_HASHED)."""
+    (latex.nice, _NICE_AS_HASHED), nor a message of the site alone (WEB_ONLY)."""
     h = hashlib.sha256()
     files = [os.path.join(HERE, m) for m in BOOK_MODULES]
     files += sorted(glob.glob(os.path.join(HERE, "i18n", "*", "strings.yaml")))    # not the style rules of the check

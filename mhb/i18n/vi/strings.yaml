@@ -103,6 +103,7 @@ site.read_title: Đọc Math 3.0
 site.read_intro: Các tập đã có chương được viết. Mỗi chương trên web giống như trong bản PDF, với lời giải và các phát biểu Lean mở ngay tại chỗ.
 site.contents: Mục lục
 site.in_chapter: Trong chương này
+site.on_page: Trên trang này
 site.of_chapter: "{part} của Chương {num}"
 site.previous: Trang trước
 site.next: Trang tiếp

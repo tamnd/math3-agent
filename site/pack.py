@@ -4,6 +4,7 @@
     python3 pack.py [--force] <site>/public
     python3 pack.py --unpack <site>/public      the pages back in their index.html files, the packs removed
     python3 pack.py --static-config <site>/public    the settings for a deploy with no Worker code, or exit 3
+                                                    (a chapter in a pack, or old URLs of sections in _moved.json)
 
 For each chapter folder of the reader (read/<volume>/<chapter>/ and <lang>/read/<volume>/<chapter>/) that has the
 page of at least one section, the page of the chapter and the pages of its sections go into
@@ -120,6 +121,16 @@ def unpack(public: Path) -> tuple[int, int]:
 def packed(public: Path) -> bool:
     """Whether a chapter of the reader in public/ is in a pack."""
     return any(True for read_dir in readers(public) for _ in read_dir.glob(f"*/*/{NAME}"))
+
+
+def moved(public: Path) -> bool:
+    """Whether the Worker has old URLs of sections to send on (public/_moved.json of mhb site pages, which build.sh
+    puts into the code of the Worker): the site then needs the Worker also with no pack. It runs only for a URL with
+    no file, so the pages themselves cost no request of Worker code."""
+    try:
+        return bool(json.loads((public / "_moved.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return False
 
 
 def static_config(conf: Path) -> dict:
@@ -287,8 +298,8 @@ def main(argv: list[str]) -> int:
     if not public.is_dir():
         print(f"pack: {public} is not a folder", file=sys.stderr)
         return 1
-    if static:          # for deploy.sh: the settings with no Worker code, or exit 3 when a chapter is in a pack
-        if packed(public):
+    if static:          # for deploy.sh: the settings with no Worker code, or exit 3 when the site needs the Worker
+        if packed(public) or moved(public):
             return 3
         print(json.dumps(static_config(public.parent / "wrangler.jsonc"), indent=2))
         return 0

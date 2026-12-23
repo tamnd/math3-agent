@@ -785,9 +785,9 @@ ASSET_MAX = 19500
 
 def asset_count(public: str) -> int:
     """The static files that wrangler uploads from public/: all but _headers and _redirects, which are settings, and
-    the Worker (_worker.js, which .assetsignore names)."""
+    the Worker and its map (_worker.js and _moved.json, which .assetsignore names)."""
     return sum(1 for d, _, names in os.walk(public) for n in names
-               if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js")))
+               if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js", "_moved.json")))
 
 
 # The pages of a chapter go into one pack (site/pack.py), which the Worker of the site (math3) reads (site/worker.js).
