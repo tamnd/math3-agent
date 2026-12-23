@@ -322,7 +322,8 @@ def uses_figlib(p: Program) -> bool:
 
 
 _RENDERER: list[str] = []
-COUNTS = {"drawn": 0, "reused": 0, "failed": 0}     # the count of this process, for the summary of a publish
+# the counts of this process, for the summary of a publish; "loaded": the program files that ran only for an alt
+COUNTS = {"drawn": 0, "reused": 0, "failed": 0, "loaded": 0}
 
 
 def renderer() -> str:
@@ -834,15 +835,60 @@ def run(root: str, code: str = "all", only: str = "", jobs: int = JOBS, force: b
     volumes of `code` ("all", or codes with commas) are drawn `jobs` at a time, each in its own process (run_volumes);
     one volume, or jobs=1, draws in this process."""
     codes = volume_codes(root, code)
-    if jobs > 1 and len(codes) > 1:
-        return run_volumes(root, codes, only, jobs, force, lang)
-    if len(codes) > 1:
+    if not codes:
+        return run_volume(root, code, only, jobs, force, lang)
+    tree = "" if only or force else _clean_head(root)
+    todo = [c for c in codes if not tree or (tree, c, lang) not in _PASSED]
+    if len(todo) < len(codes):
+        print(f"figures{f' ({lang})' if lang else ''}: {len(codes) - len(todo)} volumes passed before in this run, "
+              f"at {tree[1][:12]}", file=sys.stderr)
+    tick, ok = _Ticks(len(todo), lang), []
+    if jobs > 1 and len(todo) > 1:
+        drawn, failed = run_volumes(root, todo, only, jobs, force, lang, ok, tick)
+    else:
         drawn, failed = 0, []
-        for c in codes:
-            d, bad = run(root, c, only, jobs, force, lang)
+        for c in todo:
+            d, bad = run_volume(root, c, only, jobs, force, lang)
             drawn, failed = drawn + d, failed + bad
-        return drawn, failed
-    return run_volume(root, codes[0] if codes else code, only, jobs, force, lang)
+            ok += [] if bad else [c]
+            tick.done(drawn)
+    if tree and ok and _clean_head(root) == tree:       # the pass changed no file of the tree
+        _PASSED.update((tree, c, lang) for c in ok)
+    return drawn, failed
+
+
+# the volumes that a pass of this process finished with no failure, by (root, HEAD) of a clean tree, code and
+# language: `mhb publish` draws the figures of the books, and then website.sync draws all of them again
+_PASSED: set[tuple] = set()
+
+
+def _clean_head(root: str) -> tuple[str, str] | str:
+    """(root, HEAD) when `root` is a git tree with no change, else "": a pass of a tree with changes counts for no
+    later pass."""
+    r = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True)
+    h = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True)
+    if r.returncode or h.returncode or r.stdout.strip():
+        return ""
+    return os.path.abspath(root), h.stdout.strip()
+
+
+class _Ticks:
+    """A line on stderr each minute of a pass over many volumes, so that a long pass is told from one that hangs."""
+
+    def __init__(self, n: int, lang: str):
+        import time
+        self.n, self.lang, self.i, self.t0 = n, lang, 0, time.monotonic()
+        self.last = self.t0
+
+    def done(self, drawn: int) -> None:
+        import time
+        self.i += 1
+        now = time.monotonic()
+        if self.n > 1 and (now - self.last >= 60 or self.i == self.n) and now - self.t0 >= 60:
+            self.last = now
+            print(f"figures{f' ({self.lang})' if self.lang else ''}: {self.i} of {self.n} volumes, {drawn} drawn, "
+                  f"{COUNTS['reused']} reused, {COUNTS.get('loaded', 0)} programs run for an alt, "
+                  f"{now - self.t0:.0f} s", file=sys.stderr, flush=True)
 
 
 def volume_codes(root: str, code: str = "all") -> list[str]:
@@ -852,7 +898,7 @@ def volume_codes(root: str, code: str = "all") -> list[str]:
 
 
 def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, force: bool = False,
-                lang: str = "") -> tuple[int, list[str]]:
+                lang: str = "", ok: list[str] | None = None, tick: _Ticks | None = None) -> tuple[int, list[str]]:
     """Draw the figures of the volumes in a pool of `jobs` processes, one volume to a process at a time, the volumes
     with the most programs first, so that a large volume does not start last. The counts of the workers add to
     COUNTS. A volume whose worker could not run (no process, or a worker that died) is drawn afterwards in this
@@ -867,6 +913,7 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, f
     workers = max(1, min(jobs, len(order)))
     inner = max(1, jobs // workers)         # the pdftocairo of a volume, when fewer volumes than cores
     drawn, failed, done = 0, [], set()
+    tick, ok = tick or _Ticks(len(order), lang), [] if ok is None else ok
     try:
         ctx = multiprocessing.get_context("spawn")      # no fork of a parent that may hold threads or locks
         with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
@@ -880,11 +927,15 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, f
                 drawn, failed = drawn + d, failed + bad
                 for k in COUNTS:
                     COUNTS[k] += counts.get(k, 0)
+                ok += [] if bad else [futures[f]]
+                tick.done(drawn)
     except (OSError, RuntimeError):     # no processes on this computer: the volumes left are drawn here
         pass
     for c in (c for c in order if c not in done):
         d, bad = run_volume(root, c, only, jobs, force, lang)
         drawn, failed = drawn + d, failed + bad
+        ok += [] if bad else [c]
+        tick.done(drawn)
     return drawn, failed
 
 
@@ -1215,19 +1266,77 @@ def program_alt(p: Program, loaded: dict, alts: dict[str, str]) -> str:
         return _old_alt(p)
     alt = decorator_alt(p)
     if alt is None:
+        alt = stored_alt(p)
+    if alt is None:
         try:
             if p.path not in loaded:
+                COUNTS["loaded"] = COUNTS.get("loaded", 0) + 1
                 loaded[p.path] = _load(p.path, p.code)
             f = loaded[p.path][1].get(p.name)
             alt = f.alt if f is not None else ""
+            keep_alt(p, alt)
         except Exception:       # noqa: BLE001 - a program that does not run: the draw reports it
             alt = _old_alt(p)
     alts[p.name] = alt
     return alt
 
 
+_ALT_SALT: list[str] = []
+
+
+def _alt_salt() -> str:
+    """What the alt of a program can come from besides what its stamp has: the source of mhb.figlib (the decorator,
+    and any words that a program takes from figlib; the stamp has only FIGLIB_DRAWING) and the version of numpy (an
+    alt can give a number that the program computes)."""
+    if not _ALT_SALT:
+        from importlib.metadata import PackageNotFoundError, version
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "figlib")
+        h = hashlib.sha256()
+        for f in sorted(glob.glob(os.path.join(here, "**", "*.py"), recursive=True)):
+            h.update(os.path.relpath(f, here).replace(os.sep, "/").encode() + b"\0" + open(f, "rb").read())
+        try:
+            h.update(f"numpy {version('numpy')}".encode())
+        except PackageNotFoundError:
+            h.update(b"no numpy")
+        _ALT_SALT.append(h.hexdigest())
+    return _ALT_SALT[0]
+
+
+def _alt_path(p: Program) -> str:
+    s = stamp(p)
+    return os.path.join(store_dir(), s[:2], s, "alt.json")
+
+
+def stored_alt(p: Program) -> str | None:
+    """The alt of the program that a run of it gave before, from the entry of its stamp in the store (alt.json), or
+    None. The stamp has the program, its helpers and its data, and alt.json has _alt_salt(), so a stored alt is the
+    one that a run gives now. With it, a figure that is current loads no program: _load ran all the 11,000 programs
+    of the handbook in each pass of `mhb figs` before mhb 0.2.48, to read the alts that are no plain string."""
+    try:
+        d = json.load(open(_alt_path(p), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(d, dict) and d.get("salt") == _alt_salt() and isinstance(d.get("alt"), str)
+    return d["alt"] if ok else None
+
+
+def keep_alt(p: Program, alt: str) -> None:
+    """Write the alt of a program that ran into the entry of its stamp, when the store has the entry (a failure to
+    write is no fault)."""
+    path = _alt_path(p)
+    if not os.path.isdir(os.path.dirname(path)) or stored_alt(p) == alt:
+        return
+    with contextlib.suppress(OSError):
+        fd, tmp = tempfile.mkstemp(prefix=".new-", dir=os.path.dirname(path))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"salt": _alt_salt(), "alt": alt}, f, ensure_ascii=False)
+        os.replace(tmp, path)
+
+
 def _done(root: str, p: Program, used, alts, loaded: dict | None = None):
     base = os.path.join(cache_dir(root, p.code), p.name)
+    if p.function and p.name in alts:       # the alt of the run that drew it
+        keep_alt(p, alts[p.name])
     if os.path.exists(base + ".pdf"):
         pdf_info(base + ".pdf", record(root, p, used, program_alt(p, {} if loaded is None else loaded, alts)))
     open(base + ".hash", "w").write(stamp(p))

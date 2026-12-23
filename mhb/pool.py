@@ -12,6 +12,11 @@ one process the programs of all the volumes of `mhb check --lang vi` grew to 4.9
 The count of processes is `--jobs`, else $MHB_CHECK_JOBS, else the cores less two (as `mhb build`), and not more than
 the cores. On a shared check host, set MHB_CHECK_JOBS low. With 1, or where the system has no fork, the volumes run one
 after another in the check itself, as before mhb 0.2.47.
+
+A fork copies one thread of the check, and on macOS a library that had started before the fork (the Objective-C
+runtime under the system frameworks) can stop the child with a crash. A process that ends with no result does not
+stop the check: its item and all the items after it run in the check itself, one after another, with the same result
+and the same output, and a note on stderr says so.
 """
 
 from __future__ import annotations
@@ -40,7 +45,8 @@ def jobs() -> int:
 def run(work: Callable, items: Iterable, n: int | None = None) -> list:
     """work(item) for each item, in the order of the items. With more than one process, each call runs in a fork
     of this process that ends after it, and what it prints to stdout and stderr is printed here after the output
-    of the items before it. A call that raises raises here, as it would with one process."""
+    of the items before it. A call that raises raises here, as it would with one process. A process that ends with
+no result (a signal or a crash) gives its item and the rest to this process."""
     items = list(items)
     n = jobs() if n is None else n
     if n <= 1 or len(items) <= 1 or not hasattr(os, "fork"):
@@ -52,14 +58,19 @@ def run(work: Callable, items: Iterable, n: int | None = None) -> list:
     running: dict[int, tuple[int, int, bytearray]] = {}     # read end of the pipe: (index, pid, data)
     sel = selectors.DefaultSelector()
     nxt = 0
+    here: list[int] = []        # the items whose process ended with no result: they run in this process
     try:
         while len(out) < len(items):
-            while len(running) < n and nxt < len(items):
+            while len(running) < n and nxt < len(items) and not here:
                 r, pid = _start(work, items[nxt])
                 running[r] = (nxt, pid, bytearray())
                 sel.register(r, selectors.EVENT_READ)
                 nxt += 1
-            for key, _ in sel.select():
+            if here and not running:        # a process died: the rest of the items run here, in their order
+                for i in [*here, *range(nxt, len(items))]:
+                    done[i] = _call_here(work, items[i])
+                here, nxt = [], len(items)
+            for key, _ in sel.select() if running else ():
                 r = key.fd
                 i, pid, data = running[r]
                 chunk = os.read(r, 1 << 20)
@@ -70,7 +81,13 @@ def run(work: Callable, items: Iterable, n: int | None = None) -> list:
                 os.close(r)
                 del running[r]
                 _, status = os.waitpid(pid, 0)
-                done[i] = _result(bytes(data), status, items[i])
+                got = _result(bytes(data))
+                if got is None:
+                    print(f"mhb: the process of {items[i]!r} ended with no result (status {status}); it and the "
+                          "items after it run in this process, one after another", file=sys.stderr)
+                    here.append(i)
+                else:
+                    done[i] = got
             while len(out) in done:
                 ok, result, printed, said = done.pop(len(out))
                 _replay(printed, said)
@@ -113,10 +130,25 @@ def _start(work: Callable, item) -> tuple[int, int]:
         os._exit(code)
 
 
-def _result(data: bytes, status: int, item) -> tuple:
-    if not data:
-        return False, RuntimeError(f"the process of {item!r} ended with no result (status {status})"), ("", ""), False
-    return pickle.loads(data)
+def _result(data: bytes) -> tuple | None:
+    """What a process wrote to its pipe, or None when it ended with no whole result (a signal, a crash of a library
+    after the fork, or os._exit in the work)."""
+    try:
+        return pickle.loads(data) if data else None
+    except Exception:       # noqa: BLE001 - a result cut short
+        return None
+
+
+def _call_here(work: Callable, item) -> tuple:
+    """_call in this process, for an item whose process died. The note of P003 counts as in a process of its own,
+    so that _replay prints it once."""
+    from . import texcheck
+
+    before = texcheck._said
+    try:
+        return _call(work, item)
+    finally:
+        texcheck._said = before
 
 
 def _call(work: Callable, item) -> tuple:

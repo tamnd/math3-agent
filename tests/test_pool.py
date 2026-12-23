@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import sys
 import types
 
@@ -62,8 +63,30 @@ def test_each_volume_has_a_process_that_ends():
     """A process does one item and ends, so the memory of the figure programs of a volume does not stay."""
     pids = pool.run(lambda _: os.getpid(), range(6), 3)
     assert len(set(pids)) == 6 and os.getpid() not in pids
-    with pytest.raises(RuntimeError, match="no result"):
-        pool.run(lambda n: os._exit(1) if n == 2 else n, range(4), 2)
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
+@pytest.mark.parametrize("how", ["kill", "exit"])
+def test_a_process_that_dies_gives_its_volume_to_the_check(how, capsys):
+    """A process that a signal or a crash ends (as a library on macOS can do after a fork) does not stop the check:
+    its item and the items after it run in the check, and the results and the output are those of one process."""
+    me = os.getpid()
+
+    def die(n: int) -> int:
+        if n == 3 and os.getpid() != me:
+            if how == "kill":
+                os.kill(os.getpid(), signal.SIGKILL)
+            os._exit(0)
+        return _shout(n)
+
+    assert pool.run(_shout, range(7), 1) == [n * n for n in range(7)]
+    one = capsys.readouterr()
+    assert pool.run(die, range(7), 3) == [n * n for n in range(7)]
+    got = capsys.readouterr()
+    assert got.out == one.out
+    note = [ln for ln in got.err.splitlines() if ln.startswith("mhb: the process of 3 ended with no result")]
+    assert len(note) == 1
+    assert got.err.replace(note[0] + "\n", "") == one.err
 
 
 @pytest.mark.skipif(not FORK, reason="no fork")

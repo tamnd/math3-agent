@@ -27,6 +27,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -246,12 +247,30 @@ def web_builder_hash() -> str:
 # carries what the other modules make of the source, so a change of the check or of publish builds no book again.
 BOOK_MODULES = ("latex.py", "epub.py", "cover.py", "fonts.py", "codestyle.py", "util.py", "paths.py", "strings.py")
 
+# latex.nice() sets the priority of pandoc and tectonic, not what they write: book_builder_hash reads this text in its
+# place, the text of mhb 0.2.46, so that MHB_NICE (mhb 0.2.47) and a later change of nice() build no book again
+_NICE = re.compile(r"^def nice\(\).*?(?=^\S)", re.M | re.S)
+_NICE_AS_HASHED = ('def nice() -> list[str]:\n'
+                   '    """The prefix that runs a tool of the build at a low priority: the books build in parallel '
+                   'beside other work."""\n'
+                   '    return ["nice", "-n", "10"] if shutil.which("nice") else []\n\n\n')
+
+
+def _builder_bytes(path: str) -> bytes:
+    """The bytes of a file of book_builder_hash: latex.py with _NICE_AS_HASHED for its nice()."""
+    data = open(path, "rb").read()
+    if os.path.basename(path) == "latex.py":
+        text = data.decode("utf-8")
+        data = _NICE.sub(lambda _: _NICE_AS_HASHED, text, count=1).encode("utf-8")
+    return data
+
 
 @functools.cache
 def book_builder_hash() -> str:
     """A hash of what shapes a book besides its Markdown: the modules of BOOK_MODULES, the templates and the fonts of
     tex/, the filters, the strings of mhb/i18n/, and the versions of pandoc and tectonic. The version of mhb is not in
-    it: a release of mhb that does not change these builds no book again."""
+    it: a release of mhb that does not change these builds no book again. Nor is the priority of the tools
+    (latex.nice, _NICE_AS_HASHED)."""
     h = hashlib.sha256()
     files = [os.path.join(HERE, m) for m in BOOK_MODULES]
     files += sorted(glob.glob(os.path.join(HERE, "i18n", "*", "strings.yaml")))    # not the style rules of the check
@@ -260,7 +279,7 @@ def book_builder_hash() -> str:
         files += sorted(f for f in glob.glob(os.path.join(ASSETS, pat), recursive=True) if os.path.isfile(f))
     for f in files:
         h.update(os.path.relpath(f, ASSETS if f.startswith(ASSETS) else HERE).encode() + b"\0")
-        h.update(open(f, "rb").read())
+        h.update(_builder_bytes(f))
     for tool in ("pandoc", "tectonic"):
         try:
             r = subprocess.run([tool, "--version"], capture_output=True, text=True)

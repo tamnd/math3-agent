@@ -861,3 +861,61 @@ def test_f008_a_picture_with_no_alt(tmp_path):
          "1 picture of figs/T9/ has no alt in the record, and the decorator of the figure has none"),
         ("F008", "figs/T9/t9-said.svg", "warning",
          "1 picture of figs/T9/ has no alt in the record, though the decorator of the figure has one")]
+
+
+def _counted_loads(monkeypatch) -> list[str]:
+    loads: list[str] = []
+    real = figs._load
+    monkeypatch.setattr(figs, "_load", lambda path, code: loads.append(os.path.basename(path)) or real(path, code))
+    return loads
+
+
+def _beside(root: str) -> dict[str, bytes]:
+    folder = os.path.join(root, "figs", "T9")
+    return {n: open(os.path.join(folder, n), "rb").read() for n in sorted(os.listdir(folder)) if n.endswith(".svg")}
+
+
+def test_a_current_figure_runs_no_program_for_its_alt(tmp_path, monkeypatch):
+    """The alt that a run of a program gave is kept beside its drawing in the store (alt.json), under its stamp. So
+    a pass of `mhb figs` with nothing to draw runs no program, in this clone and in a new one, and writes the same
+    records. Before mhb 0.2.48 it ran each program whose alt is no plain string (11,000 in the handbook)."""
+    import shutil
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    write(a, {"figs/T9/t9-alts.py": ALTS})
+    assert figs.run(a, "T9") == (3, [])
+    made = next(p for p in figs.programs(a, "T9") if p.name == "t9-made")
+    assert figs.stored_alt(made) == "Two dots."
+    before = _beside(a)
+    loads = _counted_loads(monkeypatch)
+    assert figs.run(a, "T9") == (0, []) and loads == [] and _beside(a) == before
+    shutil.copytree(os.path.join(a, "figs"), os.path.join(b, "figs"))      # a new clone: no .cache/
+    assert figs.run(b, "T9") == (0, []) and loads == [] and _beside(b) == before
+    # a new figlib can give a new alt with the same drawing: the stored alt does not serve, and the program runs once
+    monkeypatch.setattr(figs, "_ALT_SALT", ["a new figlib"])
+    assert figs.run(a, "T9") == (0, []) and loads == ["t9-alts.py"] and _beside(a) == before
+    assert figs.run(a, "T9") == (0, []) and loads == ["t9-alts.py"]
+    write(a, {"figs/T9/t9-alts.py": ALTS.replace('WORDS = "Two dots"', 'WORDS = "Two points"')})
+    assert figs.run(a, "T9") == (3, []) and figs.stored_alt(made) == "Two points."
+
+
+def test_a_pass_at_the_same_commit_draws_nothing_again(tmp_path, monkeypatch, capsys):
+    """`mhb publish` draws the figures of the books, then website.sync draws all the figures: a volume that a pass of
+    the same run finished with no failure, at the same commit of a tree with no change, is not looked at again."""
+    import subprocess
+    root = str(tmp_path)
+    write(root, {"figs/T9/t9-alts.py": ALTS, ".gitignore": ".cache/\n"})
+    git = ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t"]
+    assert figs.run(root, "T9") == (3, [])
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    seen = []
+    real = figs.run_volume
+    monkeypatch.setattr(figs, "run_volume", lambda r, c, *a, **k: seen.append(c) or real(r, c, *a, **k))
+    assert figs.run(root, "all") == (0, []) and seen == ["T9"]
+    capsys.readouterr()
+    assert figs.run(root, "all") == (0, []) and seen == ["T9"]
+    assert "1 volumes passed before in this run" in capsys.readouterr().err
+    assert figs.run(root, "all", force=True) == (3, [])
+    write(root, {"figs/T9/t9-alts.py": ALTS + "\n"})                  # a change that is not committed
+    assert figs.run(root, "all") == (3, [])

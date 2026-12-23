@@ -353,3 +353,33 @@ def test_a_new_volume_in_the_edition_changes_no_other_key(handbook):
     assert key() == k
     open(p, "w").write(text.replace("title: ", "title: New ", 1))
     assert key() != k
+
+
+def test_the_priority_of_the_tools_is_not_in_the_key_of_the_books(tmp_path, monkeypatch):
+    """MHB_NICE (latex.nice) sets the priority of pandoc and tectonic, not the books: a new nice() gives the same
+    input key of each volume, and book_builder_hash reads the nice() of mhb 0.2.46 in its place. Another change of
+    latex.py gives a new key."""
+    import shutil
+
+    from mhb import __main__ as cli
+    from mhb.paths import HERE
+    assert len(cli._NICE.findall(open(os.path.join(HERE, "latex.py"), encoding="utf-8").read())) == 1
+    assert cli._NICE_AS_HASHED in cli._builder_bytes(os.path.join(HERE, "latex.py")).decode("utf-8")
+
+    def key(edit) -> str:
+        here = tmp_path / f"mhb{len(list(tmp_path.iterdir()))}"
+        shutil.copytree(HERE, here, ignore=shutil.ignore_patterns("__pycache__", "assets"))
+        p = here / "latex.py"
+        p.write_text(edit(p.read_text(encoding="utf-8")), encoding="utf-8")
+        monkeypatch.setattr(cli, "HERE", str(here))
+        cli.book_builder_hash.cache_clear()
+        try:
+            return cli.book_builder_hash()
+        finally:
+            cli.book_builder_hash.cache_clear()
+
+    same = key(lambda t: t)
+    new_nice = key(lambda t: cli._NICE.sub(lambda _: 'def nice() -> list[str]:\n    return ["nice", "-n", "3"]\n\n\n',
+                                           t, count=1))
+    other = key(lambda t: t + "\n# a change that a book can see\n")
+    assert new_nice == same != other
