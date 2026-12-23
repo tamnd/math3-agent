@@ -915,7 +915,9 @@ def _fig_label_key(book: Book, v) -> str:
             dirs[:] = sorted(x for x in dirs if x != "__pycache__")
             for n in sorted(names):
                 f = os.path.join(top, n)
-                if n.endswith((".svg", ".png", ".pdf")):
+                if n.endswith(".pdf"):     # an output of a draw that figure_labels does not read
+                    continue
+                if n.endswith((".svg", ".png")):
                     h.update(os.path.relpath(f, book.root).encode() + b"\0" + _picture_part(f) + b"\0")
                     continue
                 with contextlib.suppress(OSError):
@@ -933,9 +935,7 @@ def _fig_label_key(book: Book, v) -> str:
 def _picture_part(path: str) -> bytes:
     """What figure_labels reads of a picture beside a program: only the hash of the program in its record (figs.stale
     of I006 compares it). A draw writes other metadata into the picture each time, so the bytes of a picture are no
-    part of _fig_label_key: with them the key changed after each draw and the programs ran again. A PDF is not read."""
-    if path.endswith(".pdf"):
-        return b"pdf"
+    part of _fig_label_key: with them the key changed after each draw and the programs ran again."""
     from . import figs
 
     rec = figs.read_record(path)
