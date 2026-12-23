@@ -744,8 +744,13 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.47...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.48...HEAD
+
+[0.2.48]: https://github.com/tamnd/math3-agent/compare/v0.2.47...v0.2.48
+
 [0.2.47]: https://github.com/tamnd/math3-agent/compare/v0.2.46...v0.2.47
+
+[0.2.46.1]: https://github.com/tamnd/math3-agent/compare/v0.2.46...v0.2.46.1
 
 [0.2.46]: https://github.com/tamnd/math3-agent/compare/v0.2.45...v0.2.46
 
