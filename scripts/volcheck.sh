@@ -27,6 +27,8 @@ Environment:
   MHB          the mhb to run (default: mhb on PATH)
   MHBSLOT      the slot command that runs its arguments in a shared slot (default: mhbslot when it is on
                PATH, else none); MHBSLOTS is passed to it (default 4)
+  MHB_CHECK_JOBS the processes of one check (default 2 here: the slots already run checks side by side, and
+               the default of mhb, the cores less two, is for a computer with no other work)
   MIN_FREE_GB  the free disk that a check needs before it starts (default 6; a checkout is about 1 GB, and
                the pool keeps one for each check that ran at the same time)
   HANDBOOK_URL the repository (default https://github.com/tamnd/math3-handbook.git)
@@ -38,6 +40,7 @@ ref=${1:?ref}; vol=${2:?volume}; lang=${3:-both}; lim=${4:-5400}
 R=${MATH3_ROOT:-$HOME/math3}; G=$R/chk/hb.git; mkdir -p "$R/chk/logs" "$R/chk/wt" "$R/chk/pool"
 MHB=${MHB:-mhb}; URL=${HANDBOOK_URL:-https://github.com/tamnd/math3-handbook.git}
 export MHBSLOTS=${MHBSLOTS:-4}
+export MHB_CHECK_JOBS=${MHB_CHECK_JOBS:-2}
 
 # stdout is often an ssh connection that can go away. Then a write to it must not stop the run.
 trap '' HUP PIPE

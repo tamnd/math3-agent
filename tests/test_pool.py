@@ -32,11 +32,13 @@ def _fail(n: int) -> int:
 
 def test_jobs(monkeypatch):
     monkeypatch.delenv("MHB_CHECK_JOBS", raising=False)
-    assert pool.jobs() == min(pool.JOBS, os.cpu_count() or 1)
+    assert pool.jobs() == max(1, (os.cpu_count() or 1) - 2)
     monkeypatch.setenv("MHB_CHECK_JOBS", "1")
     assert pool.jobs() == 1
     monkeypatch.setenv("MHB_CHECK_JOBS", "x")
-    assert pool.jobs() == min(pool.JOBS, os.cpu_count() or 1)
+    assert pool.jobs() == max(1, (os.cpu_count() or 1) - 2)
+    monkeypatch.setenv("MHB_CHECK_JOBS", "1000")
+    assert pool.jobs() == (os.cpu_count() or 1)
 
 
 @pytest.mark.skipif(not FORK, reason="no fork")

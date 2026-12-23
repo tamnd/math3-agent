@@ -481,7 +481,7 @@ def main(argv=None) -> int:
     c.add_argument("--no-web", action="store_true", help="skip the dry run of the web reader (P001), which takes "
                    "pandoc and about 5 seconds a volume")
     c.add_argument("--jobs", type=int, default=0, help="the volumes checked at once, a process each (default "
-                   "$MHB_CHECK_JOBS, else 6, at most the cores); 1 checks them one after another")
+                   "$MHB_CHECK_JOBS, else the cores less two); 1 checks them one after another")
     b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
     b.add_argument("--volume", default="all")
     b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")
