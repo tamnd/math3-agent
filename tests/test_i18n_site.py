@@ -803,3 +803,12 @@ def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
             rel = f.parent.relative_to(read).as_posix()
             assert _to(rules, prefix if rel == "." else f"{prefix}{rel}/") is None, rel
     assert len([r for r in text.splitlines() if r.startswith("/") and ":" not in r.split()[0]]) == 6
+    # the cover of the Vietnamese volume is the English picture (only the note at its top names the volume): one file
+    en_cover = (site / "read" / "z0" / "cover.svg").read_text(encoding="utf-8")
+    assert "The cover of Z0 Even and Odd" in en_cover and not (site / "vi" / "read" / "z0" / "cover.svg").exists()
+    assert '<img src="/read/z0/cover.svg"' in (site / "vi" / "read" / "z0" / "index.html").read_text(encoding="utf-8")
+    vols = json.loads((site / "vi" / "read" / "volumes.json").read_text(encoding="utf-8"))["volumes"]
+    assert [x["cover"] for x in vols] == ["/read/z0/cover.svg"]
+    assert reader.cover_file(en_cover.replace("<polyline", "<polygon"), Book(copy, "vi").volume("Z0"), "/vi/read/z0/",
+                             str(site / "vi" / "read"), "/vi/read/", (str(site / "read"), "/read/")) \
+        == "/vi/read/z0/cover.svg"          # another picture is a file of its own

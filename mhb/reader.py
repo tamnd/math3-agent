@@ -23,6 +23,7 @@ The pages, under <out>/ (default <site>/site/read/):
     <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site (a raster
                                      figure is <name>.png, with its own colours)
     <code>/cover.svg                 the picture of the cover (mhb/cover.py); the page sets the type over it
+                                     (a translated reader links the English picture when it is the same)
     covers-<hash>.css                the cloth colour of each shelf, for the covers and the shelf of the home page
                                      (all the volumes of the series), and one for the pages of each volume
     build.js                         puts the commit and the date of the build (from /version.json) in the footer
@@ -1231,6 +1232,28 @@ def fix_alternates(alts: list[Alt], outs: dict[str, str]) -> int:
     return changed
 
 
+_COVER_NOTE = re.compile(r"<!-- The cover of .*? -->\n?")
+
+
+def cover_file(svg: str, v: Volume, vurl: str, out: str, prefix: str, shared: tuple[str, str] | None) -> str:
+    """Write the picture of the cover of a volume; return its URL. A translated reader links the English picture
+    when the two differ only in the note at the top, which names the volume by its title in the language: the
+    picture is the same, and the site has one file for it."""
+    if shared:
+        there = os.path.join(shared[0], v.code.lower(), "cover.svg")
+        try:
+            with open(there, encoding="utf-8") as f:
+                if _COVER_NOTE.sub("", f.read(), 1) == _COVER_NOTE.sub("", svg, 1):
+                    return f"{volume_url(shared[1], v)}cover.svg"
+        except OSError:
+            pass
+    folder = os.path.join(out, vurl[len(prefix):])
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "cover.svg"), "w", encoding="utf-8") as f:
+        f.write(svg)
+    return f"{vurl}cover.svg"
+
+
 def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",
         downloads: str = "auto", base: str = SITE_URL, home: str = "/", alts: list[Alt] | None = None,
         splits: dict[str, dict[int, bool]] | None = None, shared: tuple[str, str] | None = None,
@@ -1239,8 +1262,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     the languages (each page links the same page in the others), `home` is the home page of this language, and
     `splits` the choice of the English reader for each chapter of each volume (one page or a page for each
     section), so that a translated reader has the URLs of English. `shared` is the folder and the URL path of the
-    English reader, written before: a figure, a style sheet or a script with the same bytes links the English file
-    (one copy in the site). `after` gets the folder of each volume when its figures are written (if it has
+    English reader, written before: a figure, a style sheet or a script with the same bytes, or a cover with the same
+    picture, links the English file (one copy in the site). `after` gets the folder of each volume when its figures are written (if it has
     figure files) and again when its pages are written."""
     s = book.s
     faults: list[str] = []
@@ -1368,10 +1391,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                 status = s("site.status_translated", done=len(written) - len(english_ch), total=len(written))
         level_name = word(s, f"level.{v.level}")
         shelf_label = word(s, f"shelf.{v.shelf}")
-        art = f"{w.url}cover.svg"
-        os.makedirs(os.path.join(out, w.url[len(prefix):]), exist_ok=True)
-        with open(os.path.join(out, w.url[len(prefix):], "cover.svg"), "w", encoding="utf-8") as f:
-            f.write(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""))
+        art = cover_file(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""), v, w.url, out, prefix,
+                         shared)
         cover = covers.cover_html(v.code, v.title, level_name, art, book.series.title, book.series.author, lang)
         blurb = getattr(v, "description", "") or blurbs.get(v.code, "")
         first = w.pages[0].url if w.pages else w.url
