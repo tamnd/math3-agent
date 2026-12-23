@@ -6,7 +6,7 @@ P003), and the figure programs of a translation (I006). `run` gives each volume 
 check, so a process has the book as the check has it and reads nothing again. The results come back in the order
 of the volumes, with the text that the work printed, and the check adds them in that order. So the diagnostics and
 the messages are the same as with one process; only the time changes. Each process does one volume and ends
-(maxtasksperchild=1), so the memory of the figure programs of a volume goes back to the system after the volume: in
+(a fork for each volume), so the memory of the figure programs of a volume goes back to the system after the volume: in
 one process the programs of all the volumes of `mhb check --lang vi` grew to 4.9 GB.
 
 The count of processes is `--jobs`, else $MHB_CHECK_JOBS, else JOBS (and not more than the cores). With 1, or where
@@ -17,14 +17,14 @@ from __future__ import annotations
 
 import contextlib
 import io
-import multiprocessing
 import os
+import pickle
+import selectors
+import signal
 import sys
 from collections.abc import Callable, Iterable
 
 JOBS = 6
-
-_work: Callable | None = None       # the function of the running pool: the forked processes take it from here
 
 
 def jobs() -> int:
@@ -38,37 +38,100 @@ def jobs() -> int:
 
 def run(work: Callable, items: Iterable, n: int | None = None) -> list:
     """work(item) for each item, in the order of the items. With more than one process, each call runs in a fork
-    of this process, and what it prints to stdout and stderr is printed here after the output of the items before
-    it. A call that raises raises here, as it would with one process."""
-    global _work
+    of this process that ends after it, and what it prints to stdout and stderr is printed here after the output
+    of the items before it. A call that raises raises here, as it would with one process."""
     items = list(items)
     n = jobs() if n is None else n
-    if n <= 1 or len(items) <= 1 or "fork" not in multiprocessing.get_all_start_methods():
+    if n <= 1 or len(items) <= 1 or not hasattr(os, "fork"):
         return [work(x) for x in items]
     sys.stdout.flush()
     sys.stderr.flush()
-    _work = work
+    done: dict[int, tuple] = {}
+    out: list = []
+    running: dict[int, tuple[int, int, bytearray]] = {}     # read end of the pipe: (index, pid, data)
+    sel = selectors.DefaultSelector()
+    nxt = 0
     try:
-        with multiprocessing.get_context("fork").Pool(min(n, len(items)), maxtasksperchild=1) as p:
-            out = []
-            for result, printed, said in p.imap(_call, items, chunksize=1):
+        while len(out) < len(items):
+            while len(running) < n and nxt < len(items):
+                r, pid = _start(work, items[nxt])
+                running[r] = (nxt, pid, bytearray())
+                sel.register(r, selectors.EVENT_READ)
+                nxt += 1
+            for key, _ in sel.select():
+                r = key.fd
+                i, pid, data = running[r]
+                chunk = os.read(r, 1 << 20)
+                if chunk:
+                    data += chunk
+                    continue
+                sel.unregister(r)
+                os.close(r)
+                del running[r]
+                _, status = os.waitpid(pid, 0)
+                done[i] = _result(bytes(data), status, items[i])
+            while len(out) in done:
+                ok, result, printed, said = done.pop(len(out))
                 _replay(printed, said)
+                if not ok:
+                    raise result
                 out.append(result)
-            return out
+        return out
     finally:
-        _work = None
+        for r, (_, pid, _) in running.items():     # an error or an interrupt: the processes that still run stop
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)
+                os.waitpid(pid, 0)
+            with contextlib.suppress(OSError):
+                os.close(r)
+        sel.close()
 
 
-def _call(item):
+def _start(work: Callable, item) -> tuple[int, int]:
+    """Fork a process for one item; it writes (ok, result or error, printed, said) to the pipe and ends."""
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid:
+        os.close(w)
+        return r, pid
+    code = 0
+    try:
+        os.close(r)
+        try:
+            data = pickle.dumps(_call(work, item))
+        except BaseException as e:      # noqa: BLE001 - the check raises it
+            try:
+                data = pickle.dumps((False, e, ("", ""), False))
+            except Exception:       # noqa: BLE001 - an error that does not pickle
+                data = pickle.dumps((False, RuntimeError(f"{type(e).__name__}: {e}"), ("", ""), False))
+        with os.fdopen(w, "wb") as f:
+            f.write(data)
+    except BaseException:       # noqa: BLE001 - the parent sees no result
+        code = 1
+    finally:
+        os._exit(code)
+
+
+def _result(data: bytes, status: int, item) -> tuple:
+    if not data:
+        return False, RuntimeError(f"the process of {item!r} ended with no result (status {status})"), ("", ""), False
+    return pickle.loads(data)
+
+
+def _call(work: Callable, item) -> tuple:
     """In a process of the pool: the result of the work and what it printed. stdout and stderr are kept, so that
-    the check prints them in the order of the volumes."""
+    the check prints them in the order of the volumes. An error of the work comes back with what it printed."""
     from . import texcheck
 
     said = texcheck._said
     out, err = io.StringIO(), io.StringIO()
+    ok, result = True, None
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        result = _work(item)
-    return result, (out.getvalue(), err.getvalue()), texcheck._said and not said
+        try:
+            result = work(item)
+        except Exception as e:      # noqa: BLE001 - the check raises it, after the output of the volume
+            ok, result = False, e
+    return ok, result, (out.getvalue(), err.getvalue()), texcheck._said and not said
 
 
 def _replay(printed: tuple[str, str], said: bool) -> None:

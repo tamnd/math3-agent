@@ -56,6 +56,15 @@ def test_an_error_of_a_volume_stops_the_check():
 
 
 @pytest.mark.skipif(not FORK, reason="no fork")
+def test_each_volume_has_a_process_that_ends():
+    """A process does one item and ends, so the memory of the figure programs of a volume does not stay."""
+    pids = pool.run(lambda _: os.getpid(), range(6), 3)
+    assert len(set(pids)) == 6 and os.getpid() not in pids
+    with pytest.raises(RuntimeError, match="no result"):
+        pool.run(lambda n: os._exit(1) if n == 2 else n, range(4), 2)
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
 def test_the_note_of_no_katex_prints_once(monkeypatch, capsys):
     def note(n: int) -> int:
         if not texcheck._said:
