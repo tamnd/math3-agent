@@ -26,7 +26,6 @@ import sys
 from collections.abc import Callable, Iterable
 
 
-
 def jobs() -> int:
     """The processes of a check: $MHB_CHECK_JOBS (`mhb check --jobs` sets it), else the cores less two (one pandoc,
     KaTeX or figure program uses one core, and two stay for the rest of the computer), at most the cores."""
