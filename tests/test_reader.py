@@ -617,7 +617,8 @@ def test_the_redirects_of_the_old_pages(split_site):
     rules = [ln.split() for ln in (split_site / "_redirects").read_text().splitlines() if not ln.startswith("#")]
     assert ["/read/:code/:chapter/notes/", "/read/:code/:chapter/#notes", "301"] in rules
     assert ["/read/:code/:chapter/summary/", "/read/:code/:chapter/#summary", "301"] in rules
-    assert len(rules) == 2 * (1 + (split_site / "vi" / "read").is_dir())
+    assert ["/read/z0/index/", "/read/z0/notation/#index", "301"] in rules    # the index is on the notation page
+    assert len(rules) == 3 * (1 + (split_site / "vi" / "read").is_dir())
     assert reader.redirects(["/read/", "/vi/read/"]).count("\n/vi/read/:code/:chapter/") == 2
 
 

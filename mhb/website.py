@@ -224,18 +224,24 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     try:
         webs, faults = reader.run(book, out, layout, volumes=volume, **kw)
         bad = report(webs, faults) or bad
+        moved = [m for w in webs for m in w.moved]
         splits = {w.volume.code: w.splits for w in webs}
+        joins = {w.volume.code: w.joined for w in webs}
         outs = {english.tag: out}
         for x, tb, codes in others:
             lout = os.path.join(os.path.dirname(out), x.url.strip("/"), "read")
             webs, faults = reader.run(tb, lout, layout, volumes=",".join(sorted(codes)), prefix=f"{x.url}read/",
-                                      home=x.url, splits=splits, shared=(out, "/read/"), **kw)
+                                      home=x.url, splits=splits, shared=(out, "/read/"), joins=joins, **kw)
             bad = report(webs, faults, x.tag) or bad
+            moved += [m for w in webs for m in w.moved]
             outs[x.tag] = lout
-        # the old pages of the notes and the summary of a chapter go to their place on the chapter page; build.sh
-        # copies <site>/site/_redirects into public/
+        # the old pages of the notes and the summary of a chapter go to their place on the chapter page, and those of
+        # the parts on a joined page (reader.joint()) to theirs on it; build.sh copies <site>/site/_redirects into
+        # public/
         with open(os.path.join(os.path.dirname(out), "_redirects"), "w", encoding="utf-8") as f:
-            f.write(reader.redirects(["/read/"] + [f"{x.url}read/" for x, _, _ in others]))
+            f.write(reader.redirects(["/read/"] + [f"{x.url}read/" for x, _, _ in others], moved))
+        print(f"_redirects: {len(moved)} static rules for the parts on a joined page (at most {reader.STATIC_RULES})",
+              file=sys.stderr)
         if others:
             n = reader.fix_alternates(alts, outs)
             if n:

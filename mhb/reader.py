@@ -17,11 +17,14 @@ The pages, under <out>/ (default <site>/site/read/):
     <code>/<chapter>/index.html      a chapter: its opening text and its sections (or the whole chapter)
     <code>/<chapter>/<section>/      a section; exercises/ for the exercises of the chapter (the notes and the
                                      summary are at the end of the chapter page, #notes and #summary)
-    <code>/<front or back file>/     the front and back matter
-    <code>/notation/, <code>/index/  the appendices Notation and Index
+    <code>/<front or back file>/     the front and back matter; the files of GUIDE (how to use the book, the test
+                                     "Are you ready?", its answers, where next) are on the page of the first of them
+    <code>/notation/                 the appendices Notation and Index (#index); <code>/index/ when the two
+                                     are too large for one page (JOIN_MOST)
     <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site (a raster
                                      figure is <name>.png, with its own colours)
     <code>/cover.svg                 the picture of the cover (mhb/cover.py); the page sets the type over it
+                                     (a translated reader links the English picture when it is the same)
     covers-<hash>.css                the cloth colour of each shelf, for the covers and the shelf of the home page
                                      (all the volumes of the series), and one for the pages of each volume
     build.js                         puts the commit and the date of the build (from /version.json) in the footer
@@ -333,6 +336,10 @@ class Web:
     splits: dict[int, bool] = dataclasses.field(default_factory=dict)   # a chapter on one page, by its number
     shared: list[str] = dataclasses.field(default_factory=list)   # the figures that link the English file
     inline: list[str] = dataclasses.field(default_factory=list)   # the figures that are <svg> in the page
+    # the contents of the volume in the order of reading: a page, or (part, page) for a part on the page of another
+    rows: list = dataclasses.field(default_factory=list)
+    moved: list[tuple[str, str]] = dataclasses.field(default_factory=list)   # (old URL, new URL) of each such part
+    joined: dict[str, bool] = dataclasses.field(default_factory=dict)   # the choice for each group of joint()
 
 
 @dataclasses.dataclass
@@ -523,6 +530,11 @@ def shift(text: str, by: int) -> str:
     if by <= 0:
         return text
     return re.sub(r"<(/?)h([1-6])\b", lambda m: f"<{m.group(1)}h{max(1, int(m.group(2)) - by)}", text)
+
+
+def deeper(text: str) -> str:
+    """Lower each heading by one level (an h6 stays an h6): a file that is a section of a page of several files."""
+    return re.sub(r"<(/?)h([1-6])\b", lambda m: f"<{m.group(1)}h{min(6, int(m.group(2)) + 1)}", text)
 
 
 def levels(text: str) -> str:
@@ -721,11 +733,12 @@ def convert_all(book, volumes: list[Volume]) -> dict[str, tuple[str, list[Part]]
 
 def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults: list[str],
                  splits: dict[int, bool] | None = None, ready: dict | None = None,
-                 shared: tuple[str, str] | None = None) -> Web:
-    """The pages of a volume. `splits` gives for some chapters whether each is on one page (the choice of the English
-    reader, so that a translated reader has the same pages and the same URLs). `ready` has the HTML of the
-    volume from convert_all. `shared` is the folder and the URL path of the English reader: a figure with the same
-    bytes as the English one links that file and is not written again."""
+                 shared: tuple[str, str] | None = None, joins: dict[str, bool] | None = None) -> Web:
+    """The pages of a volume. `splits` gives for some chapters whether each is on one page, and `joins` for each
+    group of joint() whether its files share one page (the choices of the English reader, so that a translated reader
+    has the same pages and the same URLs). `ready` has the HTML of the volume from convert_all. `shared` is the
+    folder and the URL path of the English reader: a figure with the same bytes as the English one links that file
+    and is not written again."""
     from .book import Book
     assert isinstance(book, Book)
     if ready and v.code in ready:
@@ -746,11 +759,33 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
             by_ch.setdefault(p.chapter.num, []).append(p)
     done: set[int] = set()
     chosen: dict[int, bool] = {}
+    rows: list = []
+    moved: list[tuple[str, str]] = []
+    joined = dict(joins or {})
+    lead: dict[str, list[Part]] = {}            # the first part of a joined group: the group
+    later: dict[str, list[Part]] = {}           # each other part of a joined group: the group
+    for name, members in joint(v.code, [p for p in parts if p.html]).items():
+        if name not in joined:
+            joined[name] = len(members) > 1 and sum(len(x.html) for x in members) <= JOIN_MOST
+        if joined[name] and len(members) > 1:
+            lead[members[0].ident] = members
+            later.update((x.ident, members) for x in members[1:])
     for p in parts:
         if p.kind in ("answers", "solutions") or not p.html:
             continue
         if p.chapter is None:
-            pages.append(Page(f"{vurl}{p.slug}/", p.kind, [p], source=p.source))
+            if p.ident in later:        # on the page of the first part of its group, at its anchor
+                at = next(x for x in pages if x.parts[0] is later[p.ident][0])
+                rows.append((p, at))
+                moved.append((f"{vurl}{p.slug}/", f"{at.url}#{p.ident}"))
+                continue
+            if p.ident in lead:         # the source is the folder of the files
+                srcs = [x.source for x in lead[p.ident] if x.source]
+                pages.append(Page(f"{vurl}{p.slug}/", p.kind, list(lead[p.ident]),
+                                  source=os.path.commonpath(srcs) + "/" if srcs else ""))
+            else:
+                pages.append(Page(f"{vurl}{p.slug}/", p.kind, [p], source=p.source))
+            rows.append(pages[-1])
             continue
         ch = p.chapter
         if ch.num in done:
@@ -766,6 +801,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         chosen[ch.num] = whole
         if whole:
             pages.append(Page(curl, "chapter", mine, ch, source=os.path.dirname(ch.yaml_rel) + "/"))
+            rows.append(pages[-1])
             continue
         chapter_pages = []
         for x in mine:
@@ -779,6 +815,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                 chapter_pages.append(Page(f"{curl}{x.slug}/", x.kind, [x], ch, source=x.source))
         chapter_pages[0].split = True
         pages += chapter_pages
+        rows.append(chapter_pages[0])
 
     titles = {}
     for pg in pages:
@@ -790,7 +827,9 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if pg.kind == "chapter":
             titles[pg.chapter.num] = pg.title_html
         own = [x for x in pg.parts if not (pg.split and folded(x))]
-        body = "\n".join(part_html(x, s.lang) for x in own)
+        # on a joined page (joint()), each part after the first is a section of the page: its h1 becomes an h2
+        body = "\n".join(part_html(x, s.lang) if i == 0 or pg.chapter is not None else deeper(part_html(x, s.lang))
+                         for i, x in enumerate(own))
         top = re.search(r"<h([12])", body)
         if top and top.group(1) == "2":
             body = shift(body, 1)
@@ -859,7 +898,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                                     f'{m.group(4)}'), pg.html, flags=re.S)
         seen: dict[str, int] = {}       # a figure twice on a page gets a second prefix
         pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
-    return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline)
+    return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline, rows, moved, joined)
 
 
 # The parts of a chapter that go on its opening page, at its end, when the chapter has a page for each section: they
@@ -873,19 +912,59 @@ def folded(x: Part) -> bool:
     return x.kind == "part" and x.slug in FOLDED
 
 
+# The parts of a volume that share one page, the page of the first of them (in the order of the volume); a page each
+# cost a static file each, for each volume in each language (the host takes at most 20,000). The guide: how to use
+# the book, the test "Are you ready?", the answers to the test, and where to go next (the other files of the front
+# and back matter keep their own pages). The appendix: the appendices Notation and Index. Each part keeps its heading
+# and its anchor, the contents of the volume list each part at its own place, with a link to its anchor, and the
+# _redirects of the site (redirects()) send its old URL there. A group stays on its pages when the HTML of its parts
+# is over JOIN_MOST bytes: KaTeX and the template make the page about twice as large (math3-agent: the pages of
+# v0.1.50 that were joined in 0.2.46.1 come to at most 0.7 MB), and a page should stay under about 1.5 MB.
+GUIDE = ("how-to-use", "are-you-ready", "answers", "where-next")
+JOIN_MOST = 700_000
+
+
+def guide(code: str, x: Part) -> bool:
+    """A file of the front or back matter that goes on the page of the guide: its name is in GUIDE, with or without
+    the code of the volume in front (a1-how-to-use, how-to-use)."""
+    if x.kind not in ("front", "back"):
+        return False
+    lead = code.lower() + "-"
+    return (x.slug[len(lead):] if x.slug.startswith(lead) else x.slug) in GUIDE
+
+
+def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
+    """The groups of parts that may share a page, by name, each in the order of the volume."""
+    return {"guide": [x for x in parts if guide(code, x)],
+            "appendix": [x for x in parts if x.kind in ("notation", "index")]}
+
+
 def part_html(x: Part, lang: str) -> str:
     """The HTML of a part in its page; a folded part is in a <section> with the id of its name."""
     text = in_english(x.html, lang) if x.english else x.html
     return f'<section class="chapter-part" id="{x.slug}">\n{text}\n</section>' if folded(x) else text
 
 
-def redirects(prefixes: list[str]) -> str:
+def redirects(prefixes: list[str], moved: list[tuple[str, str]] = ()) -> str:
     """The rules of _redirects that send the old pages of the folded parts to their place on the chapter page, for
-    the reader of each language (its URL path, as /read/ and /vi/read/)."""
-    lines = ["# made by mhb/reader.py of tamnd/math3-agent: the notes and the summary of a chapter are on its page"]
-    for p in prefixes:
-        lines += [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for name in FOLDED]
-    return "\n".join(lines) + "\n"
+    the reader of each language (its URL path, as /read/ and /vi/read/), and the old page of each file of the guide
+    (`moved`: the old URL and the new one) to its anchor on the page of the guide.
+
+    The parts on a joined page (joint()) have a static rule each: a rule with a placeholder in a part of a name, as
+    /read/:code/:v-answers/, would also take a page such as a1-milestone-answers, since the host reads _redirects
+    before the files. Cloudflare takes at most 2,000 static rules and 100 dynamic ones (the build stops over
+    STATIC_RULES), and a static rule after the first dynamic one counts as dynamic, so the static rules come first."""
+    lines = ["# made by mhb/reader.py of tamnd/math3-agent: some parts of a volume share a page, and "
+             "the notes and the summary of a chapter are on its page"]
+    lines += [f"{old} {new} 301" for old, new in moved]
+    dynamic = [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for p in prefixes for name in FOLDED]
+    if len(moved) > STATIC_RULES or len(dynamic) > DYNAMIC_RULES:
+        raise Fault(f"_redirects would have {len(moved)} static rules and {len(dynamic)} dynamic ones; the build takes "
+                    f"at most {STATIC_RULES} and {DYNAMIC_RULES} (Cloudflare 2,000 and 100)")
+    return "\n".join(lines + dynamic) + "\n"
+
+
+STATIC_RULES, DYNAMIC_RULES = 1900, 100      # Cloudflare takes 2,000 static rules: a margin of 100
 
 
 def in_english(text: str, lang: str) -> str:
@@ -962,7 +1041,11 @@ def toc(w: Web, current: Page | None, s, with_head: bool = True) -> str:
     """The contents of the volume: each chapter, and the pages of the chapter of the current page."""
     rows = []
     seen: set[int] = set()
-    for pg in w.pages:
+    for pg in w.rows or w.pages:
+        if isinstance(pg, tuple):       # a file on the page of the guide: at its own place, a link to its anchor
+            x, at = pg
+            rows.append(f'<li class="toc-{x.kind}"><a href="{at.url}#{x.ident}">{heading(x)[0]}</a></li>')
+            continue
         mark_ = ' aria-current="page"' if pg is current else ""
         if pg.chapter is None:
             rows.append(f'<li class="toc-{pg.kind}"><a href="{pg.url}"{mark_}>{pg.title_html}</a></li>')
@@ -1169,17 +1252,41 @@ def fix_alternates(alts: list[Alt], outs: dict[str, str]) -> int:
     return changed
 
 
+_COVER_NOTE = re.compile(r"<!-- The cover of .*? -->\n?")
+
+
+def cover_file(svg: str, v: Volume, vurl: str, out: str, prefix: str, shared: tuple[str, str] | None) -> str:
+    """Write the picture of the cover of a volume; return its URL. A translated reader links the English picture
+    when the two differ only in the note at the top, which names the volume by its title in the language: the
+    picture is the same, and the site has one file for it."""
+    if shared:
+        there = os.path.join(shared[0], v.code.lower(), "cover.svg")
+        try:
+            with open(there, encoding="utf-8") as f:
+                if _COVER_NOTE.sub("", f.read(), 1) == _COVER_NOTE.sub("", svg, 1):
+                    return f"{volume_url(shared[1], v)}cover.svg"
+        except OSError:
+            pass
+    folder = os.path.join(out, vurl[len(prefix):])
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "cover.svg"), "w", encoding="utf-8") as f:
+        f.write(svg)
+    return f"{vurl}cover.svg"
+
+
 def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/read/", split_mode: str = "auto",
         downloads: str = "auto", base: str = SITE_URL, home: str = "/", alts: list[Alt] | None = None,
         splits: dict[str, dict[int, bool]] | None = None, shared: tuple[str, str] | None = None,
-        after: Callable[[str], object] | None = None) -> tuple[list[Web], list[str]]:
+        after: Callable[[str], object] | None = None,
+        joins: dict[str, dict[str, bool]] | None = None) -> tuple[list[Web], list[str]]:
     """Write the reader of a book into `out`, for the URL path `prefix`. In a site of several languages, `alts` are
     the languages (each page links the same page in the others), `home` is the home page of this language, and
     `splits` the choice of the English reader for each chapter of each volume (one page or a page for each
-    section), so that a translated reader has the URLs of English. `shared` is the folder and the URL path of the
-    English reader, written before: a figure, a style sheet or a script with the same bytes links the English file
-    (one copy in the site). `after` gets the folder of each volume when its figures are written (if it has
-    figure files) and again when its pages are written."""
+    section), and `joins` its choice for each group of parts that may share a page (joint()), so that a translated
+    reader has the URLs of English. `shared` is the folder and the URL path of the English reader, written before: a
+    figure, a style sheet or a script with the same bytes, or a cover with the same picture, links the English file
+    (one copy in the site). `after` gets the folder of each volume when its figures are written (if it has figure
+    files) and again when its pages are written."""
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
@@ -1232,7 +1339,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             after(folder)
 
     for v in chosen:
-        webs.append(build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared))
+        webs.append(build_volume(book, v, prefix, split_mode, out, faults, (splits or {}).get(v.code), ready, shared,
+                                 (joins or {}).get(v.code)))
         hand_over(webs[-1])
     link_all(webs, faults)
     tpl = open(layout, encoding="utf-8").read() if layout and os.path.exists(layout) else FALLBACK
@@ -1306,10 +1414,8 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
                 status = s("site.status_translated", done=len(written) - len(english_ch), total=len(written))
         level_name = word(s, f"level.{v.level}")
         shelf_label = word(s, f"shelf.{v.shelf}")
-        art = f"{w.url}cover.svg"
-        os.makedirs(os.path.join(out, w.url[len(prefix):]), exist_ok=True)
-        with open(os.path.join(out, w.url[len(prefix):], "cover.svg"), "w", encoding="utf-8") as f:
-            f.write(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""))
+        art = cover_file(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""), v, w.url, out, prefix,
+                         shared)
         cover = covers.cover_html(v.code, v.title, level_name, art, book.series.title, book.series.author, lang)
         blurb = getattr(v, "description", "") or blurbs.get(v.code, "")
         first = w.pages[0].url if w.pages else w.url
