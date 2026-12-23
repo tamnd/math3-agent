@@ -745,7 +745,8 @@ def _to(rules, path: str) -> str | None:
 
 def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
     """How to use the book, the test, its answers and where next are on the page of the first of them, in each
-    language; the contents list each at its place, the pager skips them, and the old URLs go to their anchors."""
+    language, and so is the index on the page of the notation; the contents list each at its place, the pager skips
+    them, and the old URLs go to their anchors."""
     if not shutil.which("pandoc"):
         pytest.skip("needs pandoc")
     vol = os.path.join(copy, "content", "Z0-even-and-odd")
@@ -759,7 +760,12 @@ def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
         read = site / prefix.strip("/")
         names = sorted(p.parent.relative_to(read).as_posix() for p in (read / "z0").rglob("index.html"))
         assert "z0/z0-how-to-use" in names and "z0/z0-milestone-answers" in names and "z0/preface" in names
-        assert not {"z0/z0-are-you-ready", "z0/z0-answers", "z0/where-next"} & set(names)
+        assert not {"z0/z0-are-you-ready", "z0/z0-answers", "z0/where-next", "z0/index"} & set(names)
+        assert "z0/notation" in names
+        nt = (read / "z0" / "notation" / "index.html").read_text(encoding="utf-8")
+        nt = nt[nt.index("<main"):nt.index("</main>")]
+        assert len(re.findall(r"<h1\b", nt)) == 1 and nt.index('id="notation"') < nt.index('id="index"')
+        assert re.search(r'<h2[^>]* id="index"', nt)
         p = (read / "z0" / "z0-how-to-use" / "index.html").read_text(encoding="utf-8")
         main_ = p[p.index("<main"):p.index("</main>")]
         # one h1, and each other file is an h2 with its anchor, in the order of the volume
@@ -778,7 +784,7 @@ def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
         u = f"{prefix}z0/"
         want = [f"{u}z0-how-to-use/", f"{u}z0-how-to-use/#sec-z0-are-you-ready", f"{u}preface/", f"{u}parity/",
                 f"{u}odd-sums/", f"{u}z0-how-to-use/#sec-z0-answers", f"{u}z0-milestone-answers/",
-                f"{u}table-of-squares/", f"{u}z0-how-to-use/#sec-where-next"]
+                f"{u}table-of-squares/", f"{u}z0-how-to-use/#sec-where-next", f"{u}notation/", f"{u}notation/#index"]
         assert [h for h in hrefs if h in want] == want
         # the pager: the volume page, then the guide, then the preface; the last chapter, then the milestone answers
         assert re.search(rf'class="next" rel="next" href="{u}z0-how-to-use/"', vp)
@@ -797,12 +803,13 @@ def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
         assert _to(rules, f"{u}z0-are-you-ready/") == f"{u}z0-how-to-use/#sec-z0-are-you-ready"
         assert _to(rules, f"{u}z0-answers/") == f"{u}z0-how-to-use/#sec-z0-answers"
         assert _to(rules, f"{u}where-next/") == f"{u}z0-how-to-use/#sec-where-next"
+        assert _to(rules, f"{u}index/") == f"{u}notation/#index"
         assert _to(rules, f"{u}parity/summary/") == f"{u}parity/#summary"
         read = site / prefix.strip("/")
         for f in read.rglob("index.html"):
             rel = f.parent.relative_to(read).as_posix()
             assert _to(rules, prefix if rel == "." else f"{prefix}{rel}/") is None, rel
-    assert len([r for r in text.splitlines() if r.startswith("/") and ":" not in r.split()[0]]) == 6
+    assert len([r for r in text.splitlines() if r.startswith("/") and ":" not in r.split()[0]]) == 8
     # the cover of the Vietnamese volume is the English picture (only the note at its top names the volume): one file
     en_cover = (site / "read" / "z0" / "cover.svg").read_text(encoding="utf-8")
     assert "The cover of Z0 Even and Odd" in en_cover and not (site / "vi" / "read" / "z0" / "cover.svg").exists()
@@ -812,3 +819,26 @@ def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
     assert reader.cover_file(en_cover.replace("<polyline", "<polygon"), Book(copy, "vi").volume("Z0"), "/vi/read/z0/",
                              str(site / "vi" / "read"), "/vi/read/", (str(site / "read"), "/read/")) \
         == "/vi/read/z0/cover.svg"          # another picture is a file of its own
+
+
+def test_a_group_over_the_limit_keeps_its_pages(copy, tmp_path, monkeypatch):
+    """A group of joint() with more HTML than JOIN_MOST keeps a page for each part, with no redirect, in each
+    language; and the build stops when _redirects would have more static rules than STATIC_RULES."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    vol = os.path.join(copy, "content", "Z0-even-and-odd")
+    for rel, title in GUIDE_FILES.items():
+        write(copy, os.path.join(vol, rel), f"---\ntitle: {title}\n---\n\nThe text of {title.lower()}.\n")
+    monkeypatch.setattr(reader, "JOIN_MOST", 10)
+    site = _site(copy, tmp_path)
+    for prefix in ("/read/", "/vi/read/"):
+        read = site / prefix.strip("/")
+        names = {p.parent.relative_to(read).as_posix() for p in (read / "z0").rglob("index.html")}
+        assert {"z0/z0-how-to-use", "z0/z0-are-you-ready", "z0/z0-answers", "z0/where-next", "z0/notation",
+                "z0/index"} <= names
+    text = (site / "_redirects").read_text(encoding="utf-8")
+    assert not [r for r in text.splitlines() if r.startswith("/") and ":" not in r.split()[0]]
+    moved = [(f"/read/x{i}/index/", f"/read/x{i}/notation/#index") for i in range(reader.STATIC_RULES + 1)]
+    with pytest.raises(reader.Fault, match="1901 static rules"):
+        reader.redirects(["/read/"], moved)
+    assert reader.redirects(["/read/"], moved[:-1]).count(" 301\n") == reader.STATIC_RULES + len(reader.FOLDED)
