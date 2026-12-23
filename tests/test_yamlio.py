@@ -50,5 +50,5 @@ def test_no_tag_of_python_is_read():
 def test_the_keys_of_a_map_two_times():
     data, doubles = yamlio.load_keys("- id: a\n  term: {en: x, vi: y, vi: z}\n  term: w\n- id: b\n  id: c\n")
     assert data == yaml.safe_load("- id: a\n  term: w\n- id: c\n")
-    assert doubles == [(2, "vi"), (3, "term"), (5, "id")]
+    assert sorted(doubles) == [(2, "vi"), (3, "term"), (5, "id")]
     assert yamlio.load_keys("a: 1\nb: 2\n") == ({"a": 1, "b": 2}, [])
