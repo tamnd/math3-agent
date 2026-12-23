@@ -290,6 +290,58 @@ def test_the_lean_box(handbook):
     assert "The proof in Lean is not complete yet." in book.markdown(book.volume("Y1"))[0]
 
 
+@pytest.mark.parametrize("doc, why", [
+    ("The check.\n\nIn Lean: `c T`. Partial: the step to `Category` is left out.", "the step to `Category` is left out."),
+    ("Partial: part 2\n  is left out.\n\nMore text.", "part 2 is left out."),
+    ("The whole statement.", None),
+    ("Non-Partial: no.", None),
+    ("Partial:   ", None),
+])
+def test_the_part_that_a_lean_statement_leaves_out(doc, why):
+    from mhb.md import lean_partial
+    assert lean_partial({"docstring": doc}) == why
+    assert lean_partial(None) is None and lean_partial({}) is None
+
+
+def test_a_partial_lean_box(handbook):
+    """A tie whose docstring has "Partial:" gives the box the title "In Lean (partial)" and, in English, the line
+    with the part that Lean leaves out; another language gives a fixed line and the place of the statement."""
+    langs = ("languages:\n"
+             "  - tag: en\n    full_tag: en-US\n    folder: content\n    url: /\n    name: English\n"
+             "    script: Latn\n    order: 1\n    state: source\n"
+             "  - tag: vi\n    full_tag: vi-VN\n    folder: i18n/vi\n    url: /vi/\n    name: Tiếng Việt\n"
+             "    script: Latn\n    order: 2\n    state: planned\n    terminology: i18n/vi/terms.yaml\n")
+    root = handbook({PAIRS: page("Pairs", "::: lean thm:three\n:::\n\n::: lean thm:two\n:::"),
+                     "i18n/languages.yaml": langs})
+    os.makedirs(os.path.join(root, "lean"))
+    decls = [{"label": "thm:three", "name": "Math3.Y1.three", "statement": "theorem three : 1 + 1 + 1 = 3",
+              "axioms": [], "file": "Math3/Y1/Ch01Small.lean", "lines": [41, 44],
+              "docstring": "Three ones.\n\nIn Lean: `three`. Partial: the order of the sum is left out."},
+             {"label": "thm:two", "name": "Math3.Y1.two", "statement": "theorem two : 1 + 1 = 2", "axioms": [],
+              "docstring": "Two ones."}]
+    with open(os.path.join(root, "lean", "book.json"), "w") as f:
+        json.dump({"repository": "o/lean", "commit": "abc123", "decls": decls}, f)
+    book = Book(root)
+    md = book.markdown(book.volume("Y1"))[0]
+    assert md.count('title="In Lean (partial)"') == 1 and md.count('title="In Lean"') == 1
+    assert "The Lean statement covers only part of the text: the order of the sum is left out." in md
+    assert md.index("covers only part") < md.index("Lean name: `Math3.Y1.three`") < md.index("Math3.Y1.two")
+    book = Book(root, "vi")
+    md = book.markdown(book.volume("Y1"))[0]
+    assert md.count('title="Trong Lean (một phần)"') == 1 and "the order of the sum" not in md
+    assert ("Phát biểu trong Lean chỉ bao quát một phần của văn bản. Chú thích của phát biểu trong math3-lean, "
+            "[Math3/Y1/Ch01Small.lean, dòng 41](https://github.com/o/lean/blob/abc123/Math3/Y1/Ch01Small.lean#L41), "
+            "cho biết phần nào.") in md
+
+
+def test_the_messages_of_a_partial_box_keep_the_key_of_the_books():
+    """book_builder_hash leaves out the lines of IN_MARKDOWN: the Markdown of a volume, in its key, holds them."""
+    from mhb import __main__ as m
+    path = os.path.join(os.path.dirname(m.__file__), "i18n", "en", "strings.yaml")
+    data = m._builder_bytes(path).decode("utf-8")
+    assert "lean.partial" not in data and "kind.lean_partial" not in data and "kind.lean: " in data
+
+
 def test_a_long_lean_statement_is_cut_in_print(handbook):
     """The PDF and the EPUB show the first LEAN_LINES lines of a long statement and where the rest is; the site
     shows all of it (.lean-full), and a short statement stays whole."""
@@ -540,7 +592,7 @@ def test_tex_in_a_table_row_is_a_fault(handbook):
     root = handbook({PAIRS: page("Pairs", body)})
     got = [d for d in check(Book(root)) if d.code == "S013"]
     assert [(d.level, d.line, d.col) for d in got] == [("fault", 7, 19)]
-    assert "y^2" in got[0].message
+    assert "y^2" in got[0].msg
 
 
 # ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)

@@ -103,6 +103,16 @@ def lean_shown(statement) -> tuple[list[str], bool]:
     return lines[:LEAN_LINES], len(lines) > LEAN_LINES
 
 
+_PARTIAL = re.compile(r"(?<![\w-])Partial:\s*(.*?)\s*(?:\n\s*\n|$)", re.S)
+
+
+def lean_partial(d: dict | None) -> str | None:
+    """The text after "Partial:" in the docstring of a tie, up to the end of its paragraph, on one line: what the
+    Lean statement leaves out of the text. None when the docstring has no "Partial:"."""
+    m = _PARTIAL.search(str((d or {}).get("docstring") or ""))
+    return " ".join(m.group(1).split()) if m and m.group(1).strip() else None
+
+
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _OPEN = re.compile(r"^(:{3,})\s*(\S.*?)\s*$")
 _CLOSE = re.compile(r"^:{3,}\s*$")
@@ -1303,15 +1313,21 @@ class Converter:
     def _open_lean(self, o: _Open, name: str | None, k: Kind, i: int):
         if o.label and o.label.split(":")[0] not in TIED:
             self.fault(i, "R001", f"a lean box names a statement, not {o.label}")
-        self._box(o, "lean", self.s("kind.lean"))
+        d = self.state.lean.get(o.label)
+        why = lean_partial(d)
+        self._box(o, "lean", self.s("kind.lean" if why is None else "kind.lean_partial"))
         if o.label and not self.collect:
             self.boxes.append((o.label, self._path, self._line0 + i))
         if o.label and not self.collect and o.label not in self.labels:
             self.fault(i, "R002", f"the lean box names {o.label}, which is no label")
-        d = self.state.lean.get(o.label)
         if d is None:
             self._emit(self.s("lean.missing", label=o.label))
             return
+        if why is not None:     # the docstring is English: another language gives the place of the docstring
+            path, line, url = self._lean_source(d)
+            self._emit(self.s("lean.partial", why=why) if self.s.lang == "en" else
+                       self.s("lean.partial_link", path=path, line=line, url=url))
+            self._emit("")
         self._emit(self.s("lean.name", name=f"`{d.get('name', '')}`"))
         self._emit("")
         full = str(d.get("statement", "")).split("\n")
@@ -1339,12 +1355,16 @@ class Converter:
 
     def _lean_more(self, d: dict) -> str:
         """The line under a cut statement: the file and the line of the full statement in math3-lean."""
+        path, line, url = self._lean_source(d)
+        return self.s("lean.more", path=path, line=line, url=url)
+
+    def _lean_source(self, d: dict) -> tuple[str, int, str]:
+        """The file, the line and the URL of a statement in math3-lean."""
         path = str(d.get("file") or (str(d.get("module", "")).replace(".", "/") + ".lean"))
         lines = d.get("lines") or [1]
         line = int(lines[0]) if isinstance(lines, list) and lines else 1
         repo, commit = self.state.lean_at
-        url = f"https://github.com/{repo}/blob/{commit}/{path}#L{line}"
-        return self.s("lean.more", path=path, line=line, url=url)
+        return path, line, f"https://github.com/{repo}/blob/{commit}/{path}#L{line}"
 
     def _open_answer(self, o: _Open, name, k, i):
         self._out_of_text(o, i)

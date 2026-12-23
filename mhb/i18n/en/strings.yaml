@@ -23,6 +23,7 @@ kind.informal: In plain words
 kind.solution: Solution
 kind.hint: Hint
 kind.lean: In Lean
+kind.lean_partial: In Lean (partial)
 
 note.parents: For parents
 note.teachers: For teachers
@@ -52,6 +53,8 @@ lean.complete: The proof in Lean is complete.
 lean.open: The proof in Lean is not complete yet.
 lean.missing: The statement of {label} is in math3-lean, but this copy of book.json does not have it yet.
 lean.more: "... (full statement: math3-lean, [{path}, line {line}]({url}))"
+lean.partial: "The Lean statement covers only part of the text: {why}"
+lean.partial_link: "The Lean statement covers only part of the text. The comment of the statement in math3-lean, [{path}, line {line}]({url}), tells which part."
 
 chapter.title: Chapter {number}
 appendix.title: "Appendix {letter}: {title}"

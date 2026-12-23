@@ -24,6 +24,7 @@ kind.informal: Nói đơn giản
 kind.solution: Lời giải
 kind.hint: Gợi ý
 kind.lean: Trong Lean
+kind.lean_partial: Trong Lean (một phần)
 
 note.parents: Dành cho cha mẹ
 note.teachers: Dành cho giáo viên
@@ -53,6 +54,8 @@ lean.complete: Chứng minh trong Lean đã hoàn chỉnh.
 lean.open: Chứng minh trong Lean chưa hoàn chỉnh.
 lean.missing: Phát biểu của {label} có trong math3-lean, nhưng bản book.json này chưa có nó.
 lean.more: "... (phát biểu đầy đủ: math3-lean, [{path}, dòng {line}]({url}))"
+lean.partial: "Phát biểu trong Lean chỉ bao quát một phần của văn bản: {why}"
+lean.partial_link: "Phát biểu trong Lean chỉ bao quát một phần của văn bản. Chú thích của phát biểu trong math3-lean, [{path}, dòng {line}]({url}), cho biết phần nào."
 
 chapter.title: Chương {number}
 appendix.title: "Phụ lục {letter}: {title}"

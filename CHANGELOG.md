@@ -7,6 +7,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Added
 
 - `mhb check`: the fault S013, TeX in a row of a pipe table outside `$...$` and code: a command such as `\alpha`, a power `x^2`, a group `x^{n}` or `a_{ij}`, or a subscript of one letter `F_p`. The reader, the EPUB and the PDF print it as it is. No page and no key changes.
+- A Lean box of a tie whose docstring has "Partial:" has the title "In Lean (partial)" and a line under it: in English, "The Lean statement covers only part of the text:" and the text after "Partial:"; in another language, a fixed sentence and a link to the statement in math3-lean, since the docstring is English. Only the books of the volumes with such a box get a new key: `book_builder_hash` leaves out the new messages (`IN_MARKDOWN`), which the Markdown of the volume holds.
 
 ### Changed
 
