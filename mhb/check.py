@@ -576,11 +576,11 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     cited: set[str] = set()
     all_codes = [v.code for v in book.volumes]
 
-    def one(code: str) -> tuple[list[Diag], set[str]]:
+    def one(code: str) -> tuple[list[Diag], set[str], str]:
         """The converter and the checks of one volume (in a process of pool.py)."""
         v = book.volume(code)
         mark = len(book.diags)
-        _, _, conv = book.markdown(v)
+        md, _, conv = book.markdown(v)
         _concepts(book, v, conv, book.diags)
         _anatomy(v, book.diags)
         budget.check(book.root, v, all_codes, book.diags)
@@ -590,11 +590,13 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
         lean.check_volume(book, v, conv, book.diags)
         found = book.diags[mark:]
         del book.diags[mark:]
-        return found, conv.cited_all
+        return found, conv.cited_all, _md_hash(md)
 
-    for found, seen in pool.run(one, [v.code for v in book.volumes if codes is None or v.code in codes]):
+    todo = [v.code for v in book.volumes if codes is None or v.code in codes]
+    for code, (found, seen, md) in zip(todo, pool.run(one, todo), strict=True):
         book.diags.extend(found)
         cited |= seen
+        _md_hashes(book)[code] = md
     # the tables of symbols of every volume, also with `codes`: a new form in notation/registry.yaml can take the
     # symbols of a table in another volume (C007, C008), and the check of all the tables takes less than a second
     for v in book.volumes:
@@ -763,7 +765,8 @@ def _web_key(b: Book, v, prefix: str) -> str:
     from .__main__ import web_builder_hash
     from .paths import asset
     h = hashlib.sha256()
-    for part in (web_builder_hash(), prefix, v.code, b.markdown(v)[0]):
+    md = _md_hashes(b).get(v.code) or _md_hash(b.markdown(v)[0])     # the check converted the volume before
+    for part in (web_builder_hash(), prefix, v.code, md):
         h.update(part.encode() + b"\0")
     files = glob.glob(os.path.join(b.root, "figs", v.code, "*")) + glob.glob(os.path.join(b.figdir(v), "*"))
     files += [os.path.join(b.root, "i18n", "languages.yaml")]
@@ -776,6 +779,17 @@ def _web_key(b: Book, v, prefix: str) -> str:
         if os.path.isfile(f):
             h.update(os.path.relpath(f, b.root).encode() + b"\0" + open(f, "rb").read())
     return h.hexdigest()[:32]
+
+
+def _md_hash(md: str) -> str:
+    import hashlib
+    return hashlib.sha256(md.encode()).hexdigest()
+
+
+def _md_hashes(b: Book) -> dict[str, str]:
+    """The hash of the Markdown of each volume that the check of `b` converted, so that _web_key does not convert the
+    volume a second time."""
+    return b.__dict__.setdefault("_md_hashes", {})
 
 
 def _touch(p: str) -> None:
@@ -924,20 +938,22 @@ def check_lang(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
     translation.check(book, lang, codes, book.diags)
     book.collect()
 
-    def one(code: str) -> list[Diag]:
+    def one(code: str) -> tuple[list[Diag], str]:
         """The converter, the terms and the labels of the figures of one volume (in a process of pool.py)."""
         v = book.volume(code)
         mark = len(book.diags)
-        _, _, conv = book.markdown(v)
+        md, _, conv = book.markdown(v)
         translation.terms(book, v, conv, book.diags)
         if v.translation.get("total", 0) > v.translation.get("missing", 0):
             figure_labels_stored(book, v, book.diags)
         found = book.diags[mark:]
         del book.diags[mark:]
-        return found
+        return found, _md_hash(md)
 
-    for found in pool.run(one, [v.code for v in book.volumes if codes is None or v.code in codes]):
+    todo = [v.code for v in book.volumes if codes is None or v.code in codes]
+    for code, (found, md) in zip(todo, pool.run(one, todo), strict=True):
         book.diags.extend(found)
+        _md_hashes(book)[code] = md
     languages.check_strings(book.root, book.diags)
     if web_pages:
         web(book, codes, book.diags, english=False)

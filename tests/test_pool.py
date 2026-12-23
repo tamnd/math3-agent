@@ -86,6 +86,24 @@ def test_a_check_with_a_pool_is_a_check_with_one_process(handbook, monkeypatch):
     assert {"R002", "C001"} <= {d["code"] for d in got["1"][0]}
 
 
+@pytest.mark.parametrize("lang", [None, "vi"])
+def test_the_web_key_takes_the_markdown_of_the_check(lang, monkeypatch):
+    """The check keeps the hash of the Markdown of each volume, and _web_key takes it in place of a second converter
+    run: it is the hash of a new run."""
+    root = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    monkeypatch.setenv("MHB_NO_WEB", "1")
+    book = Book(root, lang)
+    check.run_checks(book, web_pages=False)
+    kept = check._md_hashes(book)
+    assert kept and set(kept) <= {v.code for v in book.volumes}
+    fresh = Book(root, lang)
+    for code, md in kept.items():
+        v = fresh.volume(code)
+        assert check._md_hash(fresh.markdown(v)[0]) == md
+        assert check._web_key(fresh, v, "/read/") == check._web_key(book, book.volume(code), "/read/")
+
+
 def test_the_labels_of_the_figures_keep_their_key_with_a_new_mhb(monkeypatch):
     """A new mhb that does not change the code of the figures keeps the stored labels (figure_labels_stored)."""
     root = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
