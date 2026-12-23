@@ -759,14 +759,17 @@ def test_join_kb_reads_the_environment(monkeypatch):
 
 
 def test_a_message_of_the_site_alone_is_not_in_the_key_of_a_book():
-    """book_builder_hash leaves out the lines of WEB_ONLY, so that site.on_page builds no book again."""
+    """book_builder_hash leaves out the lines of WEB_ONLY (and of IN_MARKDOWN), so that site.on_page builds no book
+    again."""
     from mhb import __main__ as cli
     for lang in ("en", "vi"):
         path = os.path.join(os.path.dirname(cli.__file__), "i18n", lang, "strings.yaml")
         text = open(path, encoding="utf-8").read()
         assert "\nsite.on_page: " in text
         kept = cli._builder_bytes(path).decode()
-        assert "site.on_page" not in kept and len(kept) == len(text) - len(re.search(r"site.on_page: .*\n", text)[0])
+        left_out = cli.WEB_ONLY + cli.IN_MARKDOWN
+        out = sum(len(m[0]) for m in re.finditer(r"(?m)^([\w.]+): .*\n", text) if m[1] in left_out)
+        assert "site.on_page" not in kept and len(kept) == len(text) - out
 
 
 def test_a_title_with_a_plain_star_keeps_its_heading(tmp_path, web, monkeypatch):
