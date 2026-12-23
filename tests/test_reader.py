@@ -748,7 +748,7 @@ def test_the_pages_of_a_chapter_are_cut_evenly():
     def pg(slug, n):
         return reader.Page(f"/read/a1/ch/{slug}/", "section", [reader.Part(f"sec-{slug}", "section", slug,
                                                                           html="x" * n)])
-    pages = [pg("a", 150), pg("b", 140), pg("c", 10)]
+    pages = [pg("a", 150), pg("b", 140), pg("c", 20)]
     assert reader.pieces_of(pages, 300) == [["a"], ["b", "c"]]
     pages = [pg(x, 100) for x in "abcd"]
     assert reader.pieces_of(pages, 300) == [["a", "b"], ["c", "d"]]
