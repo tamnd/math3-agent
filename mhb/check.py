@@ -815,13 +815,14 @@ def counts(diags: Diags) -> tuple[int, int]:
     return sum(d.level == FAULT for d in diags), sum(d.level == WARNING for d in diags)
 
 
-def figure_labels(book: Book, v, diags: Diags) -> None:
+def figure_labels(book: Book, v, diags: Diags) -> int:
     """I006 (a warning): the labels of the figures of a translated volume that its sidecars do not translate, the
     entries of a sidecar that are no label of its figures (mhb/figlib/i18n.py), and a picture of the language beside
     the program (figs/<code>/<name>.<folder>.svg) that is missing or drawn from another version of its program (by
     the hash in its record, not the file times). A sidecar with only the map `alt:` draws no picture of the language,
-    so none is missing. I007 (a fault): a name in the map `alt:` of a sidecar that is no figure of its program, or
-    whose alt is no text."""
+    so none is missing, and a figure whose program does not run here (or whose sidecar does not read), as its labels
+    were not looked at. I007 (a fault): a name in the map `alt:` of a sidecar that is no figure of its program, or
+    whose alt is no text. Gives the count of the figures that did not run."""
     from . import figs
     from .figlib import i18n
 
@@ -846,7 +847,8 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
             elif not isinstance(alt, str):
                 diags.fault(rel, _line_of_alt(book.root, rel, name), 1, "I007",
                             f"the alt of “{name}” in alt: is no text", "write the alt text on one line, in quotes")
-    for p, rel, missing, extra in figs.label_report(book.root, lang.tag, v.code):
+    failed: list = []
+    for p, rel, missing, extra in figs.label_report(book.root, lang.tag, v.code, failed):
         if missing:
             shown = ", ".join(f"“{x}”" for x in missing[:8]) + (", ..." if len(missing) > 8 else "")
             n = len(missing)
@@ -861,6 +863,10 @@ def figure_labels(book: Book, v, diags: Diags) -> None:
             diags.warn(rel, _line_of_key(book.root, rel, w), 1, "I006",
                        f"“{w}” is no label of the figures of {os.path.relpath(p.path, book.root)}",
                        "the program changed its labels, or the entry has a typo")
+    for p, rel, why in failed:
+        diags.warn(rel, 0, 0, "I006", f"figure {p.name}: {why}, so its labels were not looked at",
+                   f"run mhb figs --volume {p.code} to see the error, and correct the program or the sidecar")
+    return len(failed)
 
 
 _OTHER_FIGS = re.compile(r"""["']\.\.["']\s*,\s*["']([A-Z]\d+)["']""")
@@ -878,14 +884,16 @@ def figure_labels_stored(book: Book, v, diags: Diags) -> None:
         _touch_file(f)
     except (OSError, ValueError, KeyError, TypeError):
         mine = Diags()
-        figure_labels(book, v, mine)
+        failed = figure_labels(book, v, mine)
         found = list(mine)
+        # a program that fails here can run in the next check (a module that was missing, a full disk): keep no result
         with contextlib.suppress(OSError):
-            os.makedirs(os.path.dirname(f), exist_ok=True)
-            tmp = f"{f}.{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump([d.json() for d in found], fh)
-            os.replace(tmp, f)
+            if not failed:
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                tmp = f"{f}.{os.getpid()}.tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump([d.json() for d in found], fh)
+                os.replace(tmp, f)
     diags.extend(found)
 
 

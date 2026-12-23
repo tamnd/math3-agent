@@ -1070,10 +1070,13 @@ def figure_alt(root: str, code: str, name: str, folder: str = "") -> str:
     return alt
 
 
-def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program, str, list[str], list[str]]]:
+def label_report(root: str, lang: str, code: str = "all", failed: list | None = None,
+                 ) -> list[tuple[Program, str, list[str], list[str]]]:
     """For each figure of the volumes: its program, its sidecar (from the root), the labels that the sidecar does not
     translate, and the entries of the sidecar that match no label. The programs run, but nothing is drawn (a draw()
-    program draws into a temporary folder). A program that fails is left out; `mhb figs` reports it."""
+    program draws into a temporary folder). A figure whose program fails (or whose sidecar does not read) is left out
+    of the result. When `failed` is a list, each such figure goes into it as (program, sidecar from the root, why), as
+    "its program does not run here (ValueError: ...)", so that the check can tell that it did not look at its labels."""
     from .figlib import i18n
 
     folder = lang_folder(root, lang)
@@ -1084,14 +1087,18 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
         for p in programs(root, code):
             side = i18n.sidecar(root, folder, p.path)
             found: list[str] = []
+            rel = os.path.relpath(side, root).replace(os.sep, "/")
+            what = "its sidecar does not read"
             try:
                 # an entry of the sidecar that is the exact text of a label counts, even a single letter
                 words = i18n.load(side)
+                what = "its program does not run here"
                 _produce(p, loaded, os.path.join(tmp, p.name), {}, words, found, lang=lang)    # labels to found
-            except Exception:
+            except Exception as e:  # noqa: BLE001 - a figure that fails has no labels to report
+                if failed is not None:
+                    failed.append((p, rel, f"{what} ({_last_line(e)})"))
                 continue
             by_file.setdefault(side, []).extend(found)
-            rel = os.path.relpath(side, root).replace(os.sep, "/")
             out.append((p, rel, [x for x in found if not words.get(x)], []))
     # an entry is stale when no figure of its program has the label
     for i, (p, rel, missing, _) in enumerate(out):
@@ -1102,6 +1109,15 @@ def label_report(root: str, lang: str, code: str = "all") -> list[tuple[Program,
             have = set(by_file.get(side, []))
             out[i] = (p, rel, missing, [w for w in words if w not in have])
     return out
+
+
+def _last_line(e: BaseException) -> str:
+    """The last line of the error of a program, as Python prints it ("ValueError: ..."), at most 200 characters."""
+    import traceback
+
+    text = "".join(traceback.format_exception_only(type(e), e)).strip().splitlines()
+    line = text[-1].strip() if text else type(e).__name__
+    return line if len(line) <= 200 else line[:197] + "..."
 
 
 def _old_alt(p: Program) -> str:

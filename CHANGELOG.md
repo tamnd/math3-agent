@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- I006 of `mhb check --lang`: a figure whose program fails (or whose sidecar does not read) gives a warning, "figure NAME: its program does not run here (ValueError: ...), so its labels were not looked at". Before, the label report left the figure out with no line, and the check said 0 faults although it did not look at its labels (#114). The labels of the volume are then not kept in the store, so the next check runs the programs again.
+
 ### Changed
 
 - `mhb check` runs the work of each volume in a pool of processes: the converter and the checks of a volume, the dry run of the reader with KaTeX (P001, P003) in English and in each language, and the terms and the figure programs of a translation (I006). `--jobs N` (or `MHB_CHECK_JOBS`) sets the count, the default is 6 and never more than the cores, and `--jobs 1` checks one volume after another as before. Each process is a fork of the check after the first pass that does one volume and ends, so the memory of the figure programs of a volume goes back to the system after it (in one process, the programs of all the volumes of `mhb check --lang vi` grew to 4.9 GB in a release on the Mac). The check adds the results and the printed lines in the order of the volumes, so the diagnostics and the messages do not change. Where the system has no fork, the check uses one process. TIMES_PLACEHOLDER
