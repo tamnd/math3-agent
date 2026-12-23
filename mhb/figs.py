@@ -916,7 +916,7 @@ def run_volumes(root: str, codes: list[str], only: str = "", jobs: int = JOBS, f
     tick, ok = tick or _Ticks(len(order), lang), [] if ok is None else ok
     try:
         ctx = multiprocessing.get_context("spawn")      # no fork of a parent that may hold threads or locks
-        with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
+        with ProcessPoolExecutor(workers, mp_context=ctx, max_tasks_per_child=1) as ex:    # a new process a volume
             futures = {ex.submit(_volume_job, root, c, only, inner, force, lang): c for c in order}
             for f in as_completed(futures):
                 try:

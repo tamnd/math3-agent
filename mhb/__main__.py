@@ -147,7 +147,7 @@ def behind_note(book, codes: list[str] | None) -> str:
 
 
 def cmd_figs(args) -> int:
-    from . import figs
+    from . import figs, pool
     root = find_root(args.root)
     if args.where:
         lines = figs.where(root, args.where)
@@ -161,11 +161,11 @@ def cmd_figs(args) -> int:
         for path in figs.write_index(root, args.volume):
             print(f"index: {os.path.relpath(path, root)}", file=sys.stderr)
         return 0
-    drawn, failed = figs.run(root, args.volume, only=args.only, force=args.force)
+    drawn, failed = figs.run(root, args.volume, only=args.only, jobs=pool.fig_jobs(), force=args.force)
     print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
     for tag in figs.picture_langs(root) if args.lang == "" else [] if args.lang == "en" else [args.lang]:
         try:
-            n, bad = figs.run(root, args.volume, only=args.only, force=args.force, lang=tag)
+            n, bad = figs.run(root, args.volume, only=args.only, jobs=pool.fig_jobs(), force=args.force, lang=tag)
         except ValueError as e:
             raise SystemExit(f"mhb: {e}") from None
         print(f"{n} figures drawn with the labels of {tag} (the sidecars of i18n/), {len(bad)} failed",
@@ -368,7 +368,7 @@ def cmd_build(args) -> int:
     import threading
     import traceback
 
-    from . import bookstore, epub, figs, latex
+    from . import bookstore, epub, figs, latex, pool
     from .book import out_name
     from .fonts import ensure_fonts
     book = load(args)
@@ -398,9 +398,9 @@ def cmd_build(args) -> int:
             print(f"{v.code} {v.title}: no chapters yet, not built", file=sys.stderr)
     # the figures of all the volumes at once, a process for each volume, as many as the cores (figs.run_volumes)
     codes = ",".join(v.code for v in vols)
-    failed = figs.run(book.root, codes)[1] if vols else []
+    failed = figs.run(book.root, codes, jobs=pool.fig_jobs())[1] if vols else []
     if book.lang is not None and vols:        # the pictures with translated labels, where a sidecar gives them
-        failed += figs.run(book.root, codes, lang=book.lang.tag)[1]
+        failed += figs.run(book.root, codes, jobs=pool.fig_jobs(), lang=book.lang.tag)[1]
     for v in vols:
         bad = [f for f in failed if f.startswith(f"{v.code}/")]
         if bad:

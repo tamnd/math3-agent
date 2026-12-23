@@ -502,6 +502,13 @@ def check_builder_hash() -> str:
 # and the modules that these import; check.py itself counts by the source of the functions of FIG_LABEL_CODE
 FIG_LABEL_FILES = ("figs.py", "figlib/**/*.py", "util.py", "languages.py", "diag.py", "paths.py", "yamlio.py")
 FIG_LABEL_CODE = ("figure_labels", "figure_labels_stored", "_fig_label_key", "_line_of_alt", "_line_of_key")
+# the pool of figs.run_volumes does not make a label: fig_label_hash reads the line of mhb 0.2.48 in place of the line
+# of mhb 0.2.49 (a new process for each volume), so that the stored labels keep their key
+FIG_POOL_AS_HASHED = (
+    (b"        with ProcessPoolExecutor(workers, mp_context=ctx, max_tasks_per_child=1) as ex:"
+     b"    # a new process a volume\n",
+     b"        with ProcessPoolExecutor(workers, mp_context=ctx) as ex:\n"),
+)
 
 
 @functools.cache
@@ -522,7 +529,11 @@ def _fig_code_hash(here: str) -> str:
     for pat in FIG_LABEL_FILES:
         for f in sorted(glob.glob(os.path.join(here, pat), recursive=True)):
             if os.path.isfile(f) and "__pycache__" not in f:
-                h.update(os.path.relpath(f, here).replace(os.sep, "/").encode() + b"\0" + open(f, "rb").read())
+                data = open(f, "rb").read()
+                if os.path.basename(f) == "figs.py":
+                    for new, old in FIG_POOL_AS_HASHED:
+                        data = data.replace(new, old)
+                h.update(os.path.relpath(f, here).replace(os.sep, "/").encode() + b"\0" + data)
     mod = sys.modules[__name__]
     for name in FIG_LABEL_CODE:
         h.update(name.encode() + b"\0" + inspect.getsource(getattr(mod, name)).encode() + b"\0")

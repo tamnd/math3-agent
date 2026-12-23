@@ -199,11 +199,11 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
         raise SystemExit(f"mhb: {root} has no content/ folder; give the handbook with --root")
     langs = site_languages(root, lang)
     if draw:
-        from . import figs
-        drawn, failed = figs.run(root, "all")
+        from . import figs, pool
+        drawn, failed = figs.run(root, "all", jobs=pool.fig_jobs())
         print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
         for x in langs:
-            drawn, failed = figs.run(root, "all", lang=x.tag)
+            drawn, failed = figs.run(root, "all", jobs=pool.fig_jobs(), lang=x.tag)
             print(f"{drawn} figures drawn with the labels of {x.tag}, {len(failed)} failed", file=sys.stderr)
     out = os.path.abspath(out) if out else os.path.join(site, "site", "read")
     layout = layout or os.path.join(site, "shell", "layout", "page.html")

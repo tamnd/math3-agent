@@ -185,6 +185,30 @@ def test_a_change_of_what_makes_a_label_gives_a_new_key(tmp_path, monkeypatch):
     assert len(set(codes)) == len(codes)
 
 
+def test_the_pool_of_the_figures_keeps_the_key_of_the_labels(tmp_path):
+    """A new process for each volume (max_tasks_per_child) does not make a label: with the line of mhb 0.2.48 in
+    figs.py, fig_label_hash is the same."""
+    now = open(figs.__file__, "rb").read()
+    assert all(new in now for new, _ in check.FIG_POOL_AS_HASHED)
+    mhb = tmp_path / "mhb"
+    shutil.copytree(os.path.dirname(check.__file__), mhb, ignore=shutil.ignore_patterns("__pycache__"))
+    old = now
+    for new, was in check.FIG_POOL_AS_HASHED:
+        old = old.replace(new, was)
+    assert old != now
+    (mhb / "figs.py").write_bytes(old)
+    assert check._fig_code_hash(str(mhb)) == check._fig_code_hash(os.path.dirname(check.__file__))
+
+
+def test_the_processes_that_draw_the_figures(monkeypatch):
+    """MHB_FIG_JOBS sets the processes of figs.run_volumes; with none, or a word, the cores (figs.JOBS)."""
+    monkeypatch.delenv("MHB_FIG_JOBS", raising=False)
+    assert pool.fig_jobs() == figs.JOBS
+    for v, n in (("3", 3), ("0", figs.JOBS), ("many", figs.JOBS), ("-2", 1)):
+        monkeypatch.setenv("MHB_FIG_JOBS", v)
+        assert pool.fig_jobs() == n
+
+
 def test_a_new_draw_of_the_pictures_keeps_the_key(tmp_path):
     """A draw writes other metadata into the pictures (an SVG, or a PNG), and the labels do not come from them: the
     key stays. Only the hash of the program in the record of a picture counts (the stale picture of I006), and a

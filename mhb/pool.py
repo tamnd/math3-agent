@@ -42,6 +42,19 @@ def jobs() -> int:
     return max(1, min(n or cores - 2, cores))
 
 
+def fig_jobs() -> int:
+    """The processes that draw the figures of the volumes (figs.run_volumes): $MHB_FIG_JOBS, else the cores
+    (figs.JOBS). Each process draws one volume and ends, so that a process does not keep the memory of the programs of
+    a large volume (about 1 GB) for the next one; a low MHB_FIG_JOBS keeps the memory and the disk of a small
+    computer free. The count does not change a drawing or its key."""
+    from .figs import JOBS
+    try:
+        n = int(os.environ.get("MHB_FIG_JOBS") or 0)
+    except ValueError:
+        n = 0
+    return max(1, n) if n else JOBS
+
+
 def run(work: Callable, items: Iterable, n: int | None = None) -> list:
     """work(item) for each item, in the order of the items. With more than one process, each call runs in a fork
     of this process that ends after it, and what it prints to stdout and stderr is printed here after the output
