@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import functools
 import glob
 import hashlib
 import importlib.util
@@ -198,13 +199,13 @@ def _alias(key: str, olds: list[str]) -> None:
         return
 
 
-def from_store(base: str, key: str, olds: list[str] | None = None) -> bool:
-    """Copy the drawing of the stamp from the store to base.*; False when the store does not have it. `olds` gives
-    the stamps of the figure under an older mhb with the same drawings (_old_stamps); the store entry of one of them
-    serves when the stamp has none."""
-    if olds:
-        _alias(key, olds)
+def from_store(base: str, key: str, olds=None) -> bool:
+    """Copy the drawing of the stamp from the store to base.*; False when the store does not have it. `olds` is a
+    function that gives the stamps of the figure under an older mhb with the same drawings (_old_stamps), called only
+    when the stamp has no entry; the entry of one of them serves then."""
     d = os.path.join(store_dir(), key[:2], key)
+    if olds is not None and not os.path.isdir(d):
+        _alias(key, olds())
     files = [e for e in FIG_EXTS if os.path.exists(os.path.join(d, "fig" + e))]
     if not any(e in files for e in (".pdf", ".png")):
         return False
@@ -913,7 +914,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bo
             COUNTS["reused"] += 1
             to_store(base, stamp(p))          # a cache of an older mhb fills the store
             continue
-        if not force and from_store(base, stamp(p), _old_stamps(p)):
+        if not force and from_store(base, stamp(p), functools.partial(_old_stamps, p)):
             _done(root, p, used, alts, loaded)
             COUNTS["reused"] += 1
             continue
@@ -1029,7 +1030,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             COUNTS["reused"] += 1
             to_store(base, h)
             continue
-        if not force and from_store(base, h, _old_stamps(p, side)):
+        if not force and from_store(base, h, functools.partial(_old_stamps, p, side)):
             open(base + ".hash", "w").write(h)
             COUNTS["reused"] += 1
             continue
