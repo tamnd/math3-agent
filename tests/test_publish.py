@@ -351,6 +351,44 @@ def test_the_old_summary_page_of_a_chapter_must_redirect():
                           moved=publish.moved_page(pages)) == []
 
 
+def test_an_old_section_url_with_no_rule_goes_through_the_404_page(tmp_path):
+    """The deploy check takes an old URL of a section that _redirects has no rule for: the 404 page must have the
+    script, and /read/moved.json must send the URL to its anchor on the new page."""
+    pub = tmp_path / "public"
+    (pub / "read").mkdir(parents=True)
+    assert publish.relocated_page(str(pub)) == ("", "")
+    (pub / "read" / "moved.json").write_text(json.dumps(
+        {"z0/parity/": {"exercises": "even-and-odd/#exercises-1", "sums": "even-and-odd/#sec-sums"}}))
+    (pub / "_redirects").write_text("# rules\n/read/z0/parity/exercises/ /read/z0/parity/even-and-odd/#exercises-1"
+                                    " 301\n")
+    assert publish.relocated_page(str(pub)) == ("/read/z0/parity/sums/", "/read/z0/parity/even-and-odd/#sec-sums")
+    (pub / "_redirects").write_text("/read/z0/parity/exercises/ x 301\n/read/z0/parity/sums/ y 301\n")
+    assert publish.relocated_page(str(pub)) == ("/read/z0/parity/exercises",          # no rule without the slash
+                                                "/read/z0/parity/even-and-odd/#exercises-1")
+    pages = ["/read/", "/read/z0/"]
+    get, _ = fake_server("B2")
+    relocated = ("/read/z0/parity/sums/", "/read/z0/parity/even-and-odd/#sec-sums")
+    mapped = (pub / "read" / "moved.json").read_text()
+
+    def site(page="<script src=\"/js/moved.js?v=1\" defer></script>", body=mapped):
+        def g(url, method="GET", follow=True):
+            if url.endswith("/sums/"):
+                return publish.Response(404, {}, page)
+            if "/read/moved.json" in url:
+                return publish.Response(200, {}, body)
+            return get(url, method)
+        return g
+    kw = {"sleep": lambda s: None, "relocated": relocated, "tries": 2}
+    assert publish.verify("https://x.test", "B2", pages, get=site(), **kw) == []
+    assert publish.verify("https://x.test", "B2", pages, get=site(page="<p>lost</p>"), **kw) == [
+        "https://x.test/read/z0/parity/sums/: the 404 page has no script /js/moved.js, not to "
+        "/read/z0/parity/even-and-odd/#sec-sums"]
+    assert publish.verify("https://x.test", "B2", pages, get=site(body="{}"), **kw) == [
+        "https://x.test/read/z0/parity/sums/: https://x.test/read/moved.json sends it to nothing, not to "
+        "/read/z0/parity/even-and-odd/#sec-sums"]
+    assert publish.verify("https://x.test", "B2", pages, get=site(body="{}"), live_only=True, **kw) == []
+
+
 def test_http_can_keep_a_redirect():
     import http.server
     import threading

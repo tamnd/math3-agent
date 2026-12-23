@@ -636,7 +636,22 @@ def test_the_redirects_of_the_old_pages(split_site):
 
 
 def test_with_join_0_the_site_has_no_map_of_moved_sections(split_site):
-    assert not (split_site / "_moved.json").exists()
+    assert not (split_site / "read" / "moved.json").exists()
+
+
+def test_the_sitemap_lists_each_page_once(split_site, joined_site):
+    """The sitemap of a reader has the canonical URL of each page that it wrote, and no old URL of a section."""
+    for site in (split_site, joined_site):
+        for read, prefix in ((site / "read", "/read/"), (site / "vi" / "read", "/vi/read/")):
+            if not read.is_dir():
+                continue
+            text = (read / "sitemap.xml").read_text()
+            assert text.startswith('<?xml version="1.0" encoding="UTF-8"?>') and "lastmod" not in text
+            urls = re.findall(r"<loc>https://math3\.tamnd\.com([^<]*)</loc>", text)
+            assert len(urls) == len(set(urls)) and prefix in urls
+            pages = {prefix + str(f.parent.relative_to(read)) + "/" for f in read.rglob("index.html")} - {prefix + "./"}
+            assert set(urls) == pages | {prefix}
+    assert "/read/z0/parity/sums/" not in (joined_site / "read" / "sitemap.xml").read_text()
 
 
 def test_the_sections_of_a_chapter_share_a_page(joined_site):
@@ -646,7 +661,7 @@ def test_the_sections_of_a_chapter_share_a_page(joined_site):
     names = sorted(str(p.relative_to(read)) for p in read.rglob("index.html"))
     assert "z0/parity/index.html" in names and "z0/parity/even-and-odd/index.html" in names
     assert "z0/parity/exercises/index.html" not in names and "z0/parity/sums/index.html" not in names
-    moved = json.loads((joined_site / "_moved.json").read_text())
+    moved = json.loads((read / "moved.json").read_text())
     assert moved["z0/parity/"] == {"sums": "even-and-odd/#sec-sums", "exercises": "even-and-odd/#exercises-1"}
     p = page(read, "z0/parity/even-and-odd")
     for ident in ("sec-even-and-odd", "sec-sums", "exercises-1"):
@@ -668,8 +683,28 @@ def test_the_sections_of_a_chapter_share_a_page(joined_site):
     exercises = 'href="/read/z0/parity/even-and-odd/#exercises-1"'
     assert head.index('href="/read/z0/parity/#summary"') < head.index(exercises)
     assert '<link rel="canonical" href="https://math3.tamnd.com/read/z0/parity/even-and-odd/">' in p
-    # the _redirects of the site have no rule for a section: the Worker has the map
-    assert "sums" not in (joined_site / "_redirects").read_text()
+    # _redirects has a rule for each old URL of a section, as the site has only a few
+    rules = (joined_site / "_redirects").read_text().splitlines()
+    assert "/read/z0/parity/sums/ /read/z0/parity/even-and-odd/#sec-sums 301" in rules
+    assert "/read/z0/parity/exercises/ /read/z0/parity/even-and-odd/#exercises-1 301" in rules
+    first_dynamic = next(i for i, r in enumerate(rules) if ":code" in r)
+    assert rules.index("/read/z0/parity/sums/ /read/z0/parity/even-and-odd/#sec-sums 301") < first_dynamic
+
+
+def test_the_rules_of_the_sections_fit_under_the_limit():
+    """English first, then the other languages, while the static rules stay SPARE_RULES under STATIC_RULES."""
+    from mhb import reader
+    moved = [(f"/read/v{i}/how-to-use/", f"/read/v{i}/guide/#how-to-use") for i in range(620)]
+    english = [(f"/read/a{i}/ch/s/", f"/read/a{i}/ch/f/#sec-s") for i in range(1000)]
+    vi = [("/vi" + a, "/vi" + b) for a, b in english]
+    taken = reader.section_rules(moved, english + vi)
+    assert len(taken) == reader.STATIC_RULES - reader.SPARE_RULES - 620 == 1080
+    assert taken[:1000] == english and taken[1000:] == vi[:80]
+    text = reader.redirects(["/read/", "/vi/read/"], moved, english + vi)
+    lines = [ln for ln in text.splitlines() if not ln.startswith("#")]
+    assert len([ln for ln in lines if ":code" not in ln]) == 1700
+    assert all(":code" in ln for ln in lines[1700:])            # the dynamic rules come last
+    assert reader.section_rules(moved * 3, english) == []
 
 
 def test_each_link_of_a_joined_reader_goes_to_its_page(joined_site):

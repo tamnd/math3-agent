@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 import sys
 
@@ -18,7 +19,7 @@ from mhb.__main__ import main
 
 def test_the_tools_are_there():
     for name in ("build.sh", "deploy.sh", "publish.sh", "gen.py", "check_site.py", "tex.mjs", "texrender.mjs",
-                 "texcheck.mjs", "package.json", "package-lock.json"):
+                 "texcheck.mjs", "package.json", "package-lock.json", "moved.js"):
         assert os.path.isfile(website.tool(name)), name
 
 
@@ -225,14 +226,32 @@ def test_the_csp_check_keeps_what_each_page_loads(tmp_path):
     assert csp.check_tree(str(pub), cache=cache) == []
 
 
-def _build(tmp_path, *opts):
+NOT_FOUND = """<!doctype html>
+<html lang="en">
+<head>
+<title>Page not found</title>
+</head>
+<body>
+<main id="main"><h1>This page does not exist.</h1><p><a href="/">Go to the first page</a></p>
+</main>
+</body>
+</html>
+"""
+
+
+def _build(tmp_path, *opts, not_found: str = NOT_FOUND, code: int = 0):
     """Run build.sh on a small site, with a node that does nothing (no KaTeX)."""
     site = tmp_path / "math3"
     (site / "shell").mkdir(parents=True)
     (site / "shell" / "index.html").write_text("<p>the shell</p>\n")
+    (site / "shell" / "404.html").write_text(not_found)
+    (site / "shell" / "robots.txt").write_text("User-agent: *\n\nSitemap: https://example.org/sitemap.xml\n")
     gen = site / "site"
     (gen / "read" / "a1").mkdir(parents=True)
     (gen / "read" / "a1" / "index.html").write_text("<p>a chapter</p>\n")
+    (gen / "read" / "sitemap.xml").write_text("<urlset/>\n")
+    (gen / "vi" / "read").mkdir(parents=True)
+    (gen / "vi" / "read" / "sitemap.xml").write_text("<urlset/>\n")
     (gen / "index.html").write_text("<p>generated</p>\n")       # a file of the shell wins
     (gen / ".gitkeep").write_text("")
     node = tmp_path / "node"
@@ -246,8 +265,32 @@ def _build(tmp_path, *opts):
     env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "MHB_NODE_DIR": str(node),
            "PYTHON": sys.executable}
     r = subprocess.run(["bash", website.tool("build.sh"), *opts, str(site)], env=env, capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
-    return site
+    assert r.returncode == code, r.stderr
+    return r.stderr if code else site
+
+
+def test_the_404_page_gets_the_script_of_the_old_urls_and_the_map(tmp_path):
+    """The script of the old URLs of sections (moved.js) is a file of the site, linked in the head of 404.html with
+    the hash of the file, and the page links the map of the site for a browser without JavaScript."""
+    site = _build(tmp_path)
+    page = (site / "public" / "404.html").read_text()
+    js = (site / "public" / "js" / "moved.js").read_text()
+    assert js == open(website.tool("moved.js"), encoding="utf-8").read()
+    assert re.search(r'<script src="/js/moved\.js\?v=[0-9a-f]{10}" defer></script>\n</head>', page)
+    assert page.index('<a href="/map/">') < page.index("</main>")
+    assert "/read/moved.json" in js and "location.replace" in js
+
+
+def test_robots_txt_names_the_sitemap_of_each_reader(tmp_path):
+    site = _build(tmp_path)
+    lines = (site / "public" / "robots.txt").read_text().splitlines()
+    assert lines[-3:] == ["Sitemap: https://example.org/sitemap.xml", "Sitemap: https://example.org/read/sitemap.xml",
+                          "Sitemap: https://example.org/vi/read/sitemap.xml"]
+
+
+def test_the_build_stops_when_404_html_has_no_place_for_the_script(tmp_path):
+    err = _build(tmp_path, not_found="<html><body>lost</body></html>\n", code=1)
+    assert "404.html needs one </head> and one </main>" in err
 
 
 def test_the_build_copies_the_generated_pages(tmp_path):

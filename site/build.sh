@@ -91,26 +91,54 @@ fi
 MHB_NODE_DIR="$node_dir" "$py" "$tools/squeeze.py" --during "$out" -- node "$tools/tex.mjs" "$out"
 
 # The Worker, for the URLs with no static file: the pages that pack.py puts into the pack of their chapter (deploy.sh
-# packs them), the old URLs of the sections on the page of another section (the map _moved.json of mhb site pages,
-# which goes into the code in place of "const MOVED = {};"), and the 404 page. .assetsignore keeps the code of the
-# Worker and the map out of the static files; pack.py --static-config keeps the Worker when there is a map.
-"$py" - "$tools/worker.js" "$out/_moved.json" "$out/_worker.js" <<'EOF'
-import json
-import os
+# packs them), and the 404 page. .assetsignore keeps the code of the Worker out of the static files.
+cp "$tools/worker.js" "$out/_worker.js"
+printf '_worker.js\n' >"$out/.assetsignore"
+
+# The 404 page gets the script that sends an old URL of a section to its new page (moved.js, with the map
+# /read/moved.json of mhb site pages) and, for a browser without JavaScript, a link to the map of the site. The
+# build stops when 404.html has no </head> or no </main>: a change of the shell may not drop the script silently.
+mkdir -p "$out/js"
+cp "$tools/moved.js" "$out/js/moved.js"
+"$py" - "$out/404.html" <<'EOF'
 import sys
 
-src, mapped, dst = sys.argv[1:4]
-code = open(src, encoding="utf-8").read()
-empty = "const MOVED = {};"
-assert code.count(empty) == 1, "build: worker.js has no line " + empty
-if os.path.exists(mapped):
-    with open(mapped, encoding="utf-8") as f:
-        data = json.load(f)
-    code = code.replace(empty, "const MOVED = " + json.dumps(data, sort_keys=True, separators=(",", ":")) + ";")
-with open(dst, "w", encoding="utf-8") as f:
-    f.write(code)
+path = sys.argv[1]
+try:
+    page = open(path, encoding="utf-8").read()
+except OSError as e:
+    sys.exit(f"build: the shell has no 404.html for the script of the old URLs of sections ({e})")
+if "/js/moved.js" not in page:
+    if page.count("</head>") != 1 or page.count("</main>") != 1:
+        sys.exit(f"build: {path} needs one </head> and one </main>: the place of the script of the old URLs of "
+                 "sections and of the link to the map")
+    page = page.replace("</head>", '<script src="/js/moved.js" defer></script>\n</head>')
+    if 'href="/map/"' not in page:
+        page = page.replace("</main>", '  <p><a href="/map/">Go to the map of Math 3.0</a></p>\n</main>')
+    open(path, "w", encoding="utf-8").write(page)
 EOF
-printf '_worker.js\n_moved.json\n' >"$out/.assetsignore"
+
+# robots.txt names the sitemap of the reader of each language (<lang>/read/sitemap.xml of mhb site pages) after the
+# sitemap of the shell, with the origin of that one.
+"$py" - "$out" <<'EOF'
+import glob
+import os
+import re
+import sys
+
+out = sys.argv[1]
+robots = os.path.join(out, "robots.txt")
+maps = sorted(glob.glob(os.path.join(out, "read", "sitemap.xml"))
+              + glob.glob(os.path.join(out, "*", "read", "sitemap.xml")))
+text = open(robots, encoding="utf-8").read() if os.path.exists(robots) else ""
+m = re.search(r"^Sitemap:\s*(https?://[^/\s]+)/", text, re.M)
+if maps and not m:
+    sys.exit("build: robots.txt of the shell names no sitemap, so the build does not know the origin of the site")
+add = [f"Sitemap: {m.group(1)}/{os.path.relpath(x, out)}" for x in maps]
+add = [line for line in add if line not in text.splitlines()]
+if add:
+    open(robots, "w", encoding="utf-8").write(text.rstrip("\n") + "\n" + "\n".join(add) + "\n")
+EOF
 
 # Each link to a style sheet or a script gets the hash of the file (?v=...), so that no browser keeps an old copy.
 "$py" "$tools/squeeze.py" --during "$out" -- "$py" "$tools/fingerprint.py" "$out"

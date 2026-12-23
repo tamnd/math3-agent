@@ -14,18 +14,11 @@
 // A chapter of more than 1 MiB of pages is in parts (pack.txt, pack-2.txt, ...), and pack.txt has "parts": {key: file}
 // for each page in another part. The Worker then reads the head of pack.txt and that part, never more than one part
 // of pages: the CPU time goes up with the bytes read before the page.
-//
-// The sections of a chapter share pages (MHB_JOIN_KB of mhb/reader.py). MOVED maps the old URL of each section on the
-// page of another one to the new page and the anchor of the section: {"<code>/<chapter>/": {"<section>":
-// "<page>/#<anchor>"}}, for the path after /read/ or /<lang>/read/. build.sh writes the map of the site
-// (_moved.json of mhb site pages) into public/_worker.js in place of the empty one below. The Worker sends such a URL
-// on with a 301, so a link from elsewhere still finds its section. The links inside the site go to the new page.
 
 const PAGE_HEADERS = ["content-security-policy", "strict-transport-security", "cross-origin-opener-policy",
   "permissions-policy", "referrer-policy", "x-content-type-options", "x-frame-options"];
 const MAGIC = "MHBPACK 1 ";
 const MOST_HEAD = 1 << 20;
-const MOVED = {};
 
 // The pack and the key of a URL path: /read/a1/ch/ is the page "" of /read/a1/ch/pack.txt, /read/a1/ch/sec/ is the
 // page "sec" of the same pack. A path of a language is the same under /<lang>/. Else null.
@@ -41,21 +34,6 @@ export function locate(path) {
   }
   const chapter = "/" + segs.slice(0, at + 3).join("/") + "/";
   return {pack: chapter + "pack.txt", key: rest.length === 3 ? rest[2] : ""};
-}
-
-// The new path (with its #anchor) of the old URL path of a section on the page of another section, else null.
-export function relocate(path, moved = MOVED) {
-  const parts = path.split("/");
-  if (parts[0] !== "" || parts[parts.length - 1] !== "") return null;
-  const segs = parts.slice(1, -1);
-  const at = segs.indexOf("read");
-  if (at < 0 || at > 1 || (at === 1 && !/^[a-z]{2,3}(-[A-Za-z0-9]+)?$/.test(segs[0]))) return null;
-  const rest = segs.slice(at + 1);
-  if (rest.length !== 3) return null;
-  const chapter = rest[0] + "/" + rest[1] + "/";
-  const there = has(moved, chapter) ? moved[chapter] : null;
-  if (!there || !has(there, rest[2])) return null;
-  return "/" + segs.slice(0, at + 1).join("/") + "/" + chapter + there[rest[2]];
 }
 
 async function notFound(request, env) {
@@ -169,14 +147,6 @@ export async function handle(request, env) {
   } else if (!path.endsWith("/")) {            // and /x goes to /x/
     path += "/";
     redirect = true;
-  }
-  const moved = relocate(path);
-  if (moved) {
-    const to = new URL(url);
-    const hash = moved.indexOf("#");
-    to.pathname = hash < 0 ? moved : moved.slice(0, hash);
-    const anchor = hash < 0 ? "" : moved.slice(hash);
-    return new Response(null, {status: 301, headers: {location: to.pathname + to.search + anchor}});
   }
   const where = locate(path);
   if (!where) return notFound(request, env);

@@ -440,14 +440,34 @@ def moved_page(pages: list[str]) -> tuple[str, str]:
     return "", ""
 
 
+def relocated_page(public: str) -> tuple[str, str]:
+    """(old URL path, new URL path with the anchor) of a section on the page of another section that _redirects has
+    no rule for, from the map of the 404 page (public/read/moved.json, website.py), or ("", "") with no map. When
+    each old URL has a rule, the first one without the slash at the end: no rule takes that form."""
+    try:
+        with open(os.path.join(public, "read", "moved.json"), encoding="utf-8") as f:
+            mapped = json.load(f)
+        with open(os.path.join(public, "_redirects"), encoding="utf-8") as f:
+            ruled = {ln.split()[0] for ln in f if ln.strip() and not ln.startswith("#")}
+    except (OSError, ValueError):
+        return "", ""
+    olds = [(f"/read/{at}{old}/", f"/read/{at}{new}") for at, secs in sorted(mapped.items())
+            for old, new in sorted(secs.items())]
+    free = [x for x in olds if x[0] not in ruled]
+    return free[0] if free else (olds[0][0].rstrip("/"), olds[0][1]) if olds else ("", "")
+
+
 def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo: str = "", tag: str = "",
            live_only: bool = False, tries: int = 18, wait: float = 5.0, get=None, sleep=time.sleep,
-           packed: tuple[str, str] = ("", ""), moved: tuple[str, str] = ("", "")) -> list[str]:
+           packed: tuple[str, str] = ("", ""), moved: tuple[str, str] = ("", ""),
+           relocated: tuple[str, str] = ("", "")) -> list[str]:
     """Check the deployed site and the release over HTTPS; print each result and return the problems. Each
     check is tried again for a while, because the edge can give the old version.json or the old copy of a page
     for some seconds after a deploy. With live_only (a dry run) the build id is not compared and nothing waits.
     packed is (URL path, sha) of a page in a pack (packed_page): the Worker must give its bytes, with the CSP.
-    moved is (old URL path, new URL path) of a page that moved (moved_page): the old one must give a 301 to the new."""
+    moved is (old URL path, new URL path) of a page that moved (moved_page): the old one must give a 301 to the new.
+    relocated is the same for an old URL of a section with no rule in _redirects (relocated_page): it must give the
+    404 page with its script (site/moved.js), and /read/moved.json must send it to the new URL."""
     from . import csp, stamp
     get = get or http
     problems: list[str] = []
@@ -533,6 +553,9 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
         else:
             problems.append(f"{url}: status {r.status} {where or r.error}, not a redirect to {moved[1]}".rstrip())
 
+    if relocated[0]:
+        problems += verify_relocated(base, relocated, 1 if live_only else tries, wait, get, sleep, say, live_only)
+
     def head(url: str) -> Response:
         for i in range(max(1, tries // 3)):
             r = get(url, method="HEAD")
@@ -554,6 +577,37 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
     for p in problems:
         say("problem: " + p)
     return problems
+
+
+def verify_relocated(base: str, relocated: tuple[str, str], tries: int, wait: float, get, sleep, say,
+                     live_only: bool) -> list[str]:
+    """The check of an old URL of a section that only the 404 page sends on (verify())."""
+    old, new = relocated
+    url, mapped = base + old, f"{base}/read/moved.json"
+    at, section = old[len("/read/"):].rstrip("/").rsplit("/", 1)        # <code>/<chapter>, <section>
+    for i in range(tries):
+        r = get(url, follow=False)
+        m = get(f"{mapped}?t={int(time.time())}")
+        try:
+            to = json.loads(m.body)[f"{at}/"][section] if m.status == 200 else ""
+        except (ValueError, KeyError, TypeError):
+            to = ""
+        got = f"/read/{at}/{to}" if to else ""
+        ok = r.status == 404 and "/js/moved.js" in r.body and got == new
+        if ok or i == tries - 1:
+            break
+        sleep(wait)
+    if ok:
+        say(f"{url}: 404 with the script of the old URLs, and {mapped} sends it to {new}")
+        return []
+    why = (f"status {r.status}, not the 404 page" if r.status != 404 else
+           "the 404 page has no script /js/moved.js" if "/js/moved.js" not in r.body else
+           f"{mapped} gives status {m.status}" if m.status != 200 else f"{mapped} sends it to {got or 'nothing'}")
+    line = f"{url}: {why}, not to {new}"
+    if live_only:
+        say(line + " (yet)")
+        return []
+    return [line]
 
 
 # ---------------------------------------------------------------- the run
@@ -785,9 +839,9 @@ ASSET_MAX = 19500
 
 def asset_count(public: str) -> int:
     """The static files that wrangler uploads from public/: all but _headers and _redirects, which are settings, and
-    the Worker and its map (_worker.js and _moved.json, which .assetsignore names)."""
+    the Worker (_worker.js, which .assetsignore names)."""
     return sum(1 for d, _, names in os.walk(public) for n in names
-               if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js", "_moved.json")))
+               if not (d == public and n in ("_headers", "_redirects", ".assetsignore", "_worker.js")))
 
 
 # The pages of a chapter go into one pack (site/pack.py), which the Worker of the site (math3) reads (site/worker.js).
@@ -926,7 +980,7 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     assets = [os.path.basename(f) for f in ctx["files"]] if args.release and not args.dry_run else []
     packed = packed_page(public, pages) if pack else ("", "")
     problems = verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], live_only=args.dry_run,
-                      packed=packed, moved=moved_page(pages))
+                      packed=packed, moved=moved_page(pages), relocated=relocated_page(public))
     if problems and pack and not args.dry_run and limited(problems):
         problems = unpack_and_deploy(args, run, site_dir, ctx, pages, assets, problems)
     if args.dry_run:
@@ -961,7 +1015,8 @@ def unpack_and_deploy(args, run: Run, site_dir: str, ctx: dict, pages: list[str]
         raise Stop(DEPLOY, "wrangler failed, in the deploy with no packs after the daily limit of the Workers")
     run.note("deploy", f"deployed again to {args.url} with no packs (the daily limit of the Workers), {n} static "
                        f"files")
-    return verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], moved=moved_page(pages))
+    return verify(args.url, ctx["build"], pages, assets, args.repo, ctx["tag"], moved=moved_page(pages),
+                  relocated=relocated_page(public))
 
 
 # ---------------------------------------------------------------- the build on a server

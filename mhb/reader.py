@@ -18,7 +18,7 @@ The pages, under <out>/ (default <site>/site/read/):
     <code>/<chapter>/<section>/      a section; exercises/ for the exercises of the chapter (the notes and the
                                      summary are at the end of the chapter page, #notes and #summary); the
                                      sections that come after it on its page when they fit (MHB_JOIN_KB), each
-                                     at its anchor, and _moved.json for the Worker of the site with their old URLs
+                                     at its anchor (the old URL of each goes there: redirects(), moved_map())
     <code>/<front or back file>/     the front and back matter; the files of GUIDE (how to use the book, the test
                                      "Are you ready?", its answers, where next) are on the page of the first of them
     <code>/notation/                 the appendices Notation and Index (#index); <code>/index/ when the two
@@ -32,6 +32,9 @@ The pages, under <out>/ (default <site>/site/read/):
     build.js                         puts the commit and the date of the build (from /version.json) in the footer
     volumes.json                     for the home page: each volume, its URL, cover and written chapters, and the
                                      volumes of the series not started yet ("next")
+    sitemap.xml                      each page of the reader, for search engines (build.sh names it in robots.txt)
+    moved.json                       (English only, by mhb site pages) the map of the 404 page of the site for the
+                                     old URLs of the sections on the page of another section (moved_map())
 
 A chapter goes on one page when its sections are short (--split auto, under 600 words on average), else its
 sections and its exercises go on pages of up to MHB_JOIN_KB kilobytes of HTML each (join_most()), in the order of
@@ -966,9 +969,10 @@ def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
 # the exercises as the last of them, go on one page while their HTML is MHB_JOIN_KB kilobytes or less (the HTML of
 # the parts before KaTeX and the template). The opening of the chapter keeps its own page. Each section keeps its
 # heading and its anchor, the page lists its sections at its top ("On this page"), and the contents of the volume and
-# the list of the chapter link each section at its anchor. The Worker of the site sends the old URL of each section
-# after the first on its page to its anchor (_moved.json, the map of website.py). A page each cost a static file each
-# (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
+# the list of the chapter link each section at its anchor. The old URL of each section after the first on its page
+# goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the site sends
+# the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each cost a
+# static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
 JOIN_KB = 600
 
 
@@ -1053,10 +1057,20 @@ def part_html(x: Part, lang: str) -> str:
     return f'<section class="chapter-part" id="{x.slug}">\n{text}\n</section>' if folded(x) else text
 
 
-def redirects(prefixes: list[str], moved: list[tuple[str, str]] = ()) -> str:
+def section_rules(moved: list[tuple[str, str]], relocated: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The sections on the page of another section (`relocated`: the old URL and the new one with its anchor, English
+    first, in the order of the volumes) that get a static rule of _redirects: as many as fit after the rules of the
+    parts on a joined page (`moved`), with SPARE_RULES free for more volumes. The 404 page of the site sends the
+    others (site/moved.js)."""
+    return list(relocated)[:max(0, STATIC_RULES - SPARE_RULES - len(moved))]
+
+
+def redirects(prefixes: list[str], moved: list[tuple[str, str]] = (),
+              relocated: list[tuple[str, str]] = ()) -> str:
     """The rules of _redirects that send the old pages of the folded parts to their place on the chapter page, for
-    the reader of each language (its URL path, as /read/ and /vi/read/), and the old page of each file of the guide
-    (`moved`: the old URL and the new one) to its anchor on the page of the guide.
+    the reader of each language (its URL path, as /read/ and /vi/read/), the old page of each file of the guide
+    (`moved`: the old URL and the new one) to its anchor on the page of the guide, and the old page of each section
+    that section_rules() takes from `relocated` to its anchor on its new page.
 
     The parts on a joined page (joint()) have a static rule each: a rule with a placeholder in a part of a name, as
     /read/:code/:v-answers/, would also take a page such as a1-milestone-answers, since the host reads _redirects
@@ -1064,7 +1078,7 @@ def redirects(prefixes: list[str], moved: list[tuple[str, str]] = ()) -> str:
     STATIC_RULES), and a static rule after the first dynamic one counts as dynamic, so the static rules come first."""
     lines = ["# made by mhb/reader.py of tamnd/math3-agent: some parts of a volume share a page, and "
              "the notes and the summary of a chapter are on its page"]
-    lines += [f"{old} {new} 301" for old, new in moved]
+    lines += [f"{old} {new} 301" for old, new in list(moved) + section_rules(list(moved), relocated)]
     dynamic = [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for p in prefixes for name in FOLDED]
     if len(moved) > STATIC_RULES or len(dynamic) > DYNAMIC_RULES:
         raise Fault(f"_redirects would have {len(moved)} static rules and {len(dynamic)} dynamic ones; the build takes "
@@ -1073,12 +1087,14 @@ def redirects(prefixes: list[str], moved: list[tuple[str, str]] = ()) -> str:
 
 
 STATIC_RULES, DYNAMIC_RULES = 1900, 100      # Cloudflare takes 2,000 static rules: a margin of 100
+SPARE_RULES = 200       # static rules kept free for the parts of more volumes (the sections take the rest)
 
 
 def moved_map(relocated: list[tuple[str, str]], prefix: str = "/read/") -> dict[str, dict[str, str]]:
-    """The map of the Worker of the site (site/worker.js) for the old URL of each section on the page of another one
-    (`relocated`, of the reader at `prefix`): {"<code>/<chapter>/": {"<old section>": "<section>/#<anchor>"}}. The
-    URLs are the same in each language, so the Worker reads the map for the path after /read/ or /<lang>/read/."""
+    """The map of the 404 page of the site (site/moved.js) for the old URL of each section on the page of another
+    one (`relocated`, of the reader at `prefix`): {"<code>/<chapter>/": {"<old section>": "<section>/#<anchor>"}}.
+    The URLs are the same in each language, so the script reads the map for the path after /read/ or
+    /<lang>/read/."""
     out: dict[str, dict[str, str]] = {}
     for old, new in relocated:
         if not (old.startswith(prefix) and new.startswith(prefix)):
@@ -1412,8 +1428,9 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     section), `joins` its choice for each group of parts that may share a page (joint()), and `pieces` the sections
     on each page of each chapter (pieces_of()), so that a translated reader has the URLs of English. `shared` is the
     folder and the URL path of the English reader, written before: a figure, a style sheet or a script with the same
-    bytes, or a cover with the same picture, links the English file (one copy in the site). `after` gets the folder of each volume when its figures are written (if it has figure
-    files) and again when its pages are written."""
+    bytes, or a cover with the same picture, links the English file (one copy in the site). `after` gets the folder
+    of each volume when its figures are written (if it has figure files) and again when its pages are written.
+    The reader also gets sitemap.xml with each of its pages (sitemap())."""
     s = book.s
     faults: list[str] = []
     want = None if volumes == "all" else {c.strip() for c in volumes.split(",")}
@@ -1614,4 +1631,14 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
     with open(os.path.join(out, "volumes.json"), "w", encoding="utf-8") as f:
         json.dump({"commit": sha, "date": date, "lang": lang, "css": shelf_url, "volumes": summary,
                    "next": upcoming}, f, indent=1, ensure_ascii=False)
+    with open(os.path.join(out, "sitemap.xml"), "w", encoding="utf-8") as f:
+        f.write(sitemap([base + prefix] + [base + u for w in webs for u in [w.url] + [pg.url for pg in w.pages]]))
     return webs, faults
+
+
+def sitemap(urls: list[str]) -> str:
+    """The sitemap of a reader: each of its pages once, at its canonical URL (no old URL of a section). It has no
+    dates: the build does not know when the text of a page changed."""
+    rows = "\n".join(f"  <url><loc>{html.escape(u)}</loc></url>" for u in dict.fromkeys(urls))
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' \
+           f"{rows}\n</urlset>\n"

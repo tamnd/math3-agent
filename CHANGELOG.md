@@ -4,6 +4,12 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- The reader: in a chapter with a page for each section, the sections in the order of reading, and the exercises as the last of them, share pages of up to `MHB_JOIN_KB` kilobytes of HTML (600 by default, the HTML before KaTeX; 0 gives each section its own page, as before). The opening of the chapter keeps its page. Each section keeps its heading, its anchor and each id in it; a joined page lists its sections at its top ("On this page"), and the contents of the volume and the list of the chapter link each section at its anchor. The site has fewer static files (Cloudflare Workers Free takes 20,000). The figures and the books keep their keys.
+- The old URL of a section on the page of another section goes to its anchor there with no Worker code: `_redirects` has a 301 rule for as many as fit (English first, in the order of the volumes; the static rules stay 200 under the limit of 1,900), and the 404 page sends the others. `build.sh` puts the script of the 404 page (`site/moved.js`, from the map `/read/moved.json`) into the head of `404.html`, with a link to the map of the site for a browser without JavaScript, and stops when `404.html` has no place for it. An unknown path in a volume links the first page of the volume, and a Vietnamese path gets the Vietnamese text. After a deploy, `mhb publish` checks one old URL that has no rule.
+- Each reader has a sitemap of its pages (`/read/sitemap.xml`, `/vi/read/sitemap.xml`), with the canonical URL of each page and no old URL of a section; `build.sh` names them in `robots.txt`.
+
 ## [0.2.48] - 2026-12-24
 
 The figures and the books of 0.2.46 and 0.2.46.1 keep their keys: with the pages of v0.1.50 this release finds the drawing of each figure in the store and gives each book the input key of 0.2.46. It also has the changes of the site of 0.2.46.1 (below), which 0.2.47 did not have.

@@ -210,58 +210,6 @@ def test_the_worker_gives_each_page_from_its_pack(tmp_path):
                              {"pack": "/vi/read/a1/ch/pack.txt", "key": "one"}, None, None]
 
 
-MOVED_TEST = r"""
-import {handle, relocate} from %s;
-const env = {ASSETS: {async fetch(req) {
-  return new Response("not found page", {status: 404, headers: {"content-type": "text/html"}});
-}}};
-const map = {"a1/ch/": {"two": "one/#sec-two", "exercises": "one/#exercises-1"}};
-const out = {relocate: [relocate("/read/a1/ch/two/", map), relocate("/vi/read/a1/ch/exercises/", map),
-  relocate("/read/a1/ch/one/", map), relocate("/read/a1/ch/", map), relocate("/x/read/a1/ch/two/", map),
-  relocate("/read/a1/other/two/", map), relocate("/read/a1/ch/toString/", map), relocate("/read/a1/ch/two/")]};
-for (const [name, url] of JSON.parse(process.argv[2])) {
-  const r = await handle(new Request("https://x.test" + url), env);
-  out[name] = {status: r.status, location: r.headers.get("location")};
-}
-console.log(JSON.stringify(out));
-"""
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
-def test_the_worker_sends_an_old_section_to_its_anchor(tmp_path):
-    """The map of build.sh in the Worker: the old URL of a section on the page of another one gives a 301 to the page
-    and the anchor of the section, in each language; worker.js itself has the empty map."""
-    code = open(os.path.join(SITE, "worker.js"), encoding="utf-8").read()
-    assert code.count("const MOVED = {};") == 1
-    work = tmp_path / "worker.js"
-    work.write_text(code.replace("const MOVED = {};", 'const MOVED = {"a1/ch/": {"two": "one/#sec-two"}};'))
-    script = tmp_path / "t.mjs"
-    script.write_text(MOVED_TEST % json.dumps("file://" + str(work)))
-    asks = [["en", "/read/a1/ch/two/"], ["vi", "/vi/read/a1/ch/two?q=1"], ["first", "/read/a1/ch/one/"]]
-    r = subprocess.run(["node", str(script), json.dumps(asks)], capture_output=True, text=True, check=True)
-    out = json.loads(r.stdout)
-    assert out["relocate"] == ["/read/a1/ch/one/#sec-two", "/vi/read/a1/ch/one/#exercises-1", None, None, None, None,
-                               None, "/read/a1/ch/one/#sec-two"]
-    assert out["en"] == {"status": 301, "location": "/read/a1/ch/one/#sec-two"}
-    assert out["vi"] == {"status": 301, "location": "/vi/read/a1/ch/one/?q=1#sec-two"}
-    assert out["first"]["status"] == 404
-
-
-def test_a_site_with_moved_sections_keeps_the_worker(tmp_path):
-    """With no pack but with old URLs of sections in _moved.json, the deploy keeps the Worker code: it runs only for
-    a URL with no file. The map is no static file."""
-    pub, _ = site(tmp_path)
-    script = [sys.executable, os.path.join(SITE, "pack.py"), "--static-config", str(pub)]
-    (pub / "_moved.json").write_text("{}\n")
-    assert subprocess.run(script, capture_output=True, text=True).returncode == 0
-    (pub / "_moved.json").write_text('{"a1/ch/": {"two": "one/#sec-two"}}\n')
-    r = subprocess.run(script, capture_output=True, text=True)
-    assert r.returncode == 3 and r.stdout == "" and not PACK.packed(pub)
-    n = publish.asset_count(str(pub))
-    (pub / "_moved.json").unlink()
-    assert publish.asset_count(str(pub)) == n
-
-
 def test_a_large_chapter_goes_into_parts(tmp_path, monkeypatch):
     """Over MHB_PACK_PART bytes of pages, a chapter is in parts; pack.txt names the part of each other page. A chapter
     under the limit has no "parts", so its pack keeps the bytes it had."""
