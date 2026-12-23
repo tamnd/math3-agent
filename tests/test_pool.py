@@ -93,11 +93,11 @@ def test_the_web_key_takes_the_markdown_of_the_check(lang, monkeypatch):
     root = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
     monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
     monkeypatch.setenv("MHB_NO_WEB", "1")
-    book = Book(root, lang)
+    book = Book(root, lang) if lang else Book(root)
     check.run_checks(book, web_pages=False)
     kept = check._md_hashes(book)
     assert kept and set(kept) <= {v.code for v in book.volumes}
-    fresh = Book(root, lang)
+    fresh = Book(root, lang) if lang else Book(root)
     for code, md in kept.items():
         v = fresh.volume(code)
         assert check._md_hash(fresh.markdown(v)[0]) == md
