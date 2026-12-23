@@ -834,7 +834,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if groups is None:
             groups = pieces_of(chapter_pages[1:], most)
         chapter_pages[1:] = join_pages(chapter_pages[1:], groups, relocated)
-        cut[ch.num] = [[x.slug for x in members(pg)] for pg in chapter_pages[1:]]
+        cut[ch.num] = [[x.slug for x in headed(pg)] for pg in chapter_pages[1:]]
         pages += chapter_pages
         rows.append(chapter_pages[0])
 
@@ -855,10 +855,8 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if top and top.group(1) == "2":
             body = shift(body, 1)
         if pg.joined:                   # the sections of the page, each at its anchor, under the first title
-            nav = on_page(pg, s)
-            body, n = re.subn(r"</h1>", lambda m: m.group(0) + "\n" + nav, body, count=1)
-            if not n:
-                body = nav + "\n" + body
+            nav, at = on_page(pg, s), body.find("</h1>")
+            body = body[:at + 5] + "\n" + nav + body[at + 5:] if at >= 0 else nav + "\n" + body
         if pg.split:                    # the opening, the pages of the chapter, then the notes and the summary
             body += "\n" + in_chapter(pg, pages, s)
             body += "".join("\n" + part_html(x, s.lang) for x in pg.parts if folded(x))
@@ -986,7 +984,7 @@ def join_most() -> int:
         raise Fault(f"MHB_JOIN_KB={raw!r} is not a whole number of kilobytes") from None
 
 
-def members(pg: Page) -> list[Part]:
+def headed(pg: Page) -> list[Part]:
     """The parts of a page of a chapter that have a heading of their own: not the works cited."""
     return [x for x in pg.parts if x.kind != "works"]
 
@@ -1026,14 +1024,14 @@ def join_pages(pages: list[Page], groups: list[list[str]], relocated: list[tuple
             relocated.append((pg.url, f"{first.url}#{pg.parts[0].ident}"))
             first.parts += pg.parts
             first.joined = True
-            srcs = [x.source for x in members(first) if x.source]
+            srcs = [x.source for x in headed(first) if x.source]
             first.source = os.path.commonpath(srcs) + "/" if srcs else ""
     return out
 
 
 def on_page(pg: Page, s) -> str:
     """The list of the sections of a joined page, at its top, each a link to its anchor."""
-    items = "\n".join(f'<li><a href="#{x.ident}">{heading(x)[0]}</a></li>' for x in members(pg))
+    items = "\n".join(f'<li><a href="#{x.ident}">{heading(x)[0]}</a></li>' for x in headed(pg))
     return f'<nav class="in-chapter on-page" aria-label="{s("site.on_page")}">\n<p class="label">' \
            f'{s("site.on_page")}</p>\n<ol>\n{items}\n</ol>\n</nav>'
 
@@ -1041,7 +1039,7 @@ def on_page(pg: Page, s) -> str:
 def entries(pg: Page) -> list[tuple[str, Part]]:
     """The links of a page in a list of pages: the page, and on a joined page each section after the first at its
     anchor."""
-    return [(pg.url if i == 0 else f"{pg.url}#{x.ident}", x) for i, x in enumerate(members(pg))]
+    return [(pg.url if i == 0 else f"{pg.url}#{x.ident}", x) for i, x in enumerate(headed(pg))]
 
 
 def exercises_at(rows: list, part_at: int = 1) -> int:
