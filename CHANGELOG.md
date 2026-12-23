@@ -4,6 +4,16 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- `mhb check`: a process of the pool that a signal or a crash ends (a library on macOS can stop a fork of a process that has threads) no longer stops the check. Its volume and the volumes after it run in the check itself, one after another, with the same diagnostics and the same output, and a note on stderr says so.
+- The input key of a book (`book_builder_hash`) does not take `latex.nice()`, the priority of pandoc and tectonic: it reads the `nice()` of mhb 0.2.46 in its place. With mhb 0.2.47 the new `MHB_NICE` gave each volume a new input key, so the first release with it wrote the LaTeX and EPUB sources of every book again (no tectonic, since the output keys were the same).
+
+### Changed
+
+- The store of drawings keeps the alt that a run of a figure program gave (`alt.json` beside the drawing, under its stamp, with a hash of the source of figlib and the version of numpy). A pass of `mhb figs` with nothing to draw ran each program whose alt is no plain string, to write the record of its picture: about 11,000 program files of the handbook, in `mhb figs`, again in the site build of `mhb publish`, and in the pass of each language. Now it runs none.
+- In one `mhb publish`, a volume whose figures a pass finished with no failure, at the same commit of a clone with no change, is not looked at again by the next pass (the books, then `website.sync`). A pass over many volumes prints a line each minute, so that a long pass is told from one that hangs.
+
 ## [0.2.47] - 2026-12-23
 
 ### Fixed
