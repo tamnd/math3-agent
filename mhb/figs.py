@@ -176,8 +176,34 @@ def to_store(base: str, key: str) -> None:
         shutil.rmtree(locals().get("tmp", ""), ignore_errors=True)
 
 
-def from_store(base: str, key: str) -> bool:
-    """Copy the drawing of the stamp from the store to base.*; False when the store does not have it."""
+def _alias(key: str, olds: list[str]) -> None:
+    """When the store has no entry for the stamp `key`, give it a copy (a clone on macOS) of the entry of the first
+    of the stamps `olds` that has one: the same drawing under the stamp of an older mhb (_old_stamps). So a new stamp
+    formula draws no figure again. A failure to write is no fault: the figure is drawn."""
+    d = os.path.join(store_dir(), key[:2], key)
+    if os.path.isdir(d):
+        return
+    for o in olds:
+        src = os.path.join(store_dir(), o[:2], o)
+        if not os.path.isdir(src):
+            continue
+        try:
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            tmp = tempfile.mkdtemp(prefix=".new-", dir=os.path.dirname(d))
+            for e in os.listdir(src):
+                copy(os.path.join(src, e), os.path.join(tmp, e))
+            os.rename(tmp, d)
+        except OSError:      # another process wrote it first, or no room
+            shutil.rmtree(locals().get("tmp", ""), ignore_errors=True)
+        return
+
+
+def from_store(base: str, key: str, olds: list[str] | None = None) -> bool:
+    """Copy the drawing of the stamp from the store to base.*; False when the store does not have it. `olds` gives
+    the stamps of the figure under an older mhb with the same drawings (_old_stamps); the store entry of one of them
+    serves when the stamp has none."""
+    if olds:
+        _alias(key, olds)
     d = os.path.join(store_dir(), key[:2], key)
     files = [e for e in FIG_EXTS if os.path.exists(os.path.join(d, "fig" + e))]
     if not any(e in files for e in (".pdf", ".png")):
@@ -268,19 +294,24 @@ def legacy_hash(p: Program) -> str:
     return source_hash(p, every=True)
 
 
-_LIBRARY: list[str] = []
+FIGLIB_DRAWING = 1
+"""The version of the drawings of mhb.figlib, in the stamp of each figure that uses it. Raise it by one when a change
+of figlib changes a drawing that exists (a new default, a new style or font, a fix of a mark). A change that only adds
+(a new function, or an option that is off by default) keeps it, and no figure is drawn again. Before mhb 0.2.47 the
+stamp had the sha256 of the source of figlib, so each new feature drew all the figures that use figlib again (9558 of
+10033 programs of the handbook with 0.2.46)."""
+
+OLD_LIBRARIES = {
+    # the figlib part of the stamp of an older mhb (the sha256 of the source of figlib) and the FIGLIB_DRAWING of its
+    # drawings: a store entry under that stamp is the drawing of this mhb too while the numbers agree (_alias)
+    "a54bfaf678385bceb9332b92c3de45b5484b0029382766fe058b59ca768ca97c": 1,     # mhb 0.2.43 to 0.2.45
+    "4b0b7acbc2328a21336175436e5994c59a643e2490590065c48c0b91e279b73a": 1,     # mhb 0.2.46
+}
 
 
 def _library() -> str:
-    """The sha256 of the source of mhb.figlib (read once in a process)."""
-    if _LIBRARY:
-        return _LIBRARY[0]
-    h = hashlib.sha256()
-    d = os.path.join(os.path.dirname(__file__), "figlib")
-    for f in sorted(glob.glob(os.path.join(d, "*.py"))):
-        h.update(os.path.basename(f).encode() + b"\0" + open(f, "rb").read())
-    _LIBRARY.append(h.hexdigest())
-    return _LIBRARY[0]
+    """The figlib part of the stamp."""
+    return f"figlib drawing {FIGLIB_DRAWING}"
 
 
 def uses_figlib(p: Program) -> bool:
@@ -310,11 +341,11 @@ def renderer() -> str:
     return _RENDERER[0]
 
 
-def stamp(p: Program) -> str:
-    """What the cached drawing is from: the program and its helpers, its name, the preamble of the volume, the source
-    of mhb.figlib when the program uses it, and the versions of tectonic and matplotlib. A change of any of them
-    draws the figure again. The files of figs/<code>/data/ are in the stamp too; for data elsewhere, `mhb figs
-    --force` draws again."""
+def stamp(p: Program, library: str = "") -> str:
+    """What the cached drawing is from: the program and its helpers, its name, the preamble of the volume, the version
+    of the drawings of mhb.figlib (FIGLIB_DRAWING) when the program uses it, and the versions of tectonic and
+    matplotlib. A change of any of them draws the figure again. The files of figs/<code>/data/ are in the stamp too;
+    for data elsewhere, `mhb figs --force` draws again. `library` is the figlib part of an older mhb (_old_stamps)."""
     h = hashlib.sha256(source_hash(p).encode())
     h.update(renderer().encode())
     for f in sorted(glob.glob(os.path.join(p.folder, "data", "**", "*"), recursive=True)):
@@ -323,8 +354,17 @@ def stamp(p: Program) -> str:
     h.update(p.name.encode())
     h.update(preamble(p.code).encode())
     if uses_figlib(p):
-        h.update(_library().encode())
+        h.update((library or _library()).encode())
     return h.hexdigest()
+
+
+def _old_stamps(p: Program, side: str = "") -> list[str]:
+    """The stamps of the figure (of its picture for the sidecar `side`) under the figlib part of an older mhb whose
+    drawings are those of this mhb (OLD_LIBRARIES)."""
+    if not uses_figlib(p):
+        return []
+    libs = [k for k, v in OLD_LIBRARIES.items() if v == FIGLIB_DRAWING]
+    return [lang_stamp(p, side, k) if side else stamp(p, k) for k in libs]
 
 
 def current(root: str, p: Program) -> bool:
@@ -873,7 +913,7 @@ def run_volume(root: str, code: str, only: str = "", jobs: int = JOBS, force: bo
             COUNTS["reused"] += 1
             to_store(base, stamp(p))          # a cache of an older mhb fills the store
             continue
-        if not force and from_store(base, stamp(p)):
+        if not force and from_store(base, stamp(p), _old_stamps(p)):
             _done(root, p, used, alts, loaded)
             COUNTS["reused"] += 1
             continue
@@ -931,9 +971,9 @@ def picture_langs(root: str) -> list[str]:
             and os.path.isdir(os.path.join(root, "i18n", x.folder, "figs"))]
 
 
-def lang_stamp(p: Program, side: str) -> str:
+def lang_stamp(p: Program, side: str, library: str = "") -> str:
     """What a translated picture is from: what the English one is from, and its sidecar. The map `alt:` of the
-    sidecar is not in it: a new alt changes the record of the picture, not its drawing."""
+    sidecar is not in it: a new alt changes the record of the picture, not its drawing. `library` as for stamp()."""
     from .figlib import i18n
 
     data = open(side, "rb").read()
@@ -942,7 +982,7 @@ def lang_stamp(p: Program, side: str) -> str:
         if isinstance(whole.get("alt"), dict):
             rest = {k: v for k, v in whole.items() if k != "alt"}
             data = json.dumps(rest, sort_keys=True, ensure_ascii=False).encode()
-    return hashlib.sha256((stamp(p) + "\0").encode() + data).hexdigest()
+    return hashlib.sha256((stamp(p, library) + "\0").encode() + data).hexdigest()
 
 
 def lang_draws(side: str) -> bool:
@@ -989,7 +1029,7 @@ def run_lang(root: str, lang: str, code: str = "all", only: str = "", jobs: int 
             COUNTS["reused"] += 1
             to_store(base, h)
             continue
-        if not force and from_store(base, h):
+        if not force and from_store(base, h, _old_stamps(p, side)):
             open(base + ".hash", "w").write(h)
             COUNTS["reused"] += 1
             continue

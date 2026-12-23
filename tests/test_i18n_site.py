@@ -212,6 +212,39 @@ def test_figs_draws_the_vietnamese_pictures(copy, capsys):
     assert not os.path.exists(vi) and not os.path.exists(shown)               # its sidecar went away
 
 
+@pytest.mark.skipif(not TOOLS, reason="needs pandoc and tectonic")
+def test_a_new_stamp_takes_the_drawings_of_an_older_mhb_from_the_store(copy, monkeypatch):
+    """The stamp of a figure that uses figlib has the version of the drawings (FIGLIB_DRAWING), and no more the sha256
+    of the source of figlib, which changed with each new feature (0.2.46 drew 9558 figures of the handbook again).
+    The store entries under the stamps of an older mhb with the same drawings (OLD_LIBRARIES) serve the new stamps,
+    so the new formula draws no figure again, in English or in Vietnamese. A raise of FIGLIB_DRAWING draws them."""
+    prog = os.path.join(copy, "figs", "Z0", "z0-pairs.py")
+    text = open(prog, encoding="utf-8").read()
+    open(prog, "w", encoding="utf-8").write("from mhb import figlib  # noqa: F401\n" + text)
+    assert figs.run(copy, "Z0")[1] == [] and figs.run(copy, "Z0", lang="vi")[1] == []
+    p = next(p for p in figs.programs(copy, "Z0") if p.name == "z0-pairs")
+    side = os.path.join(copy, SIDE)
+    assert figs.uses_figlib(p)
+
+    def entry(k):
+        return os.path.join(figs.store_dir(), k[:2], k)
+
+    monkeypatch.setattr(figs, "OLD_LIBRARIES", {"old figlib": figs.FIGLIB_DRAWING})
+    news = [figs.stamp(p), figs.lang_stamp(p, side)]
+    olds = [figs.stamp(p, "old figlib"), figs.lang_stamp(p, side, "old figlib")]
+    assert figs._old_stamps(p) == olds[:1] and figs._old_stamps(p, side) == olds[1:]
+    for new, old in zip(news, olds):            # the store of an older mhb: the entries under the old stamps only
+        os.makedirs(os.path.dirname(entry(old)), exist_ok=True)
+        os.rename(entry(new), entry(old))
+    shutil.rmtree(os.path.join(copy, ".cache"))
+    assert figs.run(copy, "Z0", only="z0-pairs") == (0, [])
+    assert figs.run(copy, "Z0", only="z0-pairs", lang="vi") == (0, [])
+    assert all(os.path.isdir(entry(k)) for k in news)
+    monkeypatch.setattr(figs, "FIGLIB_DRAWING", 2)                            # a change of the drawings
+    assert figs.run(copy, "Z0", only="z0-pairs") == (1, [])
+    assert figs.run(copy, "Z0", only="z0-pairs", lang="vi") == (1, [])
+
+
 # ---------------------------------------------------------------------------------------------- works cited
 def test_the_languages_whose_pictures_figs_draws(copy):
     assert figs.picture_langs(copy) == ["vi"]                                   # active, with i18n/vi/figs/
