@@ -13,8 +13,6 @@ import glob
 import os
 import re
 
-import yaml
-
 from . import yamlio
 
 WHY = re.compile(r"^\*\*Why read it\.\*\*\s*(.+)$")
