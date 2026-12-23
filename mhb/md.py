@@ -324,6 +324,28 @@ def table_bars(ln: str) -> list[tuple[int, str]]:
             if not m.group(0).startswith("$$") and _BAR.search(m.group(0))]
 
 
+# TeX that a row of a table prints as it is outside $...$ and code: a command (\alpha), a group after ^ or _ (x^{2},
+# a_{ij}), a power (x^2) and a subscript of one letter (F_p)
+_RAW_TEX = re.compile(r"\\[a-zA-Z]{2,}|[A-Za-z0-9)\]][_^]\{|[A-Za-z0-9)\]]\^[A-Za-z0-9]"
+                      r"|(?<![A-Za-z0-9])[A-Za-z]_[A-Za-z0-9](?![A-Za-z0-9])")
+
+
+def table_tex(ln: str) -> tuple[int, str] | None:
+    """(index, text) of the first TeX of a row of a pipe table outside inline math and code, or None. The search
+    reads the line with its math and its code taken out."""
+    if not ln.lstrip().startswith("|"):
+        return None
+    keep = []           # the indices of ln that are not in code or in math
+    last = 0
+    masked = _CODE.sub(lambda m: "\0" * len(m.group(0)), ln)
+    for m in _MATH.finditer(masked):
+        keep += [k for k in range(last, m.start()) if masked[k] != "\0"]
+        last = m.end()
+    keep += [k for k in range(last, len(ln)) if masked[k] != "\0"]
+    m = _RAW_TEX.search("".join(ln[k] for k in keep))
+    return (keep[m.start()], m.group(0)) if m else None
+
+
 def unbar(tex: str) -> str:
     """The TeX with its bare bars written as commands: in pairs \\lvert ... \\rvert, one bar alone \\mid."""
     bars = list(_BAR.finditer(tex))
@@ -1020,6 +1042,18 @@ class Converter:
             self.fault(i, "S004", "images are not allowed: draw a figure with a figure program")
         self._dollars(ln, i)
         self._table_bars(ln, i)
+        self._table_tex(ln, i)
+
+    def _table_tex(self, ln: str, i: int):
+        """S013: TeX in a row of a pipe table outside $...$ and code. The reader, the EPUB and the PDF print it as it
+        is, with its backslash, caret or underscore."""
+        if self.collect:
+            return
+        got = table_tex(ln)
+        if got:
+            k, tex = got
+            self.fault(i, "S013", f"the table row shows the TeX {tex} as it is, outside $...$",
+                       "put the mathematics of the cell in $...$, or write it in words", col=k + 1)
 
     def _table_bars(self, ln: str, i: int):
         """S011: a bare bar | in the inline math of a row of a pipe table. Pandoc and mhb read the math as one piece,

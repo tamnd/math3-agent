@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb check`: the fault S013, TeX in a row of a pipe table outside `$...$` and code: a command such as `\alpha`, a power `x^2`, a group `x^{n}` or `a_{ij}`, or a subscript of one letter `F_p`. The reader, the EPUB and the PDF print it as it is. No page and no key changes.
+
 ### Changed
 
 - The reader: in a chapter with a page for each section, the sections in the order of reading, and the exercises as the last of them, share pages of up to `MHB_JOIN_KB` kilobytes of HTML (600 by default, the HTML before KaTeX; 0 gives each section its own page, as before). The opening of the chapter keeps its page. Each section keeps its heading, its anchor and each id in it; a joined page lists its sections at its top ("On this page"), and the contents of the volume and the list of the chapter link each section at its anchor. The site has fewer static files (Cloudflare Workers Free takes 20,000). The figures and the books keep their keys.

@@ -61,6 +61,8 @@ RULES = (
          "the cell: write `\\lvert` and `\\rvert`, or `\\mid`"),
     Rule("S012", FAULT, "Each fenced code block prints as code: a fence that ends a block has nothing after it, and "
          "no code block is inside display math or a figure"),
+    Rule("S013", FAULT, "No TeX in a row of a pipe table outside `$...$` and code (a command, `x^2`, `x^{n}`, "
+         "`F_p`), which the page prints as it is"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

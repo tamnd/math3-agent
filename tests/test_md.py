@@ -518,6 +518,31 @@ def test_a_bar_in_the_math_of_a_table_row_is_a_fault(handbook):
     assert "write $A\\lvert z\\rvert^2 = B$" in got[0].hint
 
 
+# ------------------------------------------------------------------ TeX in a table row outside $...$ (S013)
+@pytest.mark.parametrize("row, got", [
+    ("| $x$ | the angle \\alpha of the lines |", (18, "\\alpha")),
+    ("| $F$ | the field F_p of p elements |", (18, "F_p")),
+    ("| $E$ | the curve y^2 = x^3 - x |", (18, "y^2")),
+    ("| $N$ | the count N_{n} of points |", (18, "N_{")),
+    ("| $\\alpha$ | the angle $x_1$, `a_b` and `\\alpha` in code, the snake_case word |", None),
+    ("| $a$ | b |", None),
+    ("The field F_p in a paragraph is not a row.", None),
+])
+def test_tex_in_a_table_row(row, got):
+    from mhb.md import table_tex
+    assert table_tex(row) == got
+
+
+def test_tex_in_a_table_row_is_a_fault(handbook):
+    """S013 is a fault in a row of a table; display math and a paragraph are right."""
+    body = ("| Symbol | Meaning |\n| :--- | :--- |\n| $E$ | the curve y^2 = x^3 - x |\n| $F$ | the field $F_p$ |\n\n"
+            "$$\n| x |^2\n$$\n\nIn a paragraph F_p is not checked.")
+    root = handbook({PAIRS: page("Pairs", body)})
+    got = [d for d in check(Book(root)) if d.code == "S013"]
+    assert [(d.level, d.line, d.col) for d in got] == [("fault", 7, 19)]
+    assert "y^2" in got[0].message
+
+
 # ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)
 @pytest.mark.parametrize("text, col", [
     ("Ta gọi [độ dài]{.idx sub=“của vectơ”} của nó", 26),
