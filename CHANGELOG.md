@@ -4,6 +4,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- `mhb check` runs the work of each volume in a pool of processes: the converter and the checks of a volume, the dry run of the reader with KaTeX (P001, P003) in English and in each language, and the terms and the figure programs of a translation (I006). `--jobs N` (or `MHB_CHECK_JOBS`) sets the count, the default is 6 and never more than the cores, and `--jobs 1` checks one volume after another as before. Each process is a fork of the check after the first pass, and the check adds the results and the printed lines in the order of the volumes, so the diagnostics and the messages do not change. Where the system has no fork, the check uses one process. TIMES_PLACEHOLDER
+- The labels of the figures that `mhb check --lang` keeps (check_store()/figlabels/) have a key from the code that runs the figure programs (mhb/figs.py, mhb/figlib/ and the modules they import), and not from all of mhb. Before, each new mhb ran every figure program of every volume again in the first check of each language: about 4 hours of the vi check of the handbook on server4.
+- Two processes of a check that render formulas with KaTeX keep the formulas that the other one rendered in the store (texcheck.py).
+- `scripts/precheck.py` stops with "precheck: FAULT S003, a concept is defined twice (keep the one that is on main)" when two files of concepts/ define one id, also against the files of origin/main, and with a fault for an entry of notation/registry.yaml whose LaTeX holds its own macro. In a sparse checkout it leaves out the S003 of a symbol whose volume is only not checked out.
+- site/hourly/com.math3.hourly-release.plist.in runs the hourly release at Nice 0 and without LowPriorityIO, so the release gets the cores when the Mac has work beside it.
+
 ## [0.2.46] - 2026-12-23
 
 ### Added

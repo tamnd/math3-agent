@@ -16,8 +16,8 @@ MHB_KATEX=need, as `mhb release` and `mhb publish` set it, no KaTeX is a fault: 
 
 from __future__ import annotations
 
-import dataclasses
 import contextlib
+import dataclasses
 import hashlib
 import html
 import json
