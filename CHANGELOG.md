@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.48] - 2026-12-24
+
+The figures and the books of 0.2.46 and 0.2.46.1 keep their keys: with the pages of v0.1.50 this release finds the drawing of each figure in the store and gives each book the input key of 0.2.46. It also has the changes of the site of 0.2.46.1 (below), which 0.2.47 did not have.
+
 ### Fixed
 
 - `mhb check`: a process of the pool that a signal or a crash ends (a library on macOS can stop a fork of a process that has threads) no longer stops the check. Its volume and the volumes after it run in the check itself, one after another, with the same diagnostics and the same output, and a note on stderr says so.
@@ -32,6 +36,18 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The dry run of the reader (P001) takes the hash of the Markdown of a volume that the check made before, and does not convert the volume a second time for its key.
 - site/hourly/com.math3.hourly-release.plist.in runs the hourly release at Nice 0 and without LowPriorityIO, so the release gets the cores when the Mac has work beside it.
 - The tools of a book build (pandoc, tectonic) run at `nice -n $MHB_NICE`, 10 when it is not set, and with no nice for 0. `mhb publish` sets `MHB_NICE=0`, so the builds of a release run at the priority of the release. On 2026-12-23 the release at nice 10 on a loaded Mac got almost no CPU: in the figure phase its 10 workers had 7 to 17 s of CPU each in 13 minutes, while three helpers at nice 0 drew the 230 figures of S16 in 188 s.
+
+## [0.2.46.1] - 2026-12-23
+
+A patch of 0.2.46 for the site, so that the reader stays under the 20,000 files that Cloudflare takes for the static files of a site. The site of v0.1.50 had 19,715 files.
+
+### Changed
+
+- The web reader puts some parts of a volume on one page. How to use the book, the test "Are you ready?", the answers to the test and where next are on the page of the first of them, and the appendix Index is on the page of the appendix Notation, at `#index`. Each part keeps its anchor, and its heading is one level lower. The contents of the volume list each part at its place with a link to its anchor, the links of the pages go to the anchor, the pager goes over the parts, and the links to the same page in the other languages give the new URL. The `_redirects` of the site sends the old URL of each part to its anchor, with one static rule for each URL. A group with more than 700,000 bytes of HTML keeps a page for each part, and a translated reader takes the choice of English, so the URLs are the same in each language. With the pages of v0.1.50 the reader has 444 files fewer for the guide and 152 fewer for the appendices, and `_redirects` has 596 static rules.
+- The build stops when `_redirects` would have more than 1,900 static rules (Cloudflare takes 2,000) or more than 100 dynamic rules, and `mhb site pages` prints the count of the static rules.
+- A translated reader links the English `cover.svg` of a volume when the picture is the same, and only the comment at its top is different. In v0.1.50 that was 88 of the 89 Vietnamese covers.
+
+The figures, the books and their keys do not change: mhb/cover.py and the strings are as in 0.2.46.
 
 ## [0.2.46] - 2026-12-23
 
