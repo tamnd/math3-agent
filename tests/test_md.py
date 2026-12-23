@@ -291,7 +291,7 @@ def test_the_lean_box(handbook):
 
 
 @pytest.mark.parametrize("doc, why", [
-    ("The check.\n\nIn Lean: `c T`. Partial: the step to `Category` is left out.", "the step to `Category` is left out."),
+    ("The check.\n\nIn Lean: `c T`. Partial: the step to `C` is left out.", "the step to `C` is left out."),
     ("Partial: part 2\n  is left out.\n\nMore text.", "part 2 is left out."),
     ("The whole statement.", None),
     ("Non-Partial: no.", None),
