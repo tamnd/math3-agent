@@ -729,7 +729,7 @@ def test_the_pieces_of_a_chapter():
         part = reader.Part(f"sec-{slug}", "section", slug, html="x" * n)
         return reader.Page(f"/read/a1/ch/{slug}/", "section", [part])
     pages = [pg("a", 300), pg("b", 300), pg("c", 100), pg("d", 700), pg("exercises", 50)]
-    assert reader.pieces_of(pages, 600) == [["a", "b"], ["c"], ["d"], ["exercises"]]
+    assert reader.pieces_of(pages, 600) == [["a"], ["b", "c"], ["d"], ["exercises"]]     # 4 pages, the most even
     assert reader.pieces_of(pages, 0) == [["a"], ["b"], ["c"], ["d"], ["exercises"]]
     assert reader.pieces_of(pages, 10_000) == [["a", "b", "c", "d", "exercises"]]
     relocated = []
@@ -741,6 +741,33 @@ def test_the_pieces_of_a_chapter():
                                                       "exercises": "c/#sec-exercises"}}
 
 
+def test_the_pages_of_a_chapter_are_cut_evenly():
+    """The fewest pages, and of those the most even cut: not a full page and a last page with little on it."""
+    from mhb import reader
+
+    def pg(slug, n):
+        return reader.Page(f"/read/a1/ch/{slug}/", "section", [reader.Part(f"sec-{slug}", "section", slug,
+                                                                          html="x" * n)])
+    pages = [pg("a", 150), pg("b", 140), pg("c", 10)]
+    assert reader.pieces_of(pages, 300) == [["a"], ["b", "c"]]
+    pages = [pg(x, 100) for x in "abcd"]
+    assert reader.pieces_of(pages, 300) == [["a", "b"], ["c", "d"]]
+    assert reader.pieces_of([pg("a", 500), pg("b", 50)], 300) == [["a"], ["b"]]      # a large section alone
+
+
+def test_the_weight_of_a_page_counts_its_figures_in_the_page(tmp_path, monkeypatch):
+    """A figure that goes in the page counts with its bytes; a larger one is a file and counts as its <img>."""
+    from mhb import reader
+    small, large = tmp_path / "small.svg", tmp_path / "large.svg"
+    small.write_text("<svg>" + "x" * 995 + "</svg>")
+    large.write_text("<svg>" + "x" * 5000 + "</svg>")
+    monkeypatch.setenv("MHB_INLINE_FIG_MAX", "2000")
+    monkeypatch.setattr(reader, "figure_file", lambda book, v, name, variant="": str(tmp_path / f"{name}.svg"))
+    html = '<p>x</p><img src="a" data-fig="small" alt=""><img src="b" data-fig="large" alt="">'
+    page = reader.Page("/read/a1/ch/a/", "section", [reader.Part("sec-a", "section", "a", html=html)])
+    assert reader.page_weight(None, None)(page) == len(html) + 1006
+
+
 def test_the_list_of_a_page_is_not_in_its_description():
     from mhb import reader
     nav = '<nav class="in-chapter on-page" aria-label="On this page"><p class="label">On this page</p></nav>'
@@ -750,7 +777,7 @@ def test_the_list_of_a_page_is_not_in_its_description():
 def test_join_kb_reads_the_environment(monkeypatch):
     from mhb import reader
     monkeypatch.delenv("MHB_JOIN_KB", raising=False)
-    assert reader.join_most() == 600_000
+    assert reader.join_most() == 300_000
     monkeypatch.setenv("MHB_JOIN_KB", "0")
     assert reader.join_most() == 0
     monkeypatch.setenv("MHB_JOIN_KB", "big")

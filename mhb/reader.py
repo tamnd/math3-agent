@@ -777,6 +777,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     relocated: list[tuple[str, str]] = []
     cut: dict[int, list[list[str]]] = {}
     most = join_most()
+    weight = page_weight(book, v)
     joined = dict(joins or {})
     lead: dict[str, list[Part]] = {}            # the first part of a joined group: the group
     later: dict[str, list[Part]] = {}           # each other part of a joined group: the group
@@ -832,7 +833,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         chapter_pages[0].split = True
         groups = (pieces or {}).get(ch.num)
         if groups is None:
-            groups = pieces_of(chapter_pages[1:], most)
+            groups = pieces_of(chapter_pages[1:], most, weight)
         chapter_pages[1:] = join_pages(chapter_pages[1:], groups, relocated)
         cut[ch.num] = [[x.slug for x in headed(pg)] for pg in chapter_pages[1:]]
         pages += chapter_pages
@@ -964,19 +965,21 @@ def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
 
 
 # The sections of a chapter that has a page for each section share pages: the sections in the order of reading, and
-# the exercises as the last of them, go on one page while their HTML is MHB_JOIN_KB kilobytes or less (the HTML of
-# the parts before KaTeX and the template). The opening of the chapter keeps its own page. Each section keeps its
+# the exercises as the last of them, go on pages of MHB_JOIN_KB kilobytes or less: the page as written, with the
+# figures that go in the page, before KaTeX and the template (page_weight()). A chapter gets the fewest pages, cut
+# as evenly as it can be (pieces_of()). The English reader chooses, and a translated reader has the same pages. The
+# opening of the chapter keeps its own page. Each section keeps its
 # heading and its anchor, the page lists its sections at its top ("On this page"), and the contents of the volume and
 # the list of the chapter link each section at its anchor. The old URL of each section after the first on its page
 # goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the site sends
 # the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each cost a
 # static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
-JOIN_KB = 600
+JOIN_KB = 300         # the phone of a learner first: a page near the larger pages of one section
 
 
 def join_most() -> int:
-    """The most bytes of HTML of the sections on one page (MHB_JOIN_KB, in kilobytes of 1,000 bytes); 0 for a page
-    for each section."""
+    """The most bytes of the sections on one page as written (MHB_JOIN_KB, in kilobytes of 1,000 bytes); 0 for a
+    page for each section."""
     raw = os.environ.get("MHB_JOIN_KB", "").strip()
     try:
         return max(0, int(raw)) * 1000 if raw else JOIN_KB * 1000
@@ -989,20 +992,65 @@ def headed(pg: Page) -> list[Part]:
     return [x for x in pg.parts if x.kind != "works"]
 
 
-def pieces_of(pages: list[Page], most: int) -> list[list[str]]:
-    """The slugs of the sections on each page: a page takes the next section while the HTML of its parts stays at
-    `most` bytes or less (each section alone when `most` is 0)."""
-    out: list[list[str]] = []
-    size = 0
-    for pg in pages:
-        n = sum(len(x.html) for x in pg.parts)
-        if out and most and size + n <= most:
-            out[-1].append(pg.parts[0].slug)
+_FIG_REF = re.compile(r'<img [^>]*data-fig="([^"]+)"')
+
+
+def page_weight(book, v: Volume) -> Callable[[Page], int]:
+    """The bytes of a page as written, before KaTeX and the template: the HTML of its parts and each figure that goes
+    in the page (an SVG of inline_max() bytes or less; a larger one or a PNG is a file, and the page has its <img>)."""
+    limit = inline_max()
+    sizes: dict[str, int] = {}
+
+    def fig(name: str) -> int:
+        if name not in sizes:
+            path = figure_file(book, v, name)
+            n = os.path.getsize(path) if path and path.endswith(".svg") else 0
+            sizes[name] = n if n <= limit else 0
+        return sizes[name]
+
+    return lambda pg: sum(len(x.html) + sum(fig(n) for n in _FIG_REF.findall(x.html)) for x in pg.parts)
+
+
+def pieces_of(pages: list[Page], most: int, weight: Callable[[Page], int] | None = None) -> list[list[str]]:
+    """The slugs of the sections on each page, in the order of reading: the fewest pages of `most` bytes or less
+    each (a section larger than that alone), cut as evenly as they can be (the least sum of the squares of their
+    sizes), and each section alone when `most` is 0. `weight` gives the bytes of a page (page_weight()); without it,
+    the HTML of its parts."""
+    slugs = [pg.parts[0].slug for pg in pages]
+    if not most or not pages:
+        return [[x] for x in slugs]
+    w = [weight(pg) if weight else sum(len(x.html) for x in pg.parts) for pg in pages]
+    k, size = 0, None           # the fewest pages: each page takes the next section while it fits
+    for n in w:
+        if size is not None and size + n <= most:
             size += n
         else:
-            out.append([pg.parts[0].slug])
-            size = n
-    return out
+            k, size = k + 1, n
+    at = [0]
+    for n in w:
+        at.append(at[-1] + n)
+    cnt = len(w)
+    # cost[j][i]: the least sum of squares of the first i sections on j pages; back[j][i]: where the last page starts
+    inf = float("inf")
+    cost = [[inf] * (cnt + 1) for _ in range(k + 1)]
+    back = [[0] * (cnt + 1) for _ in range(k + 1)]
+    cost[0][0] = 0
+    for j in range(1, k + 1):
+        for i in range(j, cnt + 1):
+            for b in range(j - 1, i):
+                size = at[i] - at[b]
+                if (size > most and i - b > 1) or cost[j - 1][b] == inf:
+                    continue
+                c = cost[j - 1][b] + size * size
+                if c < cost[j][i]:
+                    cost[j][i], back[j][i] = c, b
+    out: list[list[str]] = []
+    i = cnt
+    for j in range(k, 0, -1):
+        b = back[j][i]
+        out.append(slugs[b:i])
+        i = b
+    return out[::-1]
 
 
 def join_pages(pages: list[Page], groups: list[list[str]], relocated: list[tuple[str, str]]) -> list[Page]:
