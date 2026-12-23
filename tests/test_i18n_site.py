@@ -233,7 +233,7 @@ def test_a_new_stamp_takes_the_drawings_of_an_older_mhb_from_the_store(copy, mon
     news = [figs.stamp(p), figs.lang_stamp(p, side)]
     olds = [figs.stamp(p, "old figlib"), figs.lang_stamp(p, side, "old figlib")]
     assert figs._old_stamps(p) == olds[:1] and figs._old_stamps(p, side) == olds[1:]
-    for new, old in zip(news, olds):            # the store of an older mhb: the entries under the old stamps only
+    for new, old in zip(news, olds, strict=True):       # the store of an older mhb: entries under the old stamps
         os.makedirs(os.path.dirname(entry(old)), exist_ok=True)
         os.rename(entry(new), entry(old))
     shutil.rmtree(os.path.join(copy, ".cache"))
