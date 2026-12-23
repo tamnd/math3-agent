@@ -704,3 +704,102 @@ def test_the_epub_says_the_formulas_of_a_caption_as_plain_text():
     assert re.search(r'<img src="a.svg" [^>]*alt="The map z ↦ z³ on \|z\|=1, with 2π/3, a ≠ b and “x” &amp; co."', html)
     assert "<math" in html and "alt-math" not in html
     assert re.search(r'<img src="b.svg" [^>]*alt="Dots"', html)
+
+
+# ---------------------------------------------------------------------------------------------- the guide of a volume
+GUIDE_FILES = {
+    "00-front/01-z0-how-to-use.md": "How to use this book",
+    "00-front/02-z0-are-you-ready.md": "Are you ready?",
+    "99-back/01-z0-answers.md": "Answers to the test",
+    "99-back/02-z0-milestone-answers.md": "Answers to the milestone check",
+    "99-back/where-next.md": "Where next",
+}
+
+
+def _rules(text: str) -> list[tuple[re.Pattern, str]]:
+    """The rules of _redirects as the host reads them (the asset worker of Cloudflare, workers-shared): a placeholder
+    :name is one part of a path, up to the next slash, and a static rule after a dynamic one counts as dynamic."""
+    out, dynamic = [], False
+    for ln in text.splitlines():
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        old, new, status = ln.split()
+        assert status == "301"
+        has = bool(re.search(r":[A-Za-z]\w*|\*", old))
+        assert has or not dynamic, f"a static rule after a dynamic one: {ln}"
+        dynamic = dynamic or has
+        rx = re.sub(r":([A-Za-z]\w*)", r"(?P<\1>[^/]+)", re.escape(old).replace(r"\:", ":"))
+        out.append((re.compile(f"^{rx}$"), new))
+    return out
+
+
+def _to(rules, path: str) -> str | None:
+    for rx, new in rules:
+        m = rx.match(path)
+        if m:
+            for k, val in m.groupdict().items():
+                new = new.replace(f":{k}", val)
+            return new
+    return None
+
+
+def test_the_files_of_the_guide_share_one_page(copy, tmp_path):
+    """How to use the book, the test, its answers and where next are on the page of the first of them, in each
+    language; the contents list each at its place, the pager skips them, and the old URLs go to their anchors."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    vol = os.path.join(copy, "content", "Z0-even-and-odd")
+    for rel, title in GUIDE_FILES.items():
+        body = f"## Part of {title.lower()}\n\nThe text of {title.lower()}."
+        if rel.endswith("01-z0-answers.md"):
+            body += " These are the answers to @sec:z0-are-you-ready."
+        write(copy, os.path.join(vol, rel), f"---\ntitle: {title}\n---\n\n{body}\n")
+    site = _site(copy, tmp_path)
+    for prefix in ("/read/", "/vi/read/"):
+        read = site / prefix.strip("/")
+        names = sorted(p.parent.relative_to(read).as_posix() for p in (read / "z0").rglob("index.html"))
+        assert "z0/z0-how-to-use" in names and "z0/z0-milestone-answers" in names and "z0/preface" in names
+        assert not {"z0/z0-are-you-ready", "z0/z0-answers", "z0/where-next"} & set(names)
+        p = (read / "z0" / "z0-how-to-use" / "index.html").read_text(encoding="utf-8")
+        main_ = p[p.index("<main"):p.index("</main>")]
+        # one h1, and each other file is an h2 with its anchor, in the order of the volume
+        assert len(re.findall(r"<h1\b", main_)) == 1
+        at = [main_.index(f'id="{i}"') for i in ("sec-z0-how-to-use", "sec-z0-are-you-ready", "sec-z0-answers",
+                                                  "sec-where-next")]
+        assert at == sorted(at)
+        assert re.search(r'<h2[^>]* id="sec-z0-are-you-ready"', main_) and re.search(r'<h3[^>]*>Part of are you', main_)
+        assert 'href="#sec-z0-are-you-ready"' in main_              # the link of the answers stays on the page
+        ids = re.findall(r'\sid="([^"]+)"', main_)
+        assert len(ids) == len(set(ids))
+        # the contents of the volume: each file at its place, the moved ones with the link to their anchor
+        vp = (read / "z0" / "index.html").read_text(encoding="utf-8")
+        toc = vp[vp.index('class="toc-list"'):vp.index("</main>")]
+        hrefs = [h for h in re.findall(r'href="([^"]+)"', toc) if "/z0/" in h]
+        u = f"{prefix}z0/"
+        want = [f"{u}z0-how-to-use/", f"{u}z0-how-to-use/#sec-z0-are-you-ready", f"{u}preface/", f"{u}parity/",
+                f"{u}odd-sums/", f"{u}z0-how-to-use/#sec-z0-answers", f"{u}z0-milestone-answers/",
+                f"{u}table-of-squares/", f"{u}z0-how-to-use/#sec-where-next"]
+        assert [h for h in hrefs if h in want] == want
+        # the pager: the volume page, then the guide, then the preface; the last chapter, then the milestone answers
+        assert re.search(rf'class="next" rel="next" href="{u}z0-how-to-use/"', vp)
+        assert re.search(rf'class="next" rel="next" href="{u}preface/"', p)
+        last = (read / "z0" / "odd-sums" / "index.html").read_text(encoding="utf-8")
+        assert re.search(rf'class="next" rel="next" href="{u}z0-milestone-answers/"', last)
+        # the same page in the other language
+        other = "/vi/read/" if prefix == "/read/" else "/read/"
+        assert f'hreflang="{"vi" if other == "/vi/read/" else "en"}" href="https://math3.tamnd.com{other}' \
+               f'z0/z0-how-to-use/"' in p
+    # the old URLs go to the anchors; no page that exists is behind a rule
+    text = (site / "_redirects").read_text(encoding="utf-8")
+    rules = _rules(text)
+    for prefix in ("/read/", "/vi/read/"):
+        u = f"{prefix}z0/"
+        assert _to(rules, f"{u}z0-are-you-ready/") == f"{u}z0-how-to-use/#sec-z0-are-you-ready"
+        assert _to(rules, f"{u}z0-answers/") == f"{u}z0-how-to-use/#sec-z0-answers"
+        assert _to(rules, f"{u}where-next/") == f"{u}z0-how-to-use/#sec-where-next"
+        assert _to(rules, f"{u}parity/summary/") == f"{u}parity/#summary"
+        read = site / prefix.strip("/")
+        for f in read.rglob("index.html"):
+            rel = f.parent.relative_to(read).as_posix()
+            assert _to(rules, prefix if rel == "." else f"{prefix}{rel}/") is None, rel
+    assert len([r for r in text.splitlines() if r.startswith("/") and ":" not in r.split()[0]]) == 6

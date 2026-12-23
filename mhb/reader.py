@@ -17,7 +17,8 @@ The pages, under <out>/ (default <site>/site/read/):
     <code>/<chapter>/index.html      a chapter: its opening text and its sections (or the whole chapter)
     <code>/<chapter>/<section>/      a section; exercises/ for the exercises of the chapter (the notes and the
                                      summary are at the end of the chapter page, #notes and #summary)
-    <code>/<front or back file>/     the front and back matter
+    <code>/<front or back file>/     the front and back matter; the files of GUIDE (how to use the book, the test
+                                     "Are you ready?", its answers, where next) are on the page of the first of them
     <code>/notation/, <code>/index/  the appendices Notation and Index
     <code>/figs/<name>.svg           the figures, with the hue of the shelf in the blue of the site (a raster
                                      figure is <name>.png, with its own colours)
@@ -333,6 +334,9 @@ class Web:
     splits: dict[int, bool] = dataclasses.field(default_factory=dict)   # a chapter on one page, by its number
     shared: list[str] = dataclasses.field(default_factory=list)   # the figures that link the English file
     inline: list[str] = dataclasses.field(default_factory=list)   # the figures that are <svg> in the page
+    # the contents of the volume in the order of reading: a page, or (part, page) for a part on the page of another
+    rows: list = dataclasses.field(default_factory=list)
+    moved: list[tuple[str, str]] = dataclasses.field(default_factory=list)   # (old URL, new URL) of each such part
 
 
 @dataclasses.dataclass
@@ -523,6 +527,11 @@ def shift(text: str, by: int) -> str:
     if by <= 0:
         return text
     return re.sub(r"<(/?)h([1-6])\b", lambda m: f"<{m.group(1)}h{max(1, int(m.group(2)) - by)}", text)
+
+
+def deeper(text: str) -> str:
+    """Lower each heading by one level (an h6 stays an h6): a file that is a section of a page of several files."""
+    return re.sub(r"<(/?)h([1-6])\b", lambda m: f"<{m.group(1)}h{min(6, int(m.group(2)) + 1)}", text)
 
 
 def levels(text: str) -> str:
@@ -746,11 +755,26 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
             by_ch.setdefault(p.chapter.num, []).append(p)
     done: set[int] = set()
     chosen: dict[int, bool] = {}
+    rows: list = []
+    moved: list[tuple[str, str]] = []
+    group = [p for p in parts if p.html and guide(v.code, p)]
+    group = group if len(group) > 1 else []
+    on_guide = {p.ident for p in group[1:]}
     for p in parts:
         if p.kind in ("answers", "solutions") or not p.html:
             continue
         if p.chapter is None:
-            pages.append(Page(f"{vurl}{p.slug}/", p.kind, [p], source=p.source))
+            if p.ident in on_guide:     # on the page of the first file of the guide, at its anchor
+                at = next(x for x in pages if x.parts[0] is group[0])
+                rows.append((p, at))
+                moved.append((f"{vurl}{p.slug}/", f"{at.url}#{p.ident}"))
+                continue
+            if group and p is group[0]:     # the source is the folder of the files
+                pages.append(Page(f"{vurl}{p.slug}/", p.kind, list(group),
+                                  source=os.path.commonpath([x.source for x in group]) + "/"))
+            else:
+                pages.append(Page(f"{vurl}{p.slug}/", p.kind, [p], source=p.source))
+            rows.append(pages[-1])
             continue
         ch = p.chapter
         if ch.num in done:
@@ -766,6 +790,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         chosen[ch.num] = whole
         if whole:
             pages.append(Page(curl, "chapter", mine, ch, source=os.path.dirname(ch.yaml_rel) + "/"))
+            rows.append(pages[-1])
             continue
         chapter_pages = []
         for x in mine:
@@ -779,6 +804,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                 chapter_pages.append(Page(f"{curl}{x.slug}/", x.kind, [x], ch, source=x.source))
         chapter_pages[0].split = True
         pages += chapter_pages
+        rows.append(chapter_pages[0])
 
     titles = {}
     for pg in pages:
@@ -790,7 +816,9 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
         if pg.kind == "chapter":
             titles[pg.chapter.num] = pg.title_html
         own = [x for x in pg.parts if not (pg.split and folded(x))]
-        body = "\n".join(part_html(x, s.lang) for x in own)
+        # on the page of the guide, each file after the first is a section of the page: its h1 becomes an h2
+        body = "\n".join(part_html(x, s.lang) if i == 0 or pg.chapter is not None else deeper(part_html(x, s.lang))
+                         for i, x in enumerate(own))
         top = re.search(r"<h([12])", body)
         if top and top.group(1) == "2":
             body = shift(body, 1)
@@ -859,7 +887,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
                                     f'{m.group(4)}'), pg.html, flags=re.S)
         seen: dict[str, int] = {}       # a figure twice on a page gets a second prefix
         pg.html = re.sub(r'<img src="([^"]*)" data-fig="([^"]+)" alt="([^"]*)">', fig, pg.html)
-    return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline)
+    return Web(v, vurl, pages, figs, titles, chosen, figs_shared, figs_inline, rows, moved)
 
 
 # The parts of a chapter that go on its opening page, at its end, when the chapter has a page for each section: they
@@ -873,19 +901,49 @@ def folded(x: Part) -> bool:
     return x.kind == "part" and x.slug in FOLDED
 
 
+# The files of the front and back matter of a volume that share one page, the page of the first of them (in the order
+# of the volume): how to use the book, the test "Are you ready?", the answers to the test, and where to go next. A
+# page each cost three static files for each volume in each language. Each file keeps its heading and its anchor,
+# the contents of the volume list each file at its own place, with a link to its anchor, and the _redirects of the
+# site (redirects()) send its old URL there. The other files of the front and back matter keep their own pages.
+GUIDE = ("how-to-use", "are-you-ready", "answers", "where-next")
+
+
+def guide(code: str, x: Part) -> bool:
+    """A file of the front or back matter that goes on the page of the guide: its name is in GUIDE, with or without
+    the code of the volume in front (a1-how-to-use, how-to-use)."""
+    if x.kind not in ("front", "back"):
+        return False
+    lead = code.lower() + "-"
+    return (x.slug[len(lead):] if x.slug.startswith(lead) else x.slug) in GUIDE
+
+
 def part_html(x: Part, lang: str) -> str:
     """The HTML of a part in its page; a folded part is in a <section> with the id of its name."""
     text = in_english(x.html, lang) if x.english else x.html
     return f'<section class="chapter-part" id="{x.slug}">\n{text}\n</section>' if folded(x) else text
 
 
-def redirects(prefixes: list[str]) -> str:
+def redirects(prefixes: list[str], moved: list[tuple[str, str]] = ()) -> str:
     """The rules of _redirects that send the old pages of the folded parts to their place on the chapter page, for
-    the reader of each language (its URL path, as /read/ and /vi/read/)."""
-    lines = ["# made by mhb/reader.py of tamnd/math3-agent: the notes and the summary of a chapter are on its page"]
-    for p in prefixes:
-        lines += [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for name in FOLDED]
-    return "\n".join(lines) + "\n"
+    the reader of each language (its URL path, as /read/ and /vi/read/), and the old page of each file of the guide
+    (`moved`: the old URL and the new one) to its anchor on the page of the guide.
+
+    The files of the guide have a static rule each: a rule with a placeholder in a part of a name, as
+    /read/:code/:v-answers/, would also take a page such as a1-milestone-answers, since the host reads _redirects
+    before the files. Cloudflare takes at most 2,000 static rules and 100 dynamic ones, and a static rule after the
+    first dynamic one counts as dynamic, so the static rules come first."""
+    lines = ["# made by mhb/reader.py of tamnd/math3-agent: the files of the guide of a volume are on one page, and the "
+             "notes and the summary of a chapter are on its page"]
+    lines += [f"{old} {new} 301" for old, new in moved]
+    dynamic = [f"{p}:code/:chapter/{name}/ {p}:code/:chapter/#{name} 301" for p in prefixes for name in FOLDED]
+    if len(moved) > STATIC_RULES or len(dynamic) > DYNAMIC_RULES:
+        raise Fault(f"_redirects would have {len(moved)} static rules and {len(dynamic)} dynamic ones; the host takes "
+                    f"at most {STATIC_RULES} and {DYNAMIC_RULES}")
+    return "\n".join(lines + dynamic) + "\n"
+
+
+STATIC_RULES, DYNAMIC_RULES = 2000, 100      # the most rules of _redirects that Cloudflare takes
 
 
 def in_english(text: str, lang: str) -> str:
@@ -962,7 +1020,11 @@ def toc(w: Web, current: Page | None, s, with_head: bool = True) -> str:
     """The contents of the volume: each chapter, and the pages of the chapter of the current page."""
     rows = []
     seen: set[int] = set()
-    for pg in w.pages:
+    for pg in w.rows or w.pages:
+        if isinstance(pg, tuple):       # a file on the page of the guide: at its own place, a link to its anchor
+            x, at = pg
+            rows.append(f'<li class="toc-{x.kind}"><a href="{at.url}#{x.ident}">{heading(x)[0]}</a></li>')
+            continue
         mark_ = ' aria-current="page"' if pg is current else ""
         if pg.chapter is None:
             rows.append(f'<li class="toc-{pg.kind}"><a href="{pg.url}"{mark_}>{pg.title_html}</a></li>')
