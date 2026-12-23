@@ -23,3 +23,29 @@ def load(stream):
         return yaml.load(text, Loader=_FAST)        # CSafeLoader: the safe loader in C
     except yaml.YAMLError:
         return yaml.safe_load(text)
+
+
+class _Keys(_FAST or yaml.SafeLoader):
+    """The loader of load_keys: it notes each key that a map has two times."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for k, _ in node.value:
+            if isinstance(k, yaml.ScalarNode):
+                if k.value in seen:
+                    self.doubles.append((k.start_mark.line + 1, k.value))
+                seen.add(k.value)
+        return super().construct_mapping(node, deep)
+
+
+def load_keys(text: str) -> tuple[object, list[tuple[int, str]]]:
+    """load(text), and the line and the name of each key that a map of the text has two times. YAML keeps the last
+    value of such a key and drops the first without a word (S003 of concepts/ and notation/registry.yaml)."""
+    loader = _Keys(text)
+    loader.doubles = []
+    try:
+        return loader.get_single_data(), loader.doubles
+    except yaml.YAMLError:
+        return yaml.safe_load(text), []
+    finally:
+        loader.dispose()

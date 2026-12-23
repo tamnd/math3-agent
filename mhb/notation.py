@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from . import yamlio
+from .concepts import DOUBLE, DOUBLE_HINT
 from .md import _FENCE, _flip, label_id
 from .paths import asset
 
@@ -869,11 +870,14 @@ def load_registry(root: str, codes: set[str], concept_ids: set[str] | None, diag
     text = open(path, encoding="utf-8").read()
     lines = text.split("\n")
     try:
-        data = yamlio.load(text) or []
+        data, doubles = yamlio.load_keys(text)
+        data = data or []
     except yaml.YAMLError as e:
         mark = getattr(e, "problem_mark", None)
         diags.fault(rel, mark.line + 1 if mark else 1, 1, "S003", f"the YAML does not parse: {e}")
         return reg
+    for line, key in doubles:
+        diags.fault(rel, line, 1, "S003", DOUBLE.format(key=key), DOUBLE_HINT)
     if isinstance(data, dict) and set(data) <= {"symbols"}:
         data = data.get("symbols") or []          # the form `symbols: [...]`
     if not isinstance(data, list):

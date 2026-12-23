@@ -57,7 +57,7 @@ def precheck(root: str, code: str) -> list[Diag]:
         raise SystemExit("precheck: FAULT in notation/registry.yaml: " + "; ".join(
             f"line {s.line}: {s.latex} has the macro {s.macro}, a command of LaTeX: delete its `macro:` line"
             for s in loops))
-    twice = double_concepts(root)
+    twice = double_concepts(root) + double_keys(root)
     if twice:
         raise SystemExit("precheck: FAULT S003, a concept is defined twice (keep the one that is on main): "
                          + "; ".join(twice))
@@ -103,6 +103,32 @@ def double_concepts(root) -> list[str]:
             for i in pat.findall(text):
                 where.setdefault(i, set()).add(name.split("/")[-1])
     return twice + [f"{i} in {', '.join(sorted(w))}" for i, w in sorted(where.items()) if len(w) > 1]
+
+
+def double_keys(root) -> list[str]:
+    """Keys that one entry of concepts/ or notation/registry.yaml has two times. YAML takes the last value without a
+    word; a rebase of T5 left the old and the new Vietnamese term in one entry (#3108)."""
+    import yaml
+    out: list[str] = []
+
+    def walk(node, name):
+        if isinstance(node, yaml.MappingNode):
+            seen = set()
+            for k, v in node.value:
+                if k.value in seen:
+                    out.append(f"key {k.value} two times in one entry, {name}:{k.start_mark.line + 1}")
+                seen.add(k.value)
+                walk(v, name)
+        elif isinstance(node, yaml.SequenceNode):
+            for v in node.value:
+                walk(v, name)
+
+    for f in [*sorted(pathlib.Path(root, "concepts").glob("*.yaml")), pathlib.Path(root, "notation/registry.yaml")]:
+        if f.is_file():
+            with open(f, encoding="utf-8") as fh:
+                walk(yaml.compose(fh, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)),
+                     f"{f.parent.name}/{f.name}")
+    return out
 
 
 def committed_volumes(root) -> set[str]:

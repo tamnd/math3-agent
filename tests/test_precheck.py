@@ -89,6 +89,31 @@ def test_finds_a_concept_defined_twice(handbook):
     assert "set two times in concepts/Z.yaml" in pc.double_concepts(root)
 
 
+def test_finds_a_key_two_times_in_one_entry(handbook, monkeypatch):
+    """S003: a key that one entry of concepts/ or notation/registry.yaml has two times stops the precheck, and the
+    full check reports it at its line (YAML keeps the last value without a word, #3108)."""
+    from mhb import check
+    from mhb.book import Book
+
+    root = handbook({})
+    assert pc.double_keys(root) == []
+    y = pathlib.Path(root, "concepts", "Y.yaml")
+    y.write_text("- id: set\n  term: {en: set, vi: tập}\n  term: {en: set, vi: tập hợp}\n"
+                 "  home: Y1/01-small-numbers/01-sets\n", encoding="utf-8")
+    reg = pathlib.Path(root, "notation", "registry.yaml")
+    reg.parent.mkdir(exist_ok=True)
+    reg.write_text("- latex: 'x'\n  meaning: a number\n  meaning: a whole number\n", encoding="utf-8")
+    assert pc.double_keys(root) == ["key term two times in one entry, concepts/Y.yaml:3",
+                                    "key meaning two times in one entry, notation/registry.yaml:3"]
+    with pytest.raises(SystemExit, match="S003.*key term two times in one entry"):
+        pc.precheck(root, "Y1")
+    monkeypatch.setenv("MHB_NO_CHECK_CACHE", "1")
+    monkeypatch.setenv("MHB_NO_WEB", "1")
+    out = check.check(Book(root))
+    got = {(d.path, d.line) for d in out if d.code == "S003" and "two times in one entry" in d.msg}
+    assert got == {("concepts/Y.yaml", 3), ("notation/registry.yaml", 3)}
+
+
 def test_of_absent_volume():
     """The S003 of a symbol of a volume that a sparse worktree does not check out is not counted."""
     d = pc.Diag("notation/registry.yaml", 3, 1, "S003", "fault",

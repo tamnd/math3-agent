@@ -155,6 +155,12 @@ def _lang_map(v, what: str, ok) -> dict | None:
     return None
 
 
+# a key that one entry of concepts/*.yaml or notation/registry.yaml has two times (yamlio.load_keys): YAML keeps the
+# last value without a word, as a rebase that left the old and the new term of a language in one entry (#3108)
+DOUBLE = "the key `{key}` is two times in one entry: YAML keeps the last value and drops the first"
+DOUBLE_HINT = "keep one of the two lines (the one that is on main), and delete the other"
+
+
 def load(root: str, book, diags: Diags) -> Registry:
     """Read concepts/*.yaml, resolve the homes against the book and check the graph."""
     reg = Registry(homes=_homes(book), series=set(book.series.volumes),
@@ -165,11 +171,14 @@ def load(root: str, book, diags: Diags) -> Registry:
         text = open(p, encoding="utf-8").read()
         lines = id_lines(text.split("\n"))
         try:
-            data = yamlio.load(text) or []
+            data, doubles = yamlio.load_keys(text)
+            data = data or []
         except yaml.YAMLError as e:
             mark = getattr(e, "problem_mark", None)
             diags.fault(rel, mark.line + 1 if mark else 1, 1, "S003", f"the YAML does not parse: {e}")
             continue
+        for line, key in doubles:
+            diags.fault(rel, line, 1, "S003", DOUBLE.format(key=key), DOUBLE_HINT)
         if not isinstance(data, list):
             diags.fault(rel, 1, 1, "S003", "a concept file is a list of concepts")
             continue
