@@ -509,9 +509,15 @@ def fig_label_hash() -> str:
     """A hash of the parts of mhb that figure_labels runs (FIG_LABEL_FILES and the code of FIG_LABEL_CODE), so that a
     new mhb that does not change them keeps the stored labels of the figures. Before mhb 0.2.47 the key was
     check_builder_hash, and each release ran every figure program again in the check of each language."""
+    return _fig_code_hash(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _fig_code_hash(here: str) -> str:
+    """fig_label_hash of the files of mhb in the folder `here`, with the versions of the libraries that the programs
+    draw with."""
     import hashlib
     import inspect
-    here = os.path.dirname(os.path.abspath(__file__))
+    from importlib.metadata import PackageNotFoundError, version
     h = hashlib.sha256()
     for pat in FIG_LABEL_FILES:
         for f in sorted(glob.glob(os.path.join(here, pat), recursive=True)):
@@ -520,6 +526,11 @@ def fig_label_hash() -> str:
     mod = sys.modules[__name__]
     for name in FIG_LABEL_CODE:
         h.update(name.encode() + b"\0" + inspect.getsource(getattr(mod, name)).encode() + b"\0")
+    for lib in ("numpy", "matplotlib"):
+        try:
+            h.update(f"{lib}={version(lib)}".encode() + b"\0")
+        except PackageNotFoundError:
+            h.update(f"{lib}=none".encode() + b"\0")
     return h.hexdigest()
 
 

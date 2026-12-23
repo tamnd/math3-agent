@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+import types
 
 import pytest
 
@@ -114,6 +116,39 @@ def test_the_labels_of_the_figures_keep_their_key_with_a_new_mhb(monkeypatch):
     assert check._fig_label_key(book, v) == key
     monkeypatch.setattr(check, "fig_label_hash", lambda: "other figure code")
     assert check._fig_label_key(book, v) != key
+
+
+def test_a_change_of_what_makes_a_label_gives_a_new_key(tmp_path, monkeypatch):
+    """The key of the stored labels changes with the program of a figure, its sidecar of the language, the figure
+    library and runner of mhb (fig_label_hash), and the code of check.py that reads the labels."""
+    src = os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook")
+    root = tmp_path / "hb"
+    shutil.copytree(src, root)
+    book = Book(str(root), "vi")
+    v = types.SimpleNamespace(code="Z0")
+    keys = [check._fig_label_key(book, v)]
+    for rel in ("figs/Z0/z0-pairs.py", "i18n/vi/figs/Z0/z0-pairs.yaml"):
+        f = root / rel
+        f.write_text(f.read_text() + "\n# changed\n")
+        keys.append(check._fig_label_key(book, v))
+    monkeypatch.setattr(check, "fig_label_hash", lambda: "another figure library")
+    keys.append(check._fig_label_key(book, v))
+    assert len(set(keys)) == len(keys)
+
+    mhb = tmp_path / "mhb"
+    shutil.copytree(os.path.dirname(check.__file__), mhb, ignore=shutil.ignore_patterns("__pycache__"))
+    codes = [check._fig_code_hash(str(mhb))]
+    for rel in ("figlib/school.py", "figlib/i18n.py", "figs.py"):
+        f = mhb / rel
+        f.write_text(f.read_text() + "\n# changed\n")
+        codes.append(check._fig_code_hash(str(mhb)))
+
+    def figure_labels(book, v, diags):     # another reader of the labels
+        return None
+
+    monkeypatch.setattr(check, "figure_labels", figure_labels)
+    codes.append(check._fig_code_hash(str(mhb)))
+    assert len(set(codes)) == len(codes)
 
 
 def test_the_rendered_formulas_of_two_processes_are_kept(tmp_path, monkeypatch):

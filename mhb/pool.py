@@ -5,7 +5,9 @@ first pass (Book.collect): the converter and the checks of a volume, the dry run
 P003), and the figure programs of a translation (I006). `run` gives each volume to a process that is a fork of the
 check, so a process has the book as the check has it and reads nothing again. The results come back in the order
 of the volumes, with the text that the work printed, and the check adds them in that order. So the diagnostics and
-the messages are the same as with one process; only the time changes.
+the messages are the same as with one process; only the time changes. Each process does one volume and ends
+(maxtasksperchild=1), so the memory of the figure programs of a volume goes back to the system after the volume: in
+one process the programs of all the volumes of `mhb check --lang vi` grew to 4.9 GB.
 
 The count of processes is `--jobs`, else $MHB_CHECK_JOBS, else JOBS (and not more than the cores). With 1, or where
 the system has no fork, the volumes run one after another in the check itself, as before mhb 0.2.47.
@@ -47,7 +49,7 @@ def run(work: Callable, items: Iterable, n: int | None = None) -> list:
     sys.stderr.flush()
     _work = work
     try:
-        with multiprocessing.get_context("fork").Pool(min(n, len(items))) as p:
+        with multiprocessing.get_context("fork").Pool(min(n, len(items)), maxtasksperchild=1) as p:
             out = []
             for result, printed, said in p.imap(_call, items, chunksize=1):
                 _replay(printed, said)
