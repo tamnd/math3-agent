@@ -356,6 +356,35 @@ def table_tex(ln: str) -> tuple[int, str] | None:
     return (keep[m.start()], m.group(0)) if m else None
 
 
+# A formula in words in a row of a summary: the name of a Greek letter, or a sign = < > -> outside $...$ and code
+_GREEK = re.compile(r"(?<![\w-])(?:alpha|beta|gamma|delta|epsilon|zeta|theta|lambda|sigma|omega|rho|tau|phi|psi"
+                    r"|kappa|eta|xi|mu|nu|pi|chi)(?![\w-])")
+# names of the subject that are words and no formula: "gamma function", "beta density", "Dirac delta", "beta numbers"
+_GREEK_NAME = re.compile(
+    r"\b(?:gamma|beta|zeta|theta|phi|xi|delta|psi|omega|lambda|chi|eta|sigma|tau|pi) (?:functions?|densit\w+"
+    r"|distributions?|laws?|graphs?|complex\w*|calculus|terms?|rule|method|squared|series|value|system|constants?"
+    r"|integrals?|variables?|algebras?|field|product)\b"
+    r"|\b(?:Dirac|Kronecker|machine|the|hàm|đồ thị|phân phối|mật độ|phép tính) (?:delta|epsilon|gamma|beta|zeta"
+    r"|theta|phi|lambda|eta)\b"
+    r"|\bbeta numbers?\b|\bsố beta\b|\bepsilon máy|\bdelta (?:của )?(?:Dirac|Kronecker)", re.I)
+_SIGN = re.compile(r"(?<![<>=-])(?:[<>]=?|=|!=|\|->|->)(?![<>])")
+_REF_OR_TAG = re.compile(r"\[?@[a-z]+:[\w:-]+\]?|<[^<>]*>")
+_WORDS_VI = {"phi", "chi", "xi", "nu", "pi", "eta", "tau"}     # Vietnamese words too
+
+
+def summary_formula(ln: str, lang: str = "en") -> str | None:
+    """The first name of a Greek letter or sign = < > -> of a row of a pipe table outside math, code, references and
+    names of the subject, or None. A row with TeX (S013) gives None. In a language other than English, the names
+    that are words of the language too (phi, pi, ...) do not count."""
+    if not ln.lstrip().startswith("|") or table_tex(ln):
+        return None
+    u = _REF_OR_TAG.sub("", _GREEK_NAME.sub("", _MATH.sub("", _CODE.sub("", ln))))
+    m = _GREEK.search(u) or _SIGN.search(u)
+    if lang != "en" and m and m.group(0) in _WORDS_VI:
+        m = _SIGN.search(u)
+    return m.group(0) if m else None
+
+
 def unbar(tex: str) -> str:
     """The TeX with its bare bars written as commands: in pairs \\lvert ... \\rvert, one bar alone \\mid."""
     bars = list(_BAR.finditer(tex))
@@ -1056,7 +1085,8 @@ class Converter:
 
     def _table_tex(self, ln: str, i: int):
         """S013: TeX in a row of a pipe table outside $...$ and code. The reader, the EPUB and the PDF print it as it
-        is, with its backslash, caret or underscore."""
+        is, with its backslash, caret or underscore. S014: in a summary, a row with the name of a Greek letter or a
+        sign = < > in words, which is often a formula outside $...$."""
         if self.collect:
             return
         got = table_tex(ln)
@@ -1064,6 +1094,12 @@ class Converter:
             k, tex = got
             self.fault(i, "S013", f"the table row shows the TeX {tex} as it is, outside $...$",
                        "put the mathematics of the cell in $...$, or write it in words", col=k + 1)
+        if self._path.endswith("summary.md"):
+            word = summary_formula(ln, self.text_lang)
+            if word:
+                self.warn(i, "S014", f"the row of the summary has {word} outside $...$; is it a formula?",
+                          "put a formula in $...$; a name of the subject in words (gamma function) is right",
+                          col=max(ln.find(word), 0) + 1)
 
     def _table_bars(self, ln: str, i: int):
         """S011: a bare bar | in the inline math of a row of a pipe table. Pandoc and mhb read the math as one piece,

@@ -595,6 +595,34 @@ def test_tex_in_a_table_row_is_a_fault(handbook):
     assert "y^2" in got[0].msg
 
 
+# ------------------------------------------------------------------ a formula in words in a summary (S014)
+@pytest.mark.parametrize("row, lang, got", [
+    ("| $x$ | the angle alpha of the lines |", "en", "alpha"),
+    ("| $f$ | f(x) = 0 at the roots |", "en", "="),
+    ("| $a$ | a -> b, the map |", "en", "->"),
+    ("| $B$ | the beta numbers, the gamma function and the Dirac delta |", "en", None),
+    ("| $B$ | các số beta và hàm gamma |", "vi", None),
+    ("| $p$ | số pi của đường tròn |", "vi", None),
+    ("| $p$ | the number pi |", "en", "pi"),
+    ("| $a$ | $a = b$, `x = 1`, [@thm:pairs] and <br> |", "en", None),
+    ("| $a$ | the angle \\alpha |", "en", None),     # S013, not S014
+    ("The angle alpha in a paragraph is not a row.", "en", None),
+])
+def test_a_formula_in_words_in_a_row(row, lang, got):
+    from mhb.md import summary_formula
+    assert summary_formula(row, lang) == got
+
+
+def test_a_formula_in_words_is_a_warning_only_in_a_summary(handbook):
+    """S014 warns in a row of summary.md; the same row in a section is right."""
+    row = "| Symbol | Meaning |\n| :--- | :--- |\n| $f$ | f(x) = 0 at the roots |\n"
+    root = handbook({PAIRS: page("Pairs", row),
+                     "content/Y1-counting/01-small-numbers/summary.md": page("Summary", row)})
+    got = [d for d in check(Book(root)) if d.code == "S014"]
+    assert [(d.level, d.path.endswith("summary.md")) for d in got] == [("warning", True)]
+    assert "=" in got[0].msg
+
+
 # ------------------------------------------------------------------ curly quotes in pandoc attributes (S007)
 @pytest.mark.parametrize("text, col", [
     ("Ta gọi [độ dài]{.idx sub=“của vectơ”} của nó", 26),

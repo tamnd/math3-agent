@@ -63,6 +63,9 @@ RULES = (
          "no code block is inside display math or a figure"),
     Rule("S013", FAULT, "No TeX in a row of a pipe table outside `$...$` and code (a command, `x^2`, `x^{n}`, "
          "`F_p`), which the page prints as it is"),
+    Rule("S014", WARNING, "A row of a pipe table in summary.md has no formula in words outside `$...$` and code: "
+         "the name of a Greek letter or a sign `=`, `<`, `>`, `->` (names of the subject such as \"gamma function\" "
+         "or \"beta numbers\" are right)"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),
