@@ -975,7 +975,7 @@ def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
 # on its page goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the
 # site sends the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each
 # cost a static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
-JOIN_KB = 1200        # the phone of a learner first: no larger than the largest pages of one section with much math
+JOIN_KB = 700         # the phone of a learner first: the math of a joined page is in view, not in closed solutions
 
 
 def join_most() -> int:

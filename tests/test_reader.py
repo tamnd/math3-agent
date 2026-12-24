@@ -805,7 +805,7 @@ def test_the_list_of_a_page_is_not_in_its_description():
 def test_join_kb_reads_the_environment(monkeypatch):
     from mhb import reader
     monkeypatch.delenv("MHB_JOIN_KB", raising=False)
-    assert reader.join_most() == 1_200_000
+    assert reader.join_most() == 700_000
     monkeypatch.setenv("MHB_JOIN_KB", "0")
     assert reader.join_most() == 0
     monkeypatch.setenv("MHB_JOIN_KB", "big")
