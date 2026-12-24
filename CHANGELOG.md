@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/altpatch.py` corrects English alt texts of figures without a draw. It edits the alt in the program (the rest of the syntax tree stays the same) and writes the new alt and hash into the record of each committed picture, in English and in each language. It stops at a picture that was not current, a PNG, or an alt that is no plain string.
+
 ## [0.2.48] - 2026-12-24
 
 The figures and the books of 0.2.46 and 0.2.46.1 keep their keys: with the pages of v0.1.50 this release finds the drawing of each figure in the store and gives each book the input key of 0.2.46. It also has the changes of the site of 0.2.46.1 (below), which 0.2.47 did not have.
