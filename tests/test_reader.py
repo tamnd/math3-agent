@@ -595,7 +595,7 @@ def split_site(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def joined_site(tmp_path_factory):
-    """The same with the sections of a chapter on shared pages (MHB_JOIN_KB=600, the default)."""
+    """The same with the sections of a chapter on shared pages (MHB_JOIN_KB=600)."""
     return _split_site(tmp_path_factory, "joined", "600")
 
 
@@ -756,16 +756,31 @@ def test_the_pages_of_a_chapter_are_cut_evenly():
 
 
 def test_the_weight_of_a_page_counts_its_figures_in_the_page(tmp_path, monkeypatch):
-    """A figure that goes in the page counts with its bytes; a larger one is a file and counts as its <img>."""
+    """A figure that goes in the page counts as the page has it, with the prefix of its ids; a larger one is a file
+    and counts as its <img>."""
+    import types
+
     from mhb import reader
     small, large = tmp_path / "small.svg", tmp_path / "large.svg"
-    small.write_text("<svg>" + "x" * 995 + "</svg>")
+    small.write_text('<svg><g id="a"/>' + "x" * 995 + "</svg>")
     large.write_text("<svg>" + "x" * 5000 + "</svg>")
     monkeypatch.setenv("MHB_INLINE_FIG_MAX", "2000")
     monkeypatch.setattr(reader, "figure_file", lambda book, v, name, variant="": str(tmp_path / f"{name}.svg"))
     html = '<p>x</p><img src="a" data-fig="small" alt=""><img src="b" data-fig="large" alt="">'
     page = reader.Page("/read/a1/ch/a/", "section", [reader.Part("sec-a", "section", "a", html=html)])
-    assert reader.page_weight(None, None)(page) == len(html) + 1006
+    inline = ('<svg class="fig-img" role="img" aria-label="small" data-fig="small"><g id="small--a"/>' + "x" * 995
+              + "</svg>")
+    assert reader.page_weight(None, types.SimpleNamespace(code="A1"))(page) == len(html) + len(inline)
+
+
+def test_the_weight_of_a_page_counts_its_math_as_katex_writes_it():
+    """A formula counts about 141 bytes for each sign inline and 137 on a line of its own, as KaTeX makes it."""
+    from mhb import reader
+    assert reader.rendered("<p>x</p>") == 8
+    inline = '<span class="tex">x^{2} + \\alpha &lt; 1</span>'          # x ^ 2 + \alpha < 1: 7 signs
+    assert reader.rendered(f"<p>{inline}</p>") == 7 + 311 + 141 * 7
+    display = '<div class="tex-d">\\frac{a}{b}</div>'                     # \frac a b: 3 signs
+    assert reader.rendered(display) == 633 + 137 * 3
 
 
 def test_the_list_of_a_page_is_not_in_its_description():
@@ -777,7 +792,7 @@ def test_the_list_of_a_page_is_not_in_its_description():
 def test_join_kb_reads_the_environment(monkeypatch):
     from mhb import reader
     monkeypatch.delenv("MHB_JOIN_KB", raising=False)
-    assert reader.join_most() == 300_000
+    assert reader.join_most() == 1_200_000
     monkeypatch.setenv("MHB_JOIN_KB", "0")
     assert reader.join_most() == 0
     monkeypatch.setenv("MHB_JOIN_KB", "big")

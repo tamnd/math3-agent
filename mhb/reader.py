@@ -37,8 +37,8 @@ The pages, under <out>/ (default <site>/site/read/):
                                      old URLs of the sections on the page of another section (moved_map())
 
 A chapter goes on one page when its sections are short (--split auto, under 600 words on average), else its
-sections and its exercises go on pages of up to MHB_JOIN_KB kilobytes of HTML each (join_most()), in the order of
-reading, and its opening has a page of its own.
+sections and its exercises go on pages of up to MHB_JOIN_KB kilobytes each after KaTeX (join_most()), in the order
+of reading, and its opening has a page of its own.
 """
 
 from __future__ import annotations
@@ -965,20 +965,21 @@ def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
 
 
 # The sections of a chapter that has a page for each section share pages: the sections in the order of reading, and
-# the exercises as the last of them, go on pages of MHB_JOIN_KB kilobytes or less: the page as written, with the
-# figures that go in the page, before KaTeX and the template (page_weight()). A chapter gets the fewest pages, cut
-# as evenly as it can be (pieces_of()). The English reader chooses, and a translated reader has the same pages. The
-# opening of the chapter keeps its own page. Each section keeps its
+# the exercises as the last of them, go on pages of MHB_JOIN_KB kilobytes or less: the page as the reader gets it
+# after KaTeX, with the figures that go in the page, less the template (page_weight()). KaTeX makes a formula some
+# 140 bytes for each of its signs (rendered()), and a page with much math is many times its size as written. A
+# chapter gets the fewest pages, cut as evenly as it can be (pieces_of()). The English reader chooses, and a
+# translated reader has the same pages. The opening of the chapter keeps its own page. Each section keeps its
 # heading and its anchor, the page lists its sections at its top ("On this page"), and the contents of the volume and
 # the list of the chapter link each section at its anchor. The old URL of each section after the first on its page
 # goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the site sends
 # the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each cost a
 # static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
-JOIN_KB = 300         # the phone of a learner first: a page near the larger pages of one section
+JOIN_KB = 1200        # the phone of a learner first: no larger than the largest pages of one section with much math
 
 
 def join_most() -> int:
-    """The most bytes of the sections on one page as written (MHB_JOIN_KB, in kilobytes of 1,000 bytes); 0 for a
+    """The most bytes of the sections on one page after KaTeX (MHB_JOIN_KB, in kilobytes of 1,000 bytes); 0 for a
     page for each section."""
     raw = os.environ.get("MHB_JOIN_KB", "").strip()
     try:
@@ -993,22 +994,45 @@ def headed(pg: Page) -> list[Part]:
 
 
 _FIG_REF = re.compile(r'<img [^>]*data-fig="([^"]+)"')
+_TEX_INLINE = re.compile(r'<span class="tex">(.*?)</span>', re.S)       # as in site/tex.mjs
+_TEX_DISPLAY = re.compile(r'<div class="tex-d">(.*?)</div>', re.S)
+_TEX_SIGN = re.compile(r"\\[a-zA-Z]+|\\.|[^\s{}]")
+
+
+def rendered(text: str) -> int:
+    """The bytes of HTML as written with its math as KaTeX writes it, estimated: a formula is about 311 bytes and 141
+    for each sign inline, 633 and 137 for each sign on a line of its own (a sign is a command, or a character that is
+    not a space or a brace). Measured on 939 pages of the reader with 148,000 formulas: the estimate of a page is
+    within 10% for most pages, and within 21% for each page over 500 kB."""
+    def signs(tex: str) -> int:
+        return len(_TEX_SIGN.findall(re.sub(r"&[a-z]+;|&#\d+;", "x", tex)))
+
+    n = len(text.encode())
+    if 'class="tex' in text:
+        n += sum(633 + 137 * signs(m.group(1)) - len(m.group(0).encode()) for m in _TEX_DISPLAY.finditer(text))
+        n += sum(311 + 141 * signs(m.group(1)) - len(m.group(0).encode()) for m in _TEX_INLINE.finditer(text))
+    return n
 
 
 def page_weight(book, v: Volume) -> Callable[[Page], int]:
-    """The bytes of a page as written, before KaTeX and the template: the HTML of its parts and each figure that goes
-    in the page (an SVG of inline_max() bytes or less; a larger one or a PNG is a file, and the page has its <img>)."""
+    """The bytes of a page after KaTeX, less the template: the HTML of its parts with their math as rendered()
+    estimates it, and each figure that goes in the page as inline_svg() writes it, with the prefix of its ids (an SVG
+    of inline_max() bytes or less; a larger one or a PNG is a file, and the page has its <img>)."""
     limit = inline_max()
+    hue = shelf_hue(v.code)
     sizes: dict[str, int] = {}
 
     def fig(name: str) -> int:
         if name not in sizes:
             path = figure_file(book, v, name)
-            n = os.path.getsize(path) if path and path.endswith(".svg") else 0
-            sizes[name] = n if n <= limit else 0
+            sizes[name] = 0
+            if path and path.endswith(".svg"):
+                svg = recolour(open(path, encoding="utf-8").read(), hue)
+                if len(svg.encode()) <= limit:
+                    sizes[name] = len(inline_svg(svg, f"{name}--", "", name, svg_size(svg)).encode())
         return sizes[name]
 
-    return lambda pg: sum(len(x.html) + sum(fig(n) for n in _FIG_REF.findall(x.html)) for x in pg.parts)
+    return lambda pg: sum(rendered(x.html) + sum(fig(n) for n in _FIG_REF.findall(x.html)) for x in pg.parts)
 
 
 def pieces_of(pages: list[Page], most: int, weight: Callable[[Page], int] | None = None) -> list[list[str]]:
