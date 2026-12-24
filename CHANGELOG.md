@@ -9,6 +9,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - `mhb check` and `scripts/precheck.py`: the fault S015, a letter that no font of the books has, with its file, line and column, in the text (English and translations) and in `refs/`. Before, only the build of the PDF found it. The check reads a table of the letters of the fonts, `mhb/letters.txt` (`python -m mhb.letters` writes it), so it needs no TeX. No book gets a new key.
 - `mhb check`: the warning R012, a noun of a numbered thing right before a reference of another kind: "Weyl's theorem @cor:man-weyl" prints "Weyl's theorem Corollary 8.2". The hint puts the reference in parentheses. R011 stays the warning for the kind word of the reference itself. No book is built again (#106).
 
+### Fixed
+
+- The PDF: a paragraph that is only a bold head (for example "**Hints.**" or "**What you need.**") stays with the list, the table, the display or the listing after it. Before, the head could stand by itself at the foot of a page.
+- The PDF: the page number of a reference ("Exercise 1.18, p. 44") is the page of the head it names. When an environment moved to the next page, its anchor stayed on the page before, so about 1 in 20 of these numbers was one too small. The same change puts right the pages of the solutions, of the check boxes and of the figures.
+- `scripts/overfull.py` reads the new command `\mhbstheadline`, so it names the head near a wide line.
+
+These changes are in `tex/` and `filters/`, so each book (PDF and EPUB, each language) gets a new key and is built again once. No figure is drawn again: the figure keys do not change.
+
 ## [0.2.49] - 2026-12-24
 
 ### Added

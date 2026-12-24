@@ -173,10 +173,71 @@ local function algorithm(el)
   return pandoc.Div(out, { class = "algorithm" })
 end
 
--- the anchor of a Div, as an empty block when it has none, so that a list of blocks keeps no hole
+-- the anchor of a Div. It goes into the first paragraph of the Div (also when that is in a list), and then there is an
+-- empty block in its place, so that a list of blocks keeps no hole. An anchor in front of the environment could stay at
+-- the foot of a page while the environment went to the next page, and "Exercise 1.18, p. 44" gave the page before
 local function label(el)
   if el.identifier == "" then return pandoc.RawBlock("latex", "") end
-  return pandoc.RawBlock("latex", "\\phantomsection\\label{" .. el.identifier .. "}")
+  local tex = "\\phantomsection\\label{" .. el.identifier .. "}"
+  local b = el.content[1]
+  while b and (b.t == "OrderedList" or b.t == "BulletList") do b = b.content[1] and b.content[1][1] end
+  if b and (b.t == "Para" or b.t == "Plain") and #b.content > 0 and b.content[1].t ~= "Math" then
+    b.content:insert(1, pandoc.RawInline("latex", tex))
+    return pandoc.RawBlock("latex", "")
+  end
+  return pandoc.RawBlock("latex", tex)
+end
+
+local function is_anchor(x)
+  return x and x.t == "RawInline" and x.text:match("^\\phantomsection\\label{[^{}]*}$")
+end
+
+-- The anchors at the start of a paragraph and the head of a statement, an exercise, a solution or an answer after
+-- them, when the paragraph has nothing after the head: the text starts with a list, a display or a listing.
+local function lone_head(inl)
+  local i, anchors = 1, ""
+  while is_anchor(inl[i]) do anchors, i = anchors .. inl[i].text, i + 1 end
+  if not (inl[i] and inl[i].t == "RawInline" and inl[i].text == "\\mhbsthead{") then return nil end
+  local depth, head = 1, pandoc.Inlines({})
+  for j = i + 1, #inl do
+    local x = inl[j]
+    if x.t == "RawInline" then
+      if x.text:sub(-1) == "{" then depth = depth + 1 elseif x.text == "}" then depth = depth - 1 end
+      if depth == 0 then
+        if j == #inl then return anchors, head end
+        return nil
+      end
+    end
+    head:insert(x)
+  end
+end
+
+-- After the other functions: a head in a paragraph of its own becomes \mhbstheadline, which stays with the lines after
+-- it (tex/math3.sty), and an anchor at the start of a paragraph goes into its first line. In vertical mode the page
+-- could break between the anchor and the line, and the index and the links then gave the page before.
+function Blocks(blocks)
+  if not is_latex then return nil end
+  for i, b in ipairs(blocks) do
+    if b.t == "Para" or b.t == "Plain" then
+      local c = b.content
+      local anchors, head = lone_head(c)
+      if head and blocks[i + 1] then
+        local after = {}
+        for j = i + 1, math.min(#blocks, i + 4) do table.insert(after, blocks[j]) end
+        head:insert(1, pandoc.RawInline("latex",
+          "\\mhbstheadline[" .. kept_lines(after) .. "]{" .. anchors .. "}{"))
+        head:insert(pandoc.RawInline("latex", "}"))
+        b.content = head
+      elseif is_anchor(c[1]) then
+        local k = 1
+        while is_anchor(c[k]) or (c[k] and (c[k].t == "Space" or c[k].t == "SoftBreak")) do k = k + 1 end
+        if c[k] and not (c[k].t == "Math" and c[k].mathtype == "DisplayMath") then
+          c:insert(1, pandoc.RawInline("latex", "\\leavevmode"))
+        end
+      end
+    end
+  end
+  return blocks
 end
 
 function Div(el)
