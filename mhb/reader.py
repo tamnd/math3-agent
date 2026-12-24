@@ -777,7 +777,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     relocated: list[tuple[str, str]] = []
     cut: dict[int, list[list[str]]] = {}
     most = join_most()
-    weight = page_weight(book, v)
+    weight = page_weight(book, v, blocks)
     joined = dict(joins or {})
     lead: dict[str, list[Part]] = {}            # the first part of a joined group: the group
     later: dict[str, list[Part]] = {}           # each other part of a joined group: the group
@@ -966,12 +966,12 @@ def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
 
 # The sections of a chapter that has a page for each section share pages: the sections in the order of reading, and
 # the exercises as the last of them, go on pages of MHB_JOIN_KB kilobytes or less: the page as the reader gets it
-# after KaTeX, with the figures that go in the page, less the template (page_weight()). KaTeX makes a formula some
-# 140 bytes for each of its signs (rendered()), and a page with much math is many times its size as written. A
-# chapter gets the fewest pages, cut as evenly as it can be (pieces_of()). The English reader chooses, and a
-# translated reader has the same pages. The opening of the chapter keeps its own page. Each section keeps its
-# heading and its anchor, the page lists its sections at its top ("On this page"), and the contents of the volume and
-# the list of the chapter link each section at its anchor. The old URL of each section after the first on its page
+# after KaTeX, with the solutions and the figures that go in the page, less the template (page_weight()). KaTeX
+# makes a formula some 140 bytes for each of its signs (rendered()), and a page with much math is many times its
+# size as written. A chapter gets the fewest pages, cut as evenly as it can be (pieces_of()). The English reader
+# chooses, and a translated reader has the same pages. The opening of the chapter keeps its own page. Each section
+# keeps its heading and its anchor, the page lists its sections at its top ("On this page"), and the contents of the
+# volume and the list of the chapter link each section at its anchor. The old URL of each section after the first on its page
 # goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the site sends
 # the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each cost a
 # static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
@@ -997,6 +997,7 @@ _FIG_REF = re.compile(r'<img [^>]*data-fig="([^"]+)"')
 _TEX_INLINE = re.compile(r'<span class="tex">(.*?)</span>', re.S)       # as in site/tex.mjs
 _TEX_DISPLAY = re.compile(r'<div class="tex-d">(.*?)</div>', re.S)
 _TEX_SIGN = re.compile(r"\\[a-zA-Z]+|\\.|[^\s{}]")
+_AFTER = re.compile(r"<!-- mhb-after (\S+) -->")
 
 
 def rendered(text: str) -> int:
@@ -1014,12 +1015,14 @@ def rendered(text: str) -> int:
     return n
 
 
-def page_weight(book, v: Volume) -> Callable[[Page], int]:
+def page_weight(book, v: Volume, blocks: dict[str, str] | None = None) -> Callable[[Page], int]:
     """The bytes of a page after KaTeX, less the template: the HTML of its parts with their math as rendered()
-    estimates it, and each figure that goes in the page as inline_svg() writes it, with the prefix of its ids (an SVG
-    of inline_max() bytes or less; a larger one or a PNG is a file, and the page has its <img>)."""
+    estimates it, the hint, the solution and the answer that go after each exercise and check (`blocks`, by anchor,
+    as details() puts them), and each figure that goes in the page as inline_svg() writes it, with the prefix of its
+    ids (an SVG of inline_max() bytes or less; a larger one or a PNG is a file, and the page has its <img>)."""
     limit = inline_max()
     hue = shelf_hue(v.code)
+    blocks = blocks or {}
     sizes: dict[str, int] = {}
 
     def fig(name: str) -> int:
@@ -1032,7 +1035,13 @@ def page_weight(book, v: Volume) -> Callable[[Page], int]:
                     sizes[name] = len(inline_svg(svg, f"{name}--", "", name, svg_size(svg)).encode())
         return sizes[name]
 
-    return lambda pg: sum(rendered(x.html) + sum(fig(n) for n in _FIG_REF.findall(x.html)) for x in pg.parts)
+    def text(t: str) -> int:
+        return rendered(t) + sum(fig(n) for n in _FIG_REF.findall(t))
+
+    def after(ident: str) -> int:           # the <details> of details(), with a summary of some 100 bytes
+        return sum(100 + text(blocks[a]) for a in (f"hint-{ident}", f"sol-{ident}", f"ans-{ident}") if a in blocks)
+
+    return lambda pg: sum(text(x.html) + sum(after(i) for i in _AFTER.findall(x.html)) for x in pg.parts)
 
 
 def pieces_of(pages: list[Page], most: int, weight: Callable[[Page], int] | None = None) -> list[list[str]]:

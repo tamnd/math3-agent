@@ -783,6 +783,19 @@ def test_the_weight_of_a_page_counts_its_math_as_katex_writes_it():
     assert reader.rendered(display) == 633 + 137 * 3
 
 
+def test_the_weight_of_a_page_counts_the_solutions_that_go_in_it():
+    """The hint, the solution and the answer after an exercise count with their math, as details() puts them."""
+    import types
+
+    from mhb import reader
+    html = '<p>Find x.</p><!-- mhb-after ex-1 -->'
+    page = reader.Page("/read/a1/ch/exercises/", "section", [reader.Part("exercises", "section", "exercises",
+                                                                         html=html)])
+    blocks = {"sol-ex-1": '<p><span class="tex">x</span></p>', "hint-ex-1": "<p>Look.</p>", "ans-ex-2": "<p>2</p>"}
+    weight = reader.page_weight(None, types.SimpleNamespace(code="A1"), blocks)
+    assert weight(page) == len(html) + 100 + 7 + 311 + 141 + 100 + len("<p>Look.</p>")
+
+
 def test_the_list_of_a_page_is_not_in_its_description():
     from mhb import reader
     nav = '<nav class="in-chapter on-page" aria-label="On this page"><p class="label">On this page</p></nav>'
