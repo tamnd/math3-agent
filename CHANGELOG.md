@@ -4,6 +4,8 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.49] - 2026-12-24
+
 ### Added
 
 - `MHB_FIG_JOBS`: the processes that draw the figures of the volumes (`mhb figs`, `mhb build`, the site); the default is the cores, as before. Each process now draws one volume and ends, so that it does not keep the memory of the programs of a large volume (about 1 GB) for the next one: on a Mac, 10 processes filled the memory and the disk. No drawing and no key changes: the key of the stored labels reads the line of the pool of 0.2.48 (`FIG_POOL_AS_HASHED`).
@@ -757,7 +759,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.48...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.49...HEAD
+
+[0.2.49]: https://github.com/tamnd/math3-agent/compare/v0.2.48...v0.2.49
 
 [0.2.48]: https://github.com/tamnd/math3-agent/compare/v0.2.47...v0.2.48
 
