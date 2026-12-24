@@ -585,13 +585,13 @@ def test_tex_in_a_table_row(row, got):
     assert table_tex(row) == got
 
 
-def test_tex_in_a_table_row_is_a_fault(handbook):
-    """S013 is a fault in a row of a table; display math and a paragraph are right."""
+def test_tex_in_a_table_row_is_a_warning(handbook):
+    """S013 is a warning in a row of a table; display math and a paragraph are right."""
     body = ("| Symbol | Meaning |\n| :--- | :--- |\n| $E$ | the curve y^2 = x^3 - x |\n| $F$ | the field $F_p$ |\n\n"
             "$$\n| x |^2\n$$\n\nIn a paragraph F_p is not checked.")
     root = handbook({PAIRS: page("Pairs", body)})
     got = [d for d in check(Book(root)) if d.code == "S013"]
-    assert [(d.level, d.line, d.col) for d in got] == [("fault", 7, 19)]
+    assert [(d.level, d.line, d.col) for d in got] == [("warning", 7, 19)]
     assert "y^2" in got[0].msg
 
 

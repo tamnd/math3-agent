@@ -1092,7 +1092,7 @@ class Converter:
         got = table_tex(ln)
         if got:
             k, tex = got
-            self.fault(i, "S013", f"the table row shows the TeX {tex} as it is, outside $...$",
+            self.warn(i, "S013", f"the table row shows the TeX {tex} as it is, outside $...$",
                        "put the mathematics of the cell in $...$, or write it in words", col=k + 1)
         if self._path.endswith("summary.md"):
             word = summary_formula(ln, self.text_lang)
