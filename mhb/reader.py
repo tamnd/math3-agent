@@ -971,10 +971,10 @@ def joint(code: str, parts: list[Part]) -> dict[str, list[Part]]:
 # size as written. A chapter gets the fewest pages, cut as evenly as it can be (pieces_of()). The English reader
 # chooses, and a translated reader has the same pages. The opening of the chapter keeps its own page. Each section
 # keeps its heading and its anchor, the page lists its sections at its top ("On this page"), and the contents of the
-# volume and the list of the chapter link each section at its anchor. The old URL of each section after the first on its page
-# goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the site sends
-# the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each cost a
-# static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
+# volume and the list of the chapter link each section at its anchor. The old URL of each section after the first
+# on its page goes to its anchor: _redirects has a 301 rule for as many as fit (redirects()), and the 404 page of the
+# site sends the others (site/moved.js, with the map /read/moved.json of moved_map()), with no Worker. A page each
+# cost a static file each (the host takes at most 20,000). MHB_JOIN_KB=0 gives each section its own page.
 JOIN_KB = 1200        # the phone of a learner first: no larger than the largest pages of one section with much math
 
 
