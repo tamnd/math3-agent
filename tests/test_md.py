@@ -222,6 +222,35 @@ def test_no_doubled_kind_word(handbook, text):
     assert [d for d in check(Book(root)) if d.code == "R011"] == []
 
 
+@pytest.mark.parametrize("text, noun", [
+    ("by Euler's lemma @thm:three", "lemma"),
+    ("by the Theorem @exr:to-three", "Theorem"),
+    ("by the corollaries @thm:three and @thm:four", "corollaries"),
+    ("by the definition @thm:three[(b)]", "definition"),
+])
+def test_a_noun_before_a_reference_of_another_kind(handbook, text, noun):
+    """R012: "Weyl's theorem @cor:x" prints two nouns in a row, "Weyl's theorem Corollary 8.2"."""
+    root = handbook({PAIRS: page("Pairs", f"It is so, {text}."), "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    got = [d for d in check(Book(root)) if d.code in ("R011", "R012")]
+    assert [(d.code, d.level, d.path, d.line) for d in got] == [("R012", "warning", PAIRS, 5)]
+    assert got[0].msg.startswith(f"the noun {noun} right before @") and f"\"{noun} (@" in got[0].hint
+
+
+@pytest.mark.parametrize("text", [
+    "by Euler's lemma (@thm:three)",             # in parentheses
+    "by Euler's lemma [@thm:three]",             # in brackets
+    "by the definition @eq:sum-rule",            # an equation prints only its number
+    "in the model @thm:three",                   # a name that is not in the list
+    "by the sublemma @thm:three",                # another word
+    "by the lemma, @thm:three",                  # a comma between
+    "by the lemma `@thm:three`",                 # code
+    "by theorem @thm:three",                     # its own kind word: R011
+])
+def test_no_noun_before_a_reference(handbook, text):
+    root = handbook({PAIRS: page("Pairs", f"It is so, {text}."), "content/Y1-counting/volume.yaml": Y1_DRAFT})
+    assert [d for d in check(Book(root)) if d.code == "R012"] == []
+
+
 def test_a_citation_needs_its_work(handbook):
     root = handbook({PAIRS: page("Pairs", "As [@nobody2020] says.")})
     assert ("R005", PAIRS, 5) in codes(root)
