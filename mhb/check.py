@@ -5,8 +5,9 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 1. The loader reads series.yaml, volume.yaml, chapter.yaml and the tree (S001, S003), the concept registry
    concepts/*.yaml (S003, C002 for a home that is no section, C005 for the graph) and the notation registry
    notation/registry.yaml (S003, C007, C008).
-2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), and the prose
-   checks of prose.py on each Markdown file (W002 to W006).
+2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), with
+   letters.py (S015, a letter that no font of the books has), and the prose checks of prose.py on each Markdown file
+   (W002 to W006).
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels with a
    wrong prefix or defined twice (R001), references to no label (R002 in a complete volume; R010, a warning, an open
    reference, in a draft volume, whose label may come with a chapter not written yet), a kind word right before a
@@ -33,7 +34,7 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 
 With `--lang` (a book of another language), `check_lang` runs instead: the checks of translation.py on the files of
 i18n/<folder>/ (I001 for the structure and the front matter, I004 for a banned word, I005 for text that is not in NFC,
-and the text rules W001 and S005), the faults that the converter finds in them (R002), the terms of the concept
+and the text rules W001, S005 and S015), the faults that the converter finds in them (R002), the terms of the concept
 registry (I002, a warning), the labels of the figures that no sidecar translates (I006, a warning), a name in the
 map `alt:` of a sidecar that is no figure (I007), and the strings (I003), and the dry run of the reader of the language
 (P001).
@@ -56,7 +57,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import budget, languages, lean, notation, pool, prose, style
+from . import budget, fonts, languages, lean, letters, notation, pool, prose, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -89,11 +90,13 @@ def _files(book: Book):
 
 
 def _style_salt(book: Book) -> bytes:
-    """What the style faults of a file depend on beside its text: the code of style.py and prose.py, and the word
-    lists (mhb/i18n/<lang>/style.yaml and style/banned.yaml of the handbook)."""
+    """What the style faults of a file depend on beside its text: the code of style.py, prose.py and letters.py
+    with its table and fonts.py, and the word lists (mhb/i18n/<lang>/style.yaml and style/banned.yaml of the
+    handbook)."""
     import hashlib
     h = hashlib.sha256()
-    for p in (style.__file__, prose.__file__, os.path.join(prose.HERE, "i18n", book.s.lang, "style.yaml"),
+    for p in (style.__file__, prose.__file__, letters.__file__, letters.TABLE, fonts.__file__,
+              os.path.join(prose.HERE, "i18n", book.s.lang, "style.yaml"),
               os.path.join(book.root, "style", "banned.yaml")):
         with contextlib.suppress(OSError):
             h.update(p.rsplit(os.sep, 1)[-1].encode() + b"\0" + open(p, "rb").read() + b"\0")
@@ -101,7 +104,7 @@ def _style_salt(book: Book) -> bytes:
 
 
 def _style(book: Book, diags: Diags):
-    """W001 and the faults of prose.py, file by file. The faults of a file are kept in check_store()/style/ by the
+    """W001, S015 and the faults of prose.py, file by file. The faults of a file are kept in check_store()/style/ by the
     sha256 of its text and of _style_salt(), so a check after a change of one chapter reads the style of that
     chapter only (MHB_NO_CHECK_CACHE=1 reads all again)."""
     import hashlib
@@ -121,7 +124,7 @@ def _style(book: Book, diags: Diags):
                 _touch_file(f_)
         if found is None:
             text = raw.decode("utf-8")
-            found = style.check_text(text, md) + style.dash_faults(text, md)
+            found = style.check_text(text, md) + style.dash_faults(text, md) + letters.check(text)
             if md:
                 words = words or prose.load_words(book.root, book.s.lang)
                 found += prose.check(text, words)
@@ -138,12 +141,14 @@ def _style(book: Book, diags: Diags):
 
 def _registry_dashes(book: Book, diags: Diags):
     """W009 in the text fields of refs/*.yaml and concepts/*.yaml, which the site, the EPUB and the PDF print: `--` and
-    `---`, which pandoc prints as dashes, and the em and en dashes, which W001 reads only under content/."""
+    `---`, which pandoc prints as dashes, and the em and en dashes, which W001 reads only under content/. S015 in
+    refs/*.yaml; the terms of concepts/ in Chinese and Japanese are for the site, which prints with the fonts of the
+    reader."""
     for folder in ("refs", "concepts"):
         for path in sorted(glob.glob(os.path.join(book.root, folder, "*.yaml"))):
             text = open(path, encoding="utf-8").read()
             rel = os.path.relpath(path, book.root).replace(os.sep, "/")
-            for f in style.dash_faults(text, False, dashes=True):
+            for f in style.dash_faults(text, False, dashes=True) + (letters.check(text) if folder == "refs" else []):
                 diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
 
 

@@ -29,7 +29,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from mhb import check, notation, prose, style  # noqa: E402
+from mhb import check, letters, notation, prose, style  # noqa: E402
 from mhb.check import Book  # noqa: E402
 from mhb.diag import FAULT, Diag  # noqa: E402
 
@@ -72,7 +72,7 @@ def precheck(root: str, code: str) -> list[Diag]:
             continue
         text = pathlib.Path(path).read_text(encoding="utf-8")
         md = rel.endswith(".md")
-        for f in style.check_text(text, md) + (prose.check(text, words) if md else []):
+        for f in style.check_text(text, md) + letters.check(text) + (prose.check(text, words) if md else []):
             add = diags.warn if f.code in check.WARNINGS else diags.fault
             add(rel, f.line, f.col, f.code, f.message, f.hint)
     concepts = {c.path for c in book.concepts.concepts.values() if c.home and c.home.volume == code}
