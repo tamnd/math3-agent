@@ -11,11 +11,11 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels with a
    wrong prefix or defined twice (R001), references to no label (R002 in a complete volume; R010, a warning, an open
    reference, in a draft volume, whose label may come with a chapter not written yet), a kind word right before a
-   reference that prints it again (R011, a warning), figures that come before the text refers to them (R004), citations
-   of works that are not in refs/ (R005), an exercise with two solutions or two hints (E002), figures with no program
-   (F001), bold terms that are not at the home of their concept (C001), concepts used before their home (C003) or from a
-   volume that is not a prerequisite (C006), references to a Link section (C006), and the promises, forward references
-   to concepts with no home (C009, listed).
+   reference that prints it again (R011, a warning) or another noun of a numbered thing there (R012, a warning),
+   figures that come before the text refers to them (R004), citations of works that are not in refs/ (R005), an
+   exercise with two solutions or two hints (E002), figures with no program (F001), bold terms that are not at the home
+   of their concept (C001), concepts used before their home (C003) or from a volume that is not a prerequisite (C006),
+   references to a Link section (C006), and the promises, forward references to concepts with no home (C009, listed).
 4. For each volume that the converter read: each concept homed in the volume has its bold term at its home and is
    in the `concepts` of its chapter (C002); each chapter has the parts of its anatomy (S002); the pages keep to the
    budgets (B001, B002); and each figure program has its picture figs/<code>/<name>.svg beside it, drawn from the

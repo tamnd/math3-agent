@@ -122,6 +122,16 @@ _ATTR = re.compile(r'([a-z_]+)=(?:"([^"]*)"|([^\s"]+))')
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*(?:\{([^{}]*)\})?\s*$")
 _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
+# R012: a noun of a numbered thing at the end of the text before a reference, by the language of the text. In
+# Vietnamese a word that ends in such a syllable is another word: "mô hình" is a model, "danh mục" a list
+_NOUNS = {
+    "en": re.compile(r"(?<![\w-])((?:theorem|lemma|proposition|definition|figure|section|chapter)s?|lemmata|"
+                     r"corollary|corollaries)\s+$", re.I),
+    "vi": re.compile(r"(?<!\w)(?<!mô )(?<!chỉnh )(?<!đơn )(?<!cấu )(?<!phân )(?<!điển )(?<!dời )(?<!biến )(?<!dựng )"
+                     r"(?<!loại )(?<!địa )(?<!thư )(?<!danh )(?<!đề )(?<!hạng )(?<!cửu )"
+                     r"(định lý|bổ đề|mệnh đề|hệ quả|định nghĩa|hình|mục|chương)\s+$", re.I),
+}
+_NO_NOUN = re.compile(r"(?!)")
 _MATH = re.compile(r"\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$", re.S)
 _CODE = re.compile(r"`[^`\n]*`")
 _ALG_LINE = re.compile(r"^\s*(\d+)\.\s+((?:\|\s*)*)(.*?)\s*$")
@@ -769,7 +779,8 @@ class Converter:
 
     def doubled_word(self, m: re.Match, i: int, key: str, lab: Label | None, text: str):
         """R011: the kind word right before a reference, as "Exercise @exr:x", prints twice: "Exercise Exercise 6.3".
-        The reference prints its kind word itself."""
+        The reference prints its kind word itself. R012: a noun of another kind there, or of a name, as "Weyl's
+        theorem @cor:x", prints two nouns in a row: "Weyl's theorem Corollary 8.2"."""
         word = self.ref_word(key, lab)
         if not word or self.collect:
             return
@@ -777,6 +788,12 @@ class Converter:
         if hit:
             self.warn(i, "R011", f"the word {hit[1]} before @{key} prints twice: \"{hit[1]} {text}\"",
                       f"write @{key} alone: it prints \"{text}\"")
+            return
+        noun = _NOUNS.get(self.text_lang, _NO_NOUN).search(m.string[:m.start()])
+        if noun:
+            self.warn(i, "R012", f"the noun {noun[1]} right before @{key} prints as \"{noun[1]} {text}\"",
+                      f"put the reference in parentheses, as \"{noun[1]} (@{key})\", or leave out the noun: "
+                      f"the reference prints \"{text}\"")
 
     def open_ref(self, i: int, key: str):
         """A reference to no label. In a draft volume the label may come with a chapter that is not written yet

@@ -274,3 +274,12 @@ def test_r011_a_vietnamese_kind_word_before_a_reference(copy, word):
     d = [x for x in check(Book(copy, "vi")) if x.code == "R011"]
     assert [(x.level, x.path) for x in d] == [("warning", HOME)]
     assert d[0].msg.startswith(f"the word {word} before @thm:even-or-odd prints twice: \"{word} Định lý")
+
+
+@pytest.mark.parametrize("word, code", [("Bổ đề", "R012"), ("hệ quả", "R012"), ("mục", "R012"), ("định lý", "R011"),
+                                        ("mô hình", ""), ("danh mục", ""), ("số", "")])
+def test_r012_a_vietnamese_noun_before_a_reference(copy, word, code):
+    """"bổ đề @thm:..." prints "bổ đề Định lý 1.2"; "mô hình" (a model) and "danh mục" (a list) are other words."""
+    edit(copy, HOME, "theo @thm:even-or-odd[(b)]", f"theo {word} @thm:even-or-odd[(b)]")
+    d = [x for x in check(Book(copy, "vi")) if x.code in ("R011", "R012")]
+    assert [(x.code, x.level, x.path) for x in d] == ([(code, "warning", HOME)] if code else [])
