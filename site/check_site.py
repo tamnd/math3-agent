@@ -19,6 +19,11 @@ It fails on:
   - math source that KaTeX did not render, or a dollar sign of TeX left in the text;
   - a link to a fragment (#id) that the target page does not have;
   - an <img> without alt text.
+
+With --cache FILE (or $MHB_SITE_CHECK_CACHE), a page whose bytes did not change since the last check is not parsed
+again. The pages are read in --jobs N processes (default $MHB_SITE_CHECK_JOBS, else $MHB_JOBS, else the cores less
+two); a first check of the whole site, with no cache, then takes minutes and not an hour. With 1, or for a small site,
+it reads them one after another in this process.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ import os
 import re
 import sys
 from html.parser import HTMLParser
+from multiprocessing import get_context
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -204,17 +210,67 @@ def save_cache(path: str, key: str, pages: dict) -> None:
         print(f"check_site: the cache is not written: {e}", file=sys.stderr)
 
 
+def scan(root: Path, rel: str, entry: dict | None, banned) -> tuple[dict, bool]:
+    """The entry of one page, and whether it was parsed: the entry of the cache when the bytes of the page are the
+    same without the mark of the build and the hashes in the links, else what read_page finds."""
+    data = (root / rel).read_bytes()
+    h, raw = page_key(data), hashlib.sha256(BUILD_META.sub(b"", data)).hexdigest()
+    if not entry or entry.get("h") != h:
+        return {"h": h, "raw": raw, **read_page(Path(rel), data.decode("utf-8", errors="replace"), banned)}, True
+    if entry.get("raw") != raw:                         # only the hashes in its links changed
+        entry = {**entry, "raw": raw, "links": fingerprint.links(data.decode("utf-8", errors="replace"))}
+    return entry, False
+
+
+_BANNED: list = []
+SMALL = 200          # a site of fewer pages is read in this process: starting the processes would cost more
+
+
+def _start(banned) -> None:
+    global _BANNED
+    _BANNED = banned
+
+
+def _scan(job: tuple[str, str, dict | None]) -> tuple[dict, bool]:
+    root, rel, entry = job
+    return scan(Path(root), rel, entry, _BANNED)
+
+
+def jobs(given: str = "") -> int:
+    """The processes that read the pages: --jobs, else $MHB_SITE_CHECK_JOBS, else $MHB_JOBS, else the cores less two
+    (at least 1)."""
+    for v in (given, os.environ.get("MHB_SITE_CHECK_JOBS", ""), os.environ.get("MHB_JOBS", "")):
+        if v.strip().isdigit() and int(v) > 0:
+            return int(v)
+    return max(1, (os.cpu_count() or 1) - 2)
+
+
+def scan_all(root: Path, rels: list[str], old: dict, banned, n: int):
+    """The entry of each page and whether it was parsed, in the order of rels: in n processes for a site of SMALL
+    pages or more."""
+    if n <= 1 or len(rels) < SMALL:
+        for r in rels:
+            yield scan(root, r, old.get(r), banned)
+        return
+    # spawn: the same on Linux and on the Mac, and the workers get no copy of the memory of this process
+    with get_context("spawn").Pool(n, _start, (banned,)) as pool:
+        yield from pool.imap(_scan, ((str(root), r, old.get(r)) for r in rels), chunksize=20)
+
+
 def main() -> int:
     args = sys.argv[1:]
     handbook = os.environ.get("MHB_ROOT", "")
     cache = os.environ.get("MHB_SITE_CHECK_CACHE", "")
-    for flag in ("--handbook", "--cache"):
+    given = ""
+    for flag in ("--handbook", "--cache", "--jobs"):
         if flag in args:
             i = args.index(flag)
             if flag == "--handbook":
                 handbook = args[i + 1]
-            else:
+            elif flag == "--cache":
                 cache = args[i + 1]
+            else:
+                given = args[i + 1]
             del args[i:i + 2]
     banned = banned_words(handbook)
     root = Path(args[0] if args else "public").resolve()
@@ -231,17 +287,10 @@ def main() -> int:
     exists: dict[Path, bool] = {}
     targets: dict = {}
     read = 0
-    for page in pages:
-        rel = page.relative_to(root)
-        data = page.read_bytes()
-        h, raw = page_key(data), hashlib.sha256(BUILD_META.sub(b"", data)).hexdigest()
-        entry = old.get(str(rel))
-        if not entry or entry.get("h") != h:
-            entry = {"h": h, "raw": raw, **read_page(rel, data.decode("utf-8", errors="replace"), banned)}
-            read += 1
-        elif entry.get("raw") != raw:                    # only the hashes in its links changed
-            entry = {**entry, "raw": raw, "links": fingerprint.links(data.decode("utf-8", errors="replace"))}
-        new[str(rel)] = entry
+    rels = [str(p.relative_to(root)) for p in pages]
+    for page, rel, (entry, parsed) in zip(pages, rels, scan_all(root, rels, old, banned, jobs(given)), strict=True):
+        read += parsed
+        new[rel] = entry
         for ref in fingerprint.stale(root, page, entry["links"], memo):
             faults.append(f"{rel}: the link {ref} does not carry the hash of its file (fingerprint.py)")
         faults += [f"{rel}: {f}" for f in entry["faults"]]

@@ -207,6 +207,47 @@ def test_the_check_of_the_site_reads_again_only_the_pages_that_changed(tmp_path)
     assert "(1 read, 1 unchanged" in out.stdout
 
 
+def test_the_check_of_the_site_reads_the_pages_in_processes(tmp_path):
+    """A site of 250 pages with --jobs 3 gives the same faults, in the same order, as with --jobs 1, and its cache
+    serves the next run."""
+    pub = tmp_path / "public"
+    page = ('<!doctype html><html lang="en"><head><title>T</title></head><body><main id="top">{t}</main>'
+            '</body></html>')
+    for i in range(250):
+        (pub / f"p{i:03}").mkdir(parents=True)
+        t = f'<a href="/p{(i + 1) % 250:03}/#top">next</a>'
+        t += " a \u2014 dash" if i % 50 == 7 else ""
+        t += ' <a href="/gone/">gone</a>' if i == 120 else ""
+        t += ' <a href="/p000/#nope">x</a>' if i == 199 else ""
+        (pub / f"p{i:03}" / "index.html").write_text(page.format(t=t), encoding="utf-8")
+    one = subprocess.run([sys.executable, website.tool("check_site.py"), "--jobs", "1", str(pub)],
+                         capture_output=True, text=True)
+    cache = ["--cache", str(tmp_path / "c" / "pages.json")]
+    three = subprocess.run([sys.executable, website.tool("check_site.py"), "--jobs", "3", *cache, str(pub)],
+                           capture_output=True, text=True)
+    assert one.returncode == three.returncode == 1 and one.stdout == three.stdout, (one.stdout, three.stdout)
+    assert one.stdout.count("em dash in the text") == 5 and "p120/index.html: broken link /gone/" in one.stdout
+    assert "p199/index.html: the link /p000/#nope names no id of its page" in one.stdout
+    assert "(250 read, 0 unchanged" in one.stdout
+    again = subprocess.run([sys.executable, website.tool("check_site.py"), "--jobs", "3", *cache, str(pub)],
+                           capture_output=True, text=True)
+    assert "(0 read, 250 unchanged" in again.stdout and again.stdout.count("\n") == one.stdout.count("\n")
+
+
+def test_the_processes_of_the_check_of_the_site(monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_site_jobs", website.tool("check_site.py"))
+    c = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(c)
+    monkeypatch.setenv("MHB_JOBS", "5")
+    monkeypatch.setenv("MHB_SITE_CHECK_JOBS", "3")
+    assert c.jobs("2") == 2 and c.jobs() == 3
+    monkeypatch.setenv("MHB_SITE_CHECK_JOBS", "")
+    assert c.jobs() == 5
+    monkeypatch.delenv("MHB_JOBS")
+    assert c.jobs() == max(1, (os.cpu_count() or 1) - 2)
+
+
 def test_the_csp_check_keeps_what_each_page_loads(tmp_path):
     """csp.check_tree with a cache parses only the pages that changed, and still judges each page by _headers."""
     from mhb import csp
