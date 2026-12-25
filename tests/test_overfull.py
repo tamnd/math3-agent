@@ -34,6 +34,14 @@ def run(*args: str) -> str:
                           capture_output=True, text=True, check=True).stdout
 
 
+def test_a_solution_head_of_its_own_line():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from overfull import boxes
+    body = r"\mhbstheadline[0]{\phantomsection\label{sol-two}}{\mhbseeref{exr-two}{Exercise 1.2}}" + "\nA line of text."
+    log = r"Overfull \hbox (30.5pt too wide) in paragraph at lines 2--2"
+    assert [b[2] for b in boxes(log, body, 1)] == ["the solution of exr-two"]
+
+
 def test_list(tmp_path):
     for name in ("Z1", "Z1-vi"):
         (tmp_path / "books" / name).mkdir(parents=True)

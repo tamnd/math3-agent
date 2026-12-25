@@ -26,7 +26,9 @@ import re
 
 BOX = re.compile(r"Overfull \\hbox \(([\d.]+)pt too wide\) (detected at line|in paragraph at lines|"
                  r"in alignment at lines|has occurred while \\output is active)(?: (\d+)(?:--(\d+))?)?")
-LABEL = re.compile(r"\\label\{([^}]+)\}|\\mhbsthead\{\\mhbseeref\{([^}]+)\}")
+# the head of a solution: \mhbsthead{...}, or \mhbstheadline[n]{anchors}{...} when it has a line of its own
+HEAD = r"\\mhbsthead(?:line\[\d+\]\{(?:[^{}]|\{[^{}]*\})*\})?\{\\mhbseeref\{([^}]+)\}"
+LABEL = re.compile(HEAD + r"|\\label\{([^}]+)\}")
 LAYOUT = re.compile(r"\\tag\{[^}]*\}|\\textstyle|\\[\[\]()]")
 SPACING = re.compile(r"[\s{}$&|]|\\[,;!]")
 
@@ -59,7 +61,7 @@ def boxes(log: str, body: str, least: float) -> list[tuple[float, str, str, str]
         label = ""
         for ln in reversed(lines[:n]):
             if found := LABEL.findall(ln):
-                label = found[-1][0] or "the solution of " + found[-1][1]
+                label = "the solution of " + found[-1][0] if found[-1][0] else found[-1][1]
                 break
         text = lines[n - 1].strip() if n <= len(lines) else ""
         if len(text) < 6 and n > 1:
