@@ -365,7 +365,7 @@ def files(root: str, lang: languages.Language):
 
 def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags) -> None:
     """The checks of the translated files of the volumes `codes` (all when None)."""
-    from . import style
+    from . import letters, style
 
     root = book.root
     words = banned(root, lang)
@@ -386,7 +386,8 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
                             "a translation has the path of its English file below i18n/" + lang.folder + "/")
             continue
         text = open(path, encoding="utf-8").read()
-        for f in style.check_text(text, rel.endswith(".md")) + style.dash_faults(text, rel.endswith(".md")):
+        md = rel.endswith(".md")
+        for f in style.check_text(text, md) + style.dash_faults(text, md) + letters.check(text):
             diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
         text_checks(root, rel, text, words, diags)
         en = english.get(rel)

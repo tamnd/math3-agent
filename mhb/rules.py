@@ -66,6 +66,7 @@ RULES = (
     Rule("S014", WARNING, "A row of a pipe table in summary.md has no formula in words outside `$...$` and code: "
          "the name of a Greek letter or a sign `=`, `<`, `>`, `->` (names of the subject such as \"gamma function\" "
          "or \"beta numbers\" are right)"),
+    Rule("S015", FAULT, "Each letter of the text has a font in the books, or LaTeX in mhb/fonts.py that draws it"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),
