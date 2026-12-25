@@ -739,6 +739,39 @@ def test_a_run_removes_the_outputs_that_no_later_run_reads(tmp_path, monkeypatch
     assert publish.prune_outputs(str(tmp_path), True) == 200
 
 
+def test_the_summary_gives_the_least_free_disk_and_the_step_before_it(tmp_path, monkeypatch):
+    frees = iter([9.0e9, 7.5e9, 3.25e9, 6.0e9, 8.0e9])
+    monkeypatch.setattr(publish.shutil, "disk_usage", lambda path: SimpleNamespace(free=next(frees)))
+    run = publish.Run("r1", str(tmp_path), str(tmp_path / "log"), False)
+    watch = publish.DiskWatch(str(tmp_path), run)
+    watch.sample()                                  # the start
+    run.note("books", "en 0.1.57: S1 cached")
+    watch.sample()
+    run.note("release", "v0.1.57")
+    watch.sample()                                  # the least: in the site step, after the note of the release
+    run.note("site", "11818 pages")
+    watch.sample()
+    line = watch.stop()                             # the end
+    assert line.startswith("9.0 GB free at the start, 3.2 GB at the least (")
+    assert line.endswith(", after the step release), 8.0 GB at the end")
+
+
+def test_a_run_notes_the_free_disk(tmp_path, monkeypatch):
+    monkeypatch.setenv("MHB_PUBLISH_DIR", str(tmp_path))
+    monkeypatch.setattr(publish, "steps", lambda args, run: run.note("site", "1 page"))
+    assert main(["publish", "--dry-run"]) == publish.OK
+    last = json.loads((tmp_path / "last.json").read_text())
+    disk = [x["text"] for x in last["steps"] if x["step"] == "disk"]
+    assert len(disk) == 1 and "GB at the least" in disk[0] and "GB at the end" in disk[0]
+
+    def broken(path):
+        raise OSError("no disk")
+    monkeypatch.setattr(publish.shutil, "disk_usage", broken)
+    assert main(["publish", "--dry-run"]) == publish.OK         # no number: no line, and the run goes on
+    last = json.loads((tmp_path / "last.json").read_text())
+    assert not [x for x in last["steps"] if x["step"] == "disk"]
+
+
 def test_the_pages_to_verify_come_from_public_after_a_move(tmp_path):
     """build.sh --move takes site/read/volumes.json into public/: the pages to fetch after the deploy are read there."""
     vols = [{"url": "/read/a1/", "written": [{"url": "/read/a1/c1/"}]}]

@@ -4,6 +4,18 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-12-26
+
+A patch of 0.2.49 for `mhb publish` on a Mac, so that the build of the site needs less free space on the disk. The books, the figures and the pages of the site do not change, and they keep their keys: only mhb/publish.py and site/squeeze.py change.
+
+### Added
+
+- `mhb publish`: the summary has a line "disk": the free space of the disk of the state folder at the start, the least during the run (read every 10 s, with its time and the step before it) and at the end. So the log of a run tells which step needs the space.
+
+### Fixed
+
+- `mhb publish` on a Mac: the disk peak of the site build. tex.mjs wrote the pages faster than site/squeeze.py compressed them, so in the run 20261225-214337 about 4 GB of the disk came back only with the last pass after tex.mjs, and the hourly releases stopped for want of space. Now the command that squeeze.py watches (tex.mjs, fingerprint.py) stops while more than `MHB_SQUEEZE_MB` megabytes (default 256) of the files it wrote are plain, and goes on when they are compressed. The line of squeeze.py gives the most plain megabytes that waited. No byte of the site changes.
+
 ## [0.2.49] - 2026-12-24
 
 ### Added
@@ -760,7 +772,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.49...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.50...HEAD
+
+[0.2.50]: https://github.com/tamnd/math3-agent/compare/v0.2.49...v0.2.50
 
 [0.2.49]: https://github.com/tamnd/math3-agent/compare/v0.2.48...v0.2.49
 

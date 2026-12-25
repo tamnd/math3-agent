@@ -639,6 +639,53 @@ class Run:
         return "\n".join(out)
 
 
+class DiskWatch:
+    """The free space of the disk of the state folder during a run: at the start, the least (with its time and the
+    last step of the summary before it), and at the end, read every EVERY seconds. The summary gets it as "disk", so
+    the log of a run tells which step needs the space."""
+    EVERY = 10.0
+
+    def __init__(self, folder: str, run: Run):
+        self.folder, self.run = folder, run
+        self.first = self.least = self.last = None
+        self.when = self.after = ""
+        self._stop = threading.Event()
+        self._thread = None
+
+    def sample(self) -> None:
+        try:
+            free = shutil.disk_usage(self.folder).free
+        except OSError:
+            return
+        if self.first is None:
+            self.first = free
+        if self.least is None or free < self.least:
+            self.least, self.when = free, time.strftime("%H:%M:%S")
+            self.after = self.run.lines[-1][0] if self.run.lines else ""
+        self.last = free
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.EVERY):
+            self.sample()
+
+    def start(self) -> None:
+        self.sample()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> str:
+        """End the watch; give back the line of the summary, or "" when the disk could not be read."""
+        self._stop.set()
+        if self._thread:
+            self._thread.join()
+        self.sample()
+        if self.least is None:
+            return ""
+        where = f"after the step {self.after}" if self.after else "at the start"
+        return (f"{self.first / 1e9:.1f} GB free at the start, {self.least / 1e9:.1f} GB at the least ({self.when}, "
+                f"{where}), {self.last / 1e9:.1f} GB at the end")
+
+
 def preflight(args) -> None:
     stage = getattr(args, "stage", "") == "build"
     need = ["git", "pandoc", "tectonic", "node", "npm", "npx"] + ([] if stage else ["rsync"])
@@ -1163,8 +1210,10 @@ def cmd_publish(args) -> int:
         return e.code
     tee = Tee(run.log, Redactor(secret_values()))
     code, error = OK, ""
+    disk = DiskWatch(state, run)
     try:
         tee.start()
+        disk.start()
         print(f"mhb publish {rid}{' (dry run)' if args.dry_run else ''}: log in {run.log}", file=sys.stderr)
         steps(args, run)
     except Stop as e:
@@ -1178,6 +1227,8 @@ def cmd_publish(args) -> int:
         traceback.print_exc()
         code, error = FAULT, f"{type(e).__name__}: {e}"
     finally:
+        if line := disk.stop():
+            run.note("disk", line)
         text = Redactor(secret_values())(run.summary(code, error))
         if tee.thread:
             sys.stdout.flush()
