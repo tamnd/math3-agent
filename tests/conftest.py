@@ -261,6 +261,32 @@ def pictures(root):
             f.write(figs.stamp_svg(svg, figs.record(root, p, {})))
 
 
+def translate(root: str, under: str = "", code: str = "Z0") -> list[str]:
+    """Give each English file of the volume `code` under the folder `under` (all of it by default) with no Vietnamese
+    file a draft translation: the English text with the front matter of a translation. Gives the new files."""
+    from mhb import languages
+    from mhb.book import Book
+    from mhb.content import source_hash
+
+    vi = languages.language("vi", root)
+    made = []
+    for rel in languages.sources(Book(root).volume(code)):
+        p = os.path.join(root, languages.translated(vi, rel))
+        if os.path.exists(p) or under not in rel:
+            continue
+        en = open(os.path.join(root, rel), encoding="utf-8").read()
+        meta = f"source: {rel}\nsource_hash: {source_hash(en)}\ntranslator: t\nreviewed_by: \"\"\n"
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if rel.endswith(".yaml"):
+            text = meta + en
+        else:
+            head, body = en.split("---\n", 2)[1:]
+            text = "---\n" + head + meta + "---\n" + body
+        open(p, "w", encoding="utf-8").write(text)
+        made.append(p)
+    return made
+
+
 def make(root, extra: dict[str, str | None] | None = None) -> str:
     write(root, BASE)
     write(root, extra or {})

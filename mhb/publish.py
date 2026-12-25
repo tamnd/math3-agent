@@ -754,7 +754,7 @@ def books_step(args, run: Run) -> dict:
         for g in lang_rows:
             done = [r["code"] for r in g["rows"] if r.get("pdf")]
             run.note("books", f"{g['tag']} {version}: " + (", ".join(done) if done else
-                     f"no volume is whole in {g['name']}" if g["state"] in release.RELEASED else
+                     f"no volume has a whole chapter in {g['name']}" if g["state"] in release.RELEASED else
                      f"{g['state']}, not built"))
         if not args.release:
             run.note("books", f"in {out} (not released; the version is the next patch)")

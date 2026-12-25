@@ -33,6 +33,7 @@ def _fail(n: int) -> int:
 
 def test_jobs(monkeypatch):
     monkeypatch.delenv("MHB_CHECK_JOBS", raising=False)
+    monkeypatch.delenv("MHB_JOBS", raising=False)
     assert pool.jobs() == max(1, (os.cpu_count() or 1) - 2)
     monkeypatch.setenv("MHB_CHECK_JOBS", "1")
     assert pool.jobs() == 1
@@ -40,6 +41,20 @@ def test_jobs(monkeypatch):
     assert pool.jobs() == max(1, (os.cpu_count() or 1) - 2)
     monkeypatch.setenv("MHB_CHECK_JOBS", "1000")
     assert pool.jobs() == (os.cpu_count() or 1)
+
+
+def test_the_jobs_of_the_builds_count_for_the_check(monkeypatch):
+    """MHB_JOBS, the count of mhb build, is the count of a check with no MHB_CHECK_JOBS; MHB_CHECK_JOBS wins."""
+    monkeypatch.delenv("MHB_CHECK_JOBS", raising=False)
+    monkeypatch.setenv("MHB_JOBS", "1")
+    assert pool.jobs() == 1
+    monkeypatch.setenv("MHB_CHECK_JOBS", "x")
+    assert pool.jobs() == 1
+    monkeypatch.setenv("MHB_CHECK_JOBS", "0")
+    assert pool.jobs() == 1
+    if (os.cpu_count() or 1) >= 2:
+        monkeypatch.setenv("MHB_CHECK_JOBS", "2")
+        assert pool.jobs() == 2
 
 
 @pytest.mark.skipif(not FORK, reason="no fork")
@@ -138,6 +153,151 @@ def test_the_web_key_takes_the_markdown_of_the_check(lang, monkeypatch):
         v = fresh.volume(code)
         assert check._md_hash(fresh.markdown(v)[0]) == md
         assert check._web_key(fresh, v, "/read/") == check._web_key(book, book.volume(code), "/read/")
+
+
+# a dry run of the reader as check._web_volume runs it, in a new Python with only the modules that it imports
+DRY_RUN = """
+import os, sys
+from mhb import book, reader, texcheck
+root, out = sys.argv[1:3]
+texcheck.katex_dir = lambda: None     # no npm ci here: the rule of thumb
+for lang in (None, "vi"):
+    b = book.Book(root, lang) if lang else book.Book(root)
+    b.collect()
+    for v in b.volumes:
+        d = os.path.join(out, lang or "en", v.code, "read")
+        _, faults = reader.run(b, d, volumes=v.code, prefix="/read/", downloads="yes")
+        print("faults", faults, file=sys.stderr)
+        texcheck.check(d, root, os.path.join(out, "store"))
+print(" ".join(sorted(m for m in sys.modules if m == "mhb" or m.startswith("mhb."))))
+"""
+
+
+def _file_of(here: str, name: str) -> str:
+    base = os.path.join(here, *name.split(".")[1:])
+    return os.path.relpath(base + ".py" if os.path.isfile(base + ".py") else os.path.join(base, "__init__.py"),
+                           here).replace(os.sep, "/")
+
+
+def test_the_web_modules_hold_each_module_of_the_dry_run(tmp_path):
+    """web_modules (the files of web_builder_hash) holds each module of mhb that a dry run of the reader loads, in
+    English and in Vietnamese, also the ones that a function imports when it runs. mhb/__init__.py is the version."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    import subprocess
+
+    from mhb.__main__ import web_modules
+    here = os.path.dirname(os.path.abspath(check.__file__))
+    root = tmp_path / "handbook"
+    shutil.copytree(os.path.join(os.path.dirname(__file__), "..", "testdata", "handbook"), root)
+    env = {**os.environ, "PYTHONPATH": os.path.dirname(here)}
+    r = subprocess.run([sys.executable, "-c", DRY_RUN, str(root), str(tmp_path / "out")], capture_output=True,
+                       text=True, env=env, timeout=600)
+    assert r.returncode == 0, r.stderr
+    loaded = {_file_of(here, m) for m in r.stdout.split()}
+    assert {"reader.py", "texcheck.py", "md.py", "book.py"} <= loaded
+    assert loaded - {"__init__.py"} <= set(web_modules())
+    assert list((tmp_path / "out").rglob("*.html"))      # the reader made the pages
+
+
+def test_the_web_modules_import_no_module_by_a_name_in_a_string():
+    """web_modules reads the import statements, so no file of the dry run imports a module by a name in a string, and
+    the code of check.py in the hash (WEB_CODE) imports only modules of web_modules."""
+    import ast
+
+    from mhb.__main__ import WEB_CODE, web_modules
+    here = os.path.dirname(os.path.abspath(check.__file__))
+    mods = web_modules()
+    dynamic = ("import_module", "__import__", "run_module", "run_path", "spec_from_file_location", "find_spec",
+               "SourceFileLoader", "reload")
+    found = []
+    for rel in mods:
+        for n in ast.walk(ast.parse(open(os.path.join(here, rel), encoding="utf-8").read())):
+            if isinstance(n, ast.Call):
+                name = n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", "")
+                if name in dynamic:
+                    found.append((rel, n.lineno, name))
+    # figs._load runs a figure program of the handbook, which is in the key (check._web_key), and the programs import
+    # figlib, which web_modules holds
+    assert [(rel, name) for rel, _, name in found] == [("figs.py", "spec_from_file_location")]
+    assert "figlib/__init__.py" in mods
+    tree = ast.parse(open(os.path.join(here, "check.py"), encoding="utf-8").read())
+    for f in tree.body:
+        if isinstance(f, ast.FunctionDef) and f.name in WEB_CODE:
+            for n in ast.walk(f):
+                if isinstance(n, ast.ImportFrom) and n.level == 1:
+                    names = [n.module] if n.module else [a.name for a in n.names]
+                    assert all(x == "__main__" or f"{x}.py" in mods for x in names), (f.name, names)
+    assert {f.name for f in tree.body if isinstance(f, ast.FunctionDef)} >= set(WEB_CODE)
+
+
+def test_the_web_assets_hold_each_asset_of_the_dry_run():
+    """Each asset("folder", "name") that a file of the dry run or WEB_CODE reads is in WEB_ASSETS."""
+    import ast
+    import glob
+
+    from mhb.__main__ import WEB_ASSETS, WEB_CODE, web_modules
+    from mhb.paths import ASSETS
+    here = os.path.dirname(os.path.abspath(check.__file__))
+    hashed = {os.path.normpath(f) for p in WEB_ASSETS for f in glob.glob(os.path.join(ASSETS, p), recursive=True)}
+    paths = []
+    for rel in web_modules() + ["check.py"]:
+        tree = ast.parse(open(os.path.join(here, rel), encoding="utf-8").read())
+        up = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+        for n in ast.walk(tree):
+            if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "asset"):
+                continue
+            node, loops, scopes = up.get(n), [], []
+            while node is not None:
+                loops += [node] if isinstance(node, ast.For) else []
+                scopes += [node] if isinstance(node, ast.FunctionDef) else []
+                node = up.get(node)
+            if any(isinstance(s, ast.FunctionDef) and s.name == "asset" for f in scopes for s in ast.walk(f)
+                   if s is not f):
+                continue        # a function of its own with the name asset, as in reader.py
+            scope = scopes[0] if scopes else tree
+            if rel == "check.py" and getattr(scope, "name", "") not in WEB_CODE:
+                continue
+            ways = [[]]
+            for a in n.args:
+                vals = [a.value] if isinstance(a, ast.Constant) else [None]
+                for loop in loops:
+                    if isinstance(a, ast.Name) and isinstance(loop.target, ast.Name) and loop.target.id == a.id:
+                        vals = [e.value if isinstance(e, ast.Constant) else None
+                                for e in getattr(loop.iter, "elts", [None])]
+                ways = [w + [v] for w in ways for v in vals]
+            paths += [(rel, n.lineno, None if None in w else "/".join(w)) for w in ways]
+    assert paths and all(p is not None and os.path.normpath(os.path.join(ASSETS, p)) in hashed
+                         for _, _, p in paths), paths
+
+
+def test_the_web_hash_follows_the_dry_run_and_nothing_else(tmp_path):
+    """A change of a module outside the dry run (the releases, the rules, the books, the version) or of a function of
+    check.py outside WEB_CODE keeps web_builder_hash, so the stored dry runs stay; a change of a module of the dry
+    run, of a module of figlib, of WEB_CODE or of a data file of mhb gives a new hash."""
+    from mhb.__main__ import _web_hash
+    mhb = tmp_path / "mhb"
+    shutil.copytree(os.path.dirname(check.__file__), mhb, ignore=shutil.ignore_patterns("__pycache__"))
+    base = _web_hash(str(mhb))
+
+    def change(rel: str, old: str = "", new: str = "\n# changed\n") -> str:      # `new` before `old`, or at the end
+        f = mhb / rel
+        text = f.read_text(encoding="utf-8")
+        assert old in text
+        f.write_text(text.replace(old, new + old, 1) if old else text + new, encoding="utf-8")
+        return _web_hash(str(mhb))
+
+    for rel in ("release.py", "rules.py", "latex.py", "epub.py", "website.py", "publish.py", "__init__.py"):
+        assert change(rel) == base, rel
+    assert change("check.py") == base
+    assert change("check.py", "def maths(", "def maths_(book, codes, diags):\n    pass\n\n\n") == base
+    keys = [base]
+    for rel in ("reader.py", "texcheck.py", "md.py", "notation.py", "figlib/school.py", "i18n/en/strings.yaml",
+                "letters.txt"):
+        keys.append(change(rel))
+    keys.append(change("check.py", "    key = _web_key(b, v, prefix)\n", "    # changed\n"))
+    keys.append(change("check.py", '    return os.environ.get("MHB_KATEX", "") == "need"', "    # changed\n"))
+    assert len(set(keys)) == len(keys)
 
 
 def test_the_labels_of_the_figures_keep_their_key_with_a_new_mhb(monkeypatch):
@@ -260,3 +420,38 @@ def test_the_rendered_formulas_of_two_processes_are_kept(tmp_path, monkeypatch):
     assert texcheck.check_items([a], str(tmp_path), str(store)) == []
     salt = texcheck._salt(str(node))
     assert set(okfile.read_text().split()) == {a.key(salt), b.key(salt)}
+
+
+@pytest.mark.skipif(not FORK, reason="no fork")
+def test_the_processes_that_write_the_store_at_once_lose_no_formula(tmp_path, monkeypatch):
+    """Eight processes render formulas and write the store at the same time. Each one reads the store again and writes
+    it while it holds the lock (texcheck._locked), so no process writes over the formulas of another. The write is
+    slow here, so with no lock most of the formulas get lost."""
+    import time
+
+    node = tmp_path / "node"
+    (node / "node_modules" / "katex").mkdir(parents=True)
+    (node / "node_modules" / "katex" / "package.json").write_text('{"version": "0.19.1"}')
+    monkeypatch.setattr(texcheck, "katex_dir", lambda: str(node))
+    monkeypatch.setattr(texcheck, "render", lambda items, d: [""] * len(items))
+    replace = os.replace
+
+    def slow(a, b):
+        time.sleep(0.005)
+        replace(a, b)
+
+    monkeypatch.setattr(os, "replace", slow)
+    store = tmp_path / "store"
+
+    def formula(i: int, j: int) -> texcheck.Formula:
+        return texcheck.Formula(f"x_{{{i}}}^{{{j}}}", False, False, "p.html", "")
+
+    def work(i: int) -> int:
+        for j in range(20):
+            assert texcheck.check_items([formula(i, j)], str(tmp_path), str(store)) == []
+        return i
+
+    assert pool.run(work, range(8), n=8) == list(range(8))
+    salt = texcheck._salt(str(node))
+    got = set((store / f"katex-{salt}.txt").read_text().split())
+    assert got == {formula(i, j).key(salt) for i in range(8) for j in range(20)}

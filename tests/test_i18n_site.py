@@ -465,6 +465,32 @@ def test_the_vietnamese_pages_fall_back_to_english(copy, tmp_path):
     assert '<div lang="en">' in page and '<div class="untranslated" lang="vi">' in page
 
 
+def test_the_page_of_a_volume_counts_the_whole_chapters(copy, tmp_path):
+    """The Vietnamese page of a volume says how many chapters are whole in Vietnamese, as the release notes do, and
+    with downloads that the rest of its books is English."""
+    from conftest import translate
+
+    def page(name: str) -> str:
+        b = Book(copy, "vi")
+        b.collect()
+        out = tmp_path / name
+        reader.run(b, str(out), prefix="/vi/read/", downloads="yes")
+        return (out / "z0" / "index.html").read_text(encoding="utf-8")
+
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    files = "Bản PDF và EPUB có {} trên 2 chương bằng tiếng Việt; phần còn lại bằng tiếng Anh."
+    text = page("none")
+    assert "Đã dịch 0 trên 2 chương" in text and files.format(0) in text
+    translate(copy, "/01-parity/")
+    text = page("one")
+    assert "Đã dịch 1 trên 2 chương" in text and files.format(1) in text
+    translate(copy)
+    text = page("all")
+    assert "trên 2 chương" not in text and "Bản PDF và EPUB có" not in text
+    assert '<p class="vol-status">Đủ 2 chương</p>' in text
+
+
 def _sign(root: str, rel: str) -> None:
     """Make the symbol table of a summary a table of another kind, with the same third column."""
     text = open(os.path.join(root, rel), encoding="utf-8").read()

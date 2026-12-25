@@ -204,7 +204,8 @@ def cmd_i18n(args) -> int:
         done, total = languages.strings_done(book.root, lang)
         print(f"{lang.tag} {lang.name} ({lang.state}): {done} of {total} strings")
         for code, files in languages.status(book, lang, codes).items():
-            ready = "; a release includes it" if languages.whole(files) else ""
+            done, total = languages.chapters_done(book.root, lang, book.volume(code))
+            ready = f"; {done} of {total} chapters whole, so a release includes it" if done else ""
             print(f"  {code}: {languages.summary(files)}{ready}")
             if not args.files:
                 continue
@@ -217,24 +218,108 @@ def cmd_i18n(args) -> int:
     return 0
 
 
-# The modules of mhb that do not shape the pages of the web reader: the releases, the deploys, the stamp and the
-# version. A new mhb that changes only these keeps the dry runs of the reader (check.web_store()).
-NOT_WEB = ("__init__.py", "publish.py", "release.py", "gitsync.py", "stamp.py", "csp.py", "lean.py", "budget.py")
+# The dry run of the reader (check._web_volume) runs reader.py and texcheck.py: these, the modules of mhb that they
+# import (web_modules), the code of check.py that runs them (WEB_CODE), the data files of mhb (as the strings of
+# mhb/i18n/ and letters.txt) and the assets that they read (WEB_ASSETS) shape what it finds. A new mhb that changes
+# only other modules, as the releases, the deploys, the rules or the other checks, keeps the dry runs of the reader
+# (check.web_store()).
+WEB_ROOTS = ("reader.py", "texcheck.py")
+# check.web only chooses the books and the volumes of the dry runs (website.site_languages), so it is not here.
+WEB_CODE = ("_web_volume", "_web_key", "_md_hash", "_md_hashes", "texcheck_needed")
+WEB_ASSETS = ("web/**/*", "filters/*", "site/*.mjs", "site/package.json", "site/package-lock.json",
+              "site/katex-commands.txt")
+
+
+def web_modules(here: str = HERE) -> list[str]:
+    """The files of the mhb in the folder `here` (relative paths) that WEB_ROOTS import, directly or through other
+    files. Each import statement counts, at the top of a file or inside a function, as each import can run in the
+    dry run. A file in a package of mhb (as figlib/) brings the whole package. mhb/__init__.py (the version) counts
+    only when a file takes a name from it. tests/test_pool.py proves the list complete: it runs the reader and finds
+    no other module of mhb loaded, and no file of the list imports by a name in a string (importlib)."""
+    import ast
+
+    def unit(rel: str) -> list[str]:        # the file, or all the files of its package below mhb/
+        top = rel.split("/")[0]
+        if top == rel:
+            return [rel]
+        return sorted(os.path.relpath(f, here).replace(os.sep, "/")
+                      for f in glob.glob(os.path.join(here, top, "**", "*.py"), recursive=True))
+
+    def find(parts: list[str]) -> str | None:       # the file of the module mhb.<parts>, or None
+        base = os.path.join(here, *parts)
+        for f in (base + ".py", os.path.join(base, "__init__.py")):
+            if parts and os.path.isfile(f):
+                return os.path.relpath(f, here).replace(os.sep, "/")
+        return None
+
+    def imports(rel: str) -> set[str]:
+        tree = ast.parse(open(os.path.join(here, rel), encoding="utf-8").read())
+        pkg = rel.split("/")[:-1]
+        out = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    parts = a.name.split(".")
+                    if parts == ["mhb"]:
+                        out.add("__init__.py")      # import mhb, for mhb.__version__
+                    elif parts[0] == "mhb":
+                        out |= {f for i in range(2, len(parts) + 1) if (f := find(parts[1:i]))}
+            elif isinstance(n, ast.ImportFrom):
+                if n.level:
+                    base = pkg[:len(pkg) - (n.level - 1)] if n.level > 1 else pkg
+                    parts = base + (n.module.split(".") if n.module else [])
+                elif n.module and n.module.split(".")[0] == "mhb":
+                    parts = n.module.split(".")[1:]
+                else:
+                    continue
+                out |= {f for i in range(1, len(parts) + 1) if (f := find(parts[:i]))}
+                for a in n.names:
+                    f = find(parts + [a.name])
+                    if f:
+                        out.add(f)
+                    elif not parts:
+                        out.add("__init__.py")      # a name of mhb/__init__.py, as __version__
+        return out
+
+    seen: set[str] = set()
+    todo = list(WEB_ROOTS)
+    while todo:
+        for f in unit(todo.pop()):
+            if f not in seen:
+                seen.add(f)
+                todo += sorted(imports(f) - seen)
+    return sorted(seen)
+
+
+def _web_code(here: str) -> bytes:
+    """The source of the functions WEB_CODE of check.py in the folder `here`."""
+    import ast
+    text = open(os.path.join(here, "check.py"), encoding="utf-8").read()
+    code = {n.name: ast.get_source_segment(text, n) for n in ast.parse(text).body
+            if isinstance(n, ast.FunctionDef) and n.name in WEB_CODE}
+    return b"".join(name.encode() + b"\0" + code[name].encode() + b"\0" for name in WEB_CODE)
 
 
 @functools.cache
 def web_builder_hash() -> str:
-    """A hash of what shapes the pages of a volume besides its Markdown and its pictures: the modules of mhb but
-    NOT_WEB, the assets of web/ and filters/, the strings of mhb/i18n/, and the version of pandoc. The names are
-    relative, so all the clones and the copies on a computer share the key."""
+    """A hash of what shapes the pages of a volume besides its Markdown and its pictures (see WEB_ROOTS)."""
+    return _web_hash(HERE)
+
+
+def _web_hash(here: str) -> str:
+    """web_builder_hash of the mhb in the folder `here`: the files of web_modules, the code of WEB_CODE, each file of
+    mhb that is no Python (the strings of mhb/i18n/, letters.txt), the assets of WEB_ASSETS, and the version of
+    pandoc. The names are relative, so all the clones and the copies on a computer share the key."""
     h = hashlib.sha256()
-    files = sorted(f for f in glob.glob(os.path.join(HERE, "*.py")) if os.path.basename(f) not in NOT_WEB)
-    files += sorted(glob.glob(os.path.join(HERE, "i18n", "**", "*.yaml"), recursive=True))
-    for pat in ("web/**/*", "filters/*"):
+    files = [os.path.join(here, f) for f in web_modules(here)]
+    files += sorted(f for f in glob.glob(os.path.join(here, "**", "*"), recursive=True)
+                    if os.path.isfile(f) and not f.endswith((".py", ".pyc")) and "__pycache__" not in f)
+    for pat in WEB_ASSETS:
         files += sorted(f for f in glob.glob(os.path.join(ASSETS, pat), recursive=True) if os.path.isfile(f))
     for f in files:
-        h.update(os.path.relpath(f, ASSETS if f.startswith(ASSETS) else HERE).encode() + b"\0")
+        h.update(os.path.relpath(f, ASSETS if f.startswith(ASSETS) else here).replace(os.sep, "/").encode() + b"\0")
         h.update(open(f, "rb").read())
+    h.update(_web_code(here))
     try:
         h.update(subprocess.run(["pandoc", "--version"], capture_output=True, text=True).stdout.split("\n", 1)[0]
                  .encode())
@@ -259,7 +344,7 @@ _NICE_AS_HASHED = ('def nice() -> list[str]:\n'
 # The messages of mhb/i18n/*/strings.yaml that no book reads: those of the web reader that came after mhb 0.2.48.
 # book_builder_hash leaves out their lines (each one line, "key: text"), so that a new message of the site builds no
 # book again. A message that the PDF or the EPUB shows may not be here.
-WEB_ONLY = ("site.on_page",)
+WEB_ONLY = ("site.on_page", "site.files_partial")
 
 # The messages that md.py writes into the Markdown of a volume, and that came after mhb 0.2.48: the input key of a
 # volume holds its Markdown, so a new message of this kind builds again only the books that print it.
@@ -515,7 +600,8 @@ def main(argv=None) -> int:
     c.add_argument("--no-web", action="store_true", help="skip the dry run of the web reader (P001), which takes "
                    "pandoc and about 5 seconds a volume")
     c.add_argument("--jobs", type=int, default=0, help="the volumes checked at once, a process each (default "
-                   "$MHB_CHECK_JOBS, else the cores less two); 1 checks them one after another")
+                   "$MHB_CHECK_JOBS, else $MHB_JOBS, else the cores less two); 1 checks them one after "
+                   "another")
     b = sub.add_parser("build", parents=[common], help="write the PDF and the EPUB of each volume")
     b.add_argument("--volume", default="all")
     b.add_argument("--formats", default="pdf,epub", help="a list of tex, pdf and epub")

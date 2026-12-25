@@ -236,13 +236,32 @@ def check_items(items: list[Formula], root: str, store: str) -> list[tuple[str, 
                 why = err.splitlines()[0][:300]
                 out.append((path, line, f"{_page(f)}the site cannot render {_short(f.tex)}: {why}", HINT, True))
     os.makedirs(store, exist_ok=True)
-    with contextlib.suppress(OSError):     # what the other processes of a check (pool.py) wrote since the read
-        ok |= set(open(okfile, encoding="utf-8").read().split())
-    tmp = f"{okfile}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(sorted(ok)) + "\n")
-    os.replace(tmp, okfile)      # also the time of use, for the prune of mhb publish
+    with _locked(okfile):
+        with contextlib.suppress(OSError):     # what the other processes of a check (pool.py) wrote since the read
+            ok |= set(open(okfile, encoding="utf-8").read().split())
+        tmp = f"{okfile}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(sorted(ok)) + "\n")
+        os.replace(tmp, okfile)      # also the time of use, for the prune of mhb publish
     return out
+
+
+@contextlib.contextmanager
+def _locked(path: str):
+    """Hold the lock file `path`.lock: one process at a time reads the store again and writes it, so two processes
+    of a check (pool.py), or two checks, that write at the same time lose no formula of the other. With no fcntl (on
+    Windows) there is no lock, as before mhb 0.2.50."""
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    with open(path + ".lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 def _page(f: Formula) -> str:

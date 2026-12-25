@@ -132,6 +132,7 @@ site.status_translated: "Đã dịch {done} trên {total} chương"
 site.files: Tải về
 site.files_draft: "Tải bản nháp với các chương đã viết:"
 site.no_files: Bản PDF và EPUB sẽ có trong lần phát hành tới.
+site.files_partial: "Bản PDF và EPUB có {done} trên {total} chương bằng tiếng Việt; phần còn lại bằng tiếng Anh."
 site.read_in_english: Đọc bằng tiếng Anh
 site.shelf_level: "{shelf}, {level}"
 level.elementary: Tiểu học

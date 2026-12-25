@@ -10,10 +10,12 @@ The steps:
    https://github.com/<repo>/releases/latest/download/S11-expressions-and-equations.pdf always gives the newest file.
 4. The notes of the release list each volume: complete, or a draft with the chapters that are written, and its pages,
    figures and exercises.
-5. Each translation whose state in i18n/languages.yaml is active or released adds the volumes that are whole in it:
-   every file is translated, no draft follows an older English text, no file is stale, and `mhb check --lang` gives
-   no fault in the files of the volume. A draft that no reviewer has read yet is allowed; its copyright page says
-   so. Those files are <code>-<slug>-<lang>.pdf and .epub, and the notes give the state of each language.
+5. Each translation whose state in i18n/languages.yaml is active or released adds the volumes that have at least
+   one whole chapter in it (chapter.yaml and all the files of the chapter, its solutions too, are translated) and no
+   fault of `mhb check --lang` in their files. A part that is not translated stays English with a note, and a stale
+   file or a draft of an older English text stays in, as on the website. A draft that no reviewer has read yet is
+   allowed; its copyright page says so. Those files are <code>-<slug>-<lang>.pdf and .epub, and the notes give the
+   state of each language and how many chapters of each volume are in it.
 6. `gh release create` makes the tag on the commit of HEAD and uploads the files. When the release exists already on
    the same commit, `gh release upload --clobber` replaces the files and `gh release edit` replaces the notes. A tag
    on another commit stops the release.
@@ -57,19 +59,25 @@ def status(v) -> str:
     return f"draft, {len(v.chapters)} of {len(v.chapters) + len(v.planned)} chapters"
 
 
-RELEASED = ("active", "released")      # the states of a language whose whole volumes a release includes
+RELEASED = ("active", "released")      # the states of a language whose volumes a release includes
 
 
-def lang_state(t: dict) -> str:
-    """The state of a volume in a language for the notes, from languages.counts and the faults of its check."""
+def lang_state(t: dict, name: str = "") -> str:
+    """The state of a volume in a language for the notes, from languages.counts, the whole chapters (`chapters`,
+    from languages.chapters_done) and the faults of its check."""
     if t.get("faults"):
         return f"not included: {t['faults']} faults of mhb check --lang"
-    parts = [f"{t[k]} {k}" for k in ("missing", "stale") if t.get(k)]
+    done, total = t.get("chapters") or (0, 0)
+    if not done:
+        return "not included: no whole chapter yet"
+    out = ["draft, not reviewed" if t.get("draft") else "reviewed"]
+    if done < total:
+        out.append(f"{done} of {total} chapters in {name or 'the language'}; the rest in English")
+    if t.get("stale"):
+        out.append(f"{t['stale']} stale")
     if t.get("behind"):
-        parts.append(f"{t['behind']} behind the English text")
-    if parts:
-        return "not included: " + ", ".join(parts)
-    return "draft, not reviewed" if t.get("draft") else "reviewed"
+        out.append(f"{t['behind']} behind the English text")
+    return "; ".join(out)
 
 
 def lang_notes(version: str, langs: list[dict], repo: str) -> list[str]:
@@ -89,10 +97,13 @@ def lang_notes(version: str, langs: list[dict], repo: str) -> list[str]:
             done = t.get("current", 0) + t.get("draft", 0) + t.get("stale", 0)
             files = " ".join(f"[{ext.upper()}](https://github.com/{repo}/releases/download/{version}/{r['name']}.{ext})"
                              for ext in ("pdf", "epub") if r.get(ext))
-            lines.append(f"| {r['code']} {r['title']} | {lang_state(t)} | {done} of {t.get('total', 0)} | {files} |")
+            lines.append(f"| {r['code']} {r['title']} | {lang_state(t, g['name'])} | {done} of {t.get('total', 0)} | "
+                         f"{files} |")
         lines.append("")
-    lines.append("A volume is in a language when all its files are translated from the English text of this release. "
-                 "A draft translation is one that no reviewer has read yet.")
+    lines.append("A volume is in a language when at least one of its chapters is whole in it (the chapter and all its "
+                 "pages and solutions are translated) and the check of the language gives no fault in its files. A "
+                 "part that is not translated yet is in English, with a note. A stale translation stays in, as on the "
+                 "website. A draft translation is one that no reviewer has read yet.")
     return lines
 
 
@@ -262,9 +273,9 @@ def cmd_release(args) -> int:
 
 def translations(root: str, vols: list, out: str, version: str, files: list[str],
                  only: set[str] | None = None, jobs: int = 0) -> list[dict]:
-    """Build the volumes that are whole in each active or released language, copy their files to stable names in
-    `out` and add them to `files`. The result has one entry per language other than English, for the notes. With
-    `only`, a set of tags in lower case, the other languages are left out."""
+    """Build the volumes with a whole chapter in each active or released language (languages.chapters_done), copy
+    their files to stable names in `out` and add them to `files`. The result has one entry per language other than
+    English, for the notes. With `only`, a set of tags in lower case, the other languages are left out."""
     from . import languages
     from .__main__ import main
     from .book import Book
@@ -290,9 +301,10 @@ def translations(root: str, vols: list, out: str, version: str, files: list[str]
             t = languages.counts(states)
             prefix = f"i18n/{lang.folder}/{v.dirname}/"
             t["faults"] = sum(1 for d in diags if d.level == FAULT and (d.path.startswith(prefix) or strings_bad))
+            t["chapters"] = list(languages.chapters_done(root, lang, v))
             g["rows"].append({"code": v.code, "title": book.volume(v.code).title, "translation": t,
                               "name": stable_name(v, lang.tag.lower())})
-            if languages.whole(states) and not t["faults"]:
+            if t["chapters"][0] and not t["faults"]:
                 ok.append(v.code)
         if not ok:
             continue

@@ -15,6 +15,10 @@ Each English file has one of four states in each language:
     current   reviewed, and `source_hash` is the hash of the English file now
     stale     reviewed, but the English file has changed since
 
+A chapter is whole in a language when chapter.yaml and every file of the chapter, its solutions too, have a translated
+file, in any state (chapter_whole). A release of the language includes a volume with at least one whole chapter; the
+other parts stay English, with a note.
+
 The list of languages is mhb/i18n/languages.yaml, or i18n/languages.yaml of the handbook when it has one. The check
 of the strings of each language (I003) is here too: a translated message must parse, must be a message of English,
 and must use the values of the English message; a language in the state `active` or `released` must translate every
@@ -154,9 +158,16 @@ def sources(vol) -> list[str]:
 
     out = [vol.yaml_rel] + [rel(f) for f in vol.front]
     for ch in vol.chapters:
-        out.append(ch.yaml_rel)
-        out += [rel(f) for f in ch.files] + ([rel(ch.solutions)] if ch.solutions else [])
+        out += chapter_sources(ch)
     return out + [rel(f) for f in vol.back]
+
+
+def chapter_sources(ch) -> list[str]:
+    """The English files of a chapter, relative to the root: chapter.yaml, its pages and its solutions."""
+    def rel(f) -> str:
+        return f.source or f.rel
+
+    return [ch.yaml_rel] + [rel(f) for f in ch.files] + ([rel(ch.solutions)] if ch.solutions else [])
 
 
 def translated(lang: Language, rel: str) -> str:
@@ -210,10 +221,16 @@ def counts(states: list[FileState]) -> dict[str, int]:
     return out
 
 
-def whole(states: list[FileState]) -> bool:
-    """A volume that a release of the language may include: every file is there, and each one translates the English
-    text as it is now. A draft (not reviewed) is allowed; the copyright page then says so."""
-    return bool(states) and all(f.state in ("current", "draft") and not f.behind for f in states)
+def chapter_whole(root: str, lang: Language, ch) -> bool:
+    """A chapter that the books of the language print in the language: chapter.yaml and every file of the chapter,
+    its solutions too, have a translated file. A stale file or a draft of an older English text counts: the book shows
+    that translation, as the website does, and `mhb check --lang` reports it."""
+    return all(os.path.exists(os.path.join(root, translated(lang, rel))) for rel in chapter_sources(ch))
+
+
+def chapters_done(root: str, lang: Language, vol) -> tuple[int, int]:
+    """How many chapters of the volume are whole in the language (chapter_whole), and how many chapters it has."""
+    return sum(chapter_whole(root, lang, ch) for ch in vol.chapters), len(vol.chapters)
 
 
 def strings_done(root: str, lang: Language) -> tuple[int, int]:
