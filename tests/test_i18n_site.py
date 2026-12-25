@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -489,6 +490,45 @@ def test_the_page_of_a_volume_counts_the_whole_chapters(copy, tmp_path):
     text = page("all")
     assert "trên 2 chương" not in text and "Bản PDF và EPUB có" not in text
     assert '<p class="vol-status">Đủ 2 chương</p>' in text
+
+
+def test_the_note_of_a_whole_translation_has_no_count():
+    """The note on the page of a translated volume counts the files only while some are English."""
+    def s(key, **kw):
+        return key + (f" {kw['done']}/{kw['total']}" if kw else "")
+
+    def note(**t):
+        return reader.translation_note(SimpleNamespace(translation=dict(t)), s)
+    assert note(total=19, missing=13, draft=6) == '<p class="i18n-note">site.translated 6/19 i18n.unreviewed</p>\n'
+    assert note(total=19, missing=0, draft=6) == '<p class="i18n-note">i18n.unreviewed</p>\n'
+    assert note(total=19, missing=0, current=19) == ""
+    assert note(total=19, missing=2, current=17) == '<p class="i18n-note">site.translated 17/19</p>\n'
+
+
+@pytest.mark.parametrize("reviewed, changed, notes", [
+    (False, False, ["draft"]),             # a fresh draft: the note of a draft only
+    (True, False, []),                     # reviewed and fresh: no note
+    (True, True, ["stale"]),               # reviewed, and the English text changed since: stale
+    (False, True, ["draft", "stale"]),     # a draft that is behind: both
+])
+def test_a_stale_page_says_that_english_changed(copy, tmp_path, reviewed, changed, notes):
+    """A page whose translation is older than its English file shows that older text; a short note says so and links
+    the English page."""
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    rel = "Z0-even-and-odd/00-front/preface.md"
+    if reviewed:
+        p = os.path.join(copy, "i18n", "vi", rel)
+        text = open(p, encoding="utf-8").read()
+        write(copy, f"i18n/vi/{rel}", text.replace('reviewed_by: ""', "reviewed_by: R", 1))
+    if changed:
+        with open(os.path.join(copy, "content", rel), "a", encoding="utf-8") as f:
+            f.write("\nOne more line.\n")
+    page = (_site(copy, tmp_path) / "vi" / "read" / "z0" / "preface" / "index.html").read_text(encoding="utf-8")
+    got = [k for k, mark in (("draft", "Bản dịch này là bản nháp."),
+                             ("stale", "Bản tiếng Anh của trang này đã thay đổi từ khi dịch.")) if mark in page]
+    assert got == notes
+    assert ('<a href="/read/z0/preface/" hreflang="en" lang="en">Đọc bằng tiếng Anh</a>' in page) == changed
 
 
 def _sign(root: str, rel: str) -> None:

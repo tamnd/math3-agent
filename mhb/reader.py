@@ -314,6 +314,7 @@ class Part:
     html: str = ""
     draft: bool = False    # in a translated book: the file is a translation that no reviewer has read
     english: bool = False  # in a translated book: the file is not translated, so it is in English
+    stale: bool = False    # in a translated book: the English file has changed since the translation (stale())
 
 
 @dataclasses.dataclass
@@ -379,25 +380,43 @@ def english(f) -> bool:
     return f is not None and bool(getattr(f, "fallback", False))
 
 
-def plan(v: Volume) -> list[Part]:
+def stale(f, root: str) -> bool:
+    """A translated file whose English file has changed since the translator read it (its source_hash is not the hash
+    of the English file now): a stale file, or a draft that is behind. The page shows the older text."""
+    from .translation import behind
+
+    if f is None or not f.source or not root:
+        return False
+    try:
+        with open(os.path.join(root, f.source), "rb") as g:
+            return behind(g.read(), f.fm)
+    except OSError:
+        return False
+
+
+def plan(v: Volume, root: str = "") -> list[Part]:
+    """The parts of a volume in the order of the book. With `root`, the root of the handbook, a translated part knows
+    whether its English file changed since (stale())."""
+    def marks(f) -> dict:
+        return {"draft": draft(f), "english": english(f), "stale": stale(f, root)}
+
     out = []
     for f in v.front:
-        out.append(Part(label_id(f"sec:{f.slug}"), "front", f.slug, source=f.rel, draft=draft(f), english=english(f)))
+        out.append(Part(label_id(f"sec:{f.slug}"), "front", f.slug, source=f.rel, **marks(f)))
     for ch in v.chapters:
         n = str(ch.num)
         out.append(Part(label_id(ch.label), "chapter", ch.slug, ch, ch.index.rel if ch.index else ch.yaml_rel,
-                        draft=draft(ch.index), english=english(ch.index)))
+                        **marks(ch.index)))
         for f in ch.sections:
-            out.append(Part(label_id(f"sec:{f.slug}"), "section", f.slug, ch, f.rel, draft=draft(f),
-                            english=english(f)))
+            out.append(Part(label_id(f"sec:{f.slug}"), "section", f.slug, ch, f.rel, **marks(f)))
         for name in ("notes", "summary", "exercises"):
             f = getattr(ch, name)
             if f is not None:
-                out.append(Part(f"{name}-{n}", "part", name, ch, f.rel, draft=draft(f), english=english(f)))
+                out.append(Part(f"{name}-{n}", "part", name, ch, f.rel, **marks(f)))
         out.append(Part(f"answers-{n.lower()}", "answers", "", ch))
         out.append(Part(f"works-{n}", "works", "", ch))
     for f in v.back:
-        out.append(Part(label_id(f"sec:{f.slug}"), "back", f.slug, source=f.rel, draft=draft(f), english=english(f)))
+        out.append(Part(label_id(f"sec:{f.slug}"), "back", f.slug, source=f.rel, **marks(f)))
     out += [Part("solutions", "solutions", ""), Part("notation", "notation", "notation"),
             Part("index", "index", "index")]
     return out
@@ -729,7 +748,7 @@ def volume_url(prefix: str, v: Volume) -> str:
 def volume_md(book, v: Volume) -> tuple[str, list[Part]]:
     """The Markdown that pandoc turns into the pages of a volume, with a marker for each page, and the parts."""
     md, _, conv = book.markdown(v)
-    md, parts = mark(md, plan(v))
+    md, parts = mark(md, plan(v, book.root))
     return md + "\n\n" + blocks_md(conv, book.notation.expand), parts
 
 
@@ -1354,10 +1373,10 @@ def translation_note(v: Volume, s) -> str:
     if not t.get("total"):
         return ""
     done = t["total"] - t.get("missing", 0)
-    out = s("site.translated", done=done, total=t["total"])
+    out = [s("site.translated", done=done, total=t["total"])] if done < t["total"] else []   # else no count
     if t.get("draft"):
-        out += " " + s("i18n.unreviewed")
-    return f'<p class="i18n-note">{html.escape(out)}</p>\n'
+        out.append(s("i18n.unreviewed"))
+    return f'<p class="i18n-note">{html.escape(" ".join(out))}</p>\n' if out else ""
 
 
 def word(s, key: str) -> str:
@@ -1611,6 +1630,11 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             src = f'<p class="page-src"><a href="{where}">{s("site.page_source")}</a></p>' if pg.source else ""
             note = (f'<p class="i18n-note">{html.escape(s("i18n.unreviewed"))}</p>\n'
                     if any(x.draft for x in pg.parts) else "")
+            if any(x.stale for x in pg.parts):
+                en = next((u for a, u in alternates(alts, prefix, pg.url, v.code) if a.lang == "en"), "")
+                read_en = html.escape(s("site.read_in_english"))
+                link = f' <a href="{en}" hreflang="en" lang="en">{read_en}</a>' if en else ""
+                note += f'<p class="i18n-note i18n-stale">{html.escape(s("site.page_stale"))}{link}</p>\n'
             write(pg.url, {
                 "title": html.escape(f"{pg.long_text}: {v.code} {v.title}"),
                 "description": meta(pg.html),

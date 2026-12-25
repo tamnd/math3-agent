@@ -10,6 +10,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - `mhb check`: the warning R012, a noun of a numbered thing right before a reference of another kind: "Weyl's theorem @cor:man-weyl" prints "Weyl's theorem Corollary 8.2". The hint puts the reference in parentheses. R011 stays the warning for the kind word of the reference itself. No book is built again (#106).
 - `mhb check`: the fault R013, a reference with a capital in its kind, as `@Thm:x`. The kind of a label is lower case, so this was no reference: the page and the book printed "@Thm:x" as it is, and the check said nothing. The fault is in the text of the pages and in the captions of the figures, in English and in each language, and not in code or formulas. The hint gives the reference in lower case. No book gets a new key (#121).
 - `MHB_JOBS` counts for `mhb check` too: the processes of a check are `--jobs`, else `MHB_CHECK_JOBS`, else `MHB_JOBS`, else the cores less two (#121).
+- The reader: a translated page whose English file changed since the translation (a stale file, or a draft that is behind) shows the older text, as before, and now has a short note that says so, with a link to the English page (`site.page_stale`, in `WEB_ONLY`: no book is built again).
 
 ### Changed
 
@@ -18,6 +19,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Fixed
 
+- The reader: the note on the page of a translated volume gives the count of translated files and "The rest is in English" only while some files are English. With every file translated it says only that the translation is a draft, or nothing.
 - `mhb check`: two processes of a check that write the store of the rendered formulas at the same time lose no formula of the other. They now read the store again and write it while they hold a lock file (`katex-*.txt.lock`). Before, a process could write over the formulas that the other one had just added, and the next check rendered them again (#121).
 
 - The PDF: a paragraph that is only a bold head (for example "**Hints.**" or "**What you need.**") stays with the list, the table, the display or the listing after it. Before, the head could stand by itself at the foot of a page.

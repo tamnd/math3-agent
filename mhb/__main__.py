@@ -344,7 +344,7 @@ _NICE_AS_HASHED = ('def nice() -> list[str]:\n'
 # The messages of mhb/i18n/*/strings.yaml that no book reads: those of the web reader that came after mhb 0.2.48.
 # book_builder_hash leaves out their lines (each one line, "key: text"), so that a new message of the site builds no
 # book again. A message that the PDF or the EPUB shows may not be here.
-WEB_ONLY = ("site.on_page", "site.files_partial")
+WEB_ONLY = ("site.on_page", "site.files_partial", "site.page_stale")
 
 # The messages that md.py writes into the Markdown of a volume, and that came after mhb 0.2.48: the input key of a
 # volume holds its Markdown, so a new message of this kind builds again only the books that print it.
