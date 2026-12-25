@@ -58,7 +58,9 @@ GOOD_VOLUMES = """| Level | Volumes | Pages |
 """
 
 
-GOOD_TOTALS = GOOD_VOLUMES.split("\n\n")[0] + "\n"
+GOOD_TOTALS = "The roadmap has 6 volumes and 3,100 pages of budget.\n\n" + GOOD_VOLUMES.split("\n\n")[0] + "\n"
+
+HEAD = "| Code | Title | Level | Year | Prerequisites | Pages |\n| --- | --- | --- | --- | --- | --- |\n"
 
 GOOD_SHELF = """| Code | Title | Level | Year | Prerequisites | Pages |
 | --- | --- | --- | --- | --- | --- |
@@ -80,6 +82,13 @@ def handbook(root):
     (d / "paths.md").write_text(GOOD_PATHS)
     (d / "volumes.md").write_text(GOOD_VOLUMES)
     (d / "A-algebra.md").write_text(GOOD_SHELF)
+    (d / "S-school.md").write_text(
+        HEAD + "| S1 | One | high | 9 | none | 100 |\n\n"
+        "Totals: 1 volumes, 100 pages; by level: high 1 volume, 100 pages.\n")
+    (d / "N-analysis.md").write_text(
+        HEAD + "| N1 | Four | undergraduate | 1 | A1 | 400 |\n| N2 | Five | undergraduate | 2 | A1, N1 | 500 |\n\n"
+        "Totals: 2 volumes, 900 pages; by level: undergraduate 2 volumes, 900 pages (year 1: 1 volume, 400 pages; "
+        "year 2: 1 volume, 500 pages).\n")
     for name, code, budget, prereqs in (("A1-two", "A1", 200, ["S1"]), ("N2-five", "N2", 500, ["N1", "A1"])):
         (root / "content" / name).mkdir(parents=True)
         text = yaml.safe_dump({"code": code, "budget": budget, "prerequisites": prereqs})
@@ -181,6 +190,36 @@ def test_wrong_shelf_file(old, new):
     assert text == GOOD_SHELF and len(wrong) == 1 and not stay
 
 
+def test_missing_part_of_the_totals():
+    r = rp.Roadmap(data())
+    text = GOOD_SHELF.replace("(year 1: 2 volumes, 500 pages)", "(two)")
+    assert rp.shelf(text, r, "A-algebra.md")[2] == ["A-algebra.md: year 1 misses in the line of totals"]
+    text = GOOD_SHELF.replace("1,600 pages.", "1,600 pgs.")
+    assert rp.shelf(text, r, "A-algebra.md")[2] == ["A-algebra.md: graduate misses in the line of totals"]
+
+
+def test_a_missing_path():
+    text = "\n".join(f"| {n} | Reader | A1 | A1 | 1 | 200 |" for n in (1, 3))
+    assert rp.paths(text, rp.Roadmap(data()))[2] == ["paths.md: the numbers of the paths are 1, 3"]
+
+
+def test_the_sentence_with_the_totals():
+    r = rp.Roadmap(data())
+    text, wrong, _ = rp.front(GOOD_TOTALS.replace("3,100 pages of", "3,000 pages of"), r)
+    assert text == GOOD_TOTALS and len(wrong) == 1
+    assert rp.front(GOOD_TOTALS.replace("The roadmap", "It"), r)[2] == ["docs/roadmap.md: no sentence with the totals"]
+
+
+def test_missing_files(tmp_path, capsys):
+    d = handbook(tmp_path)
+    (d / "A-algebra.md").unlink()
+    for f in tmp_path.glob("content/*/volume.yaml"):
+        f.unlink()
+    assert rp.main([str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "no files for the shelf A" in out and "content/: no volume.yaml" in out
+
+
 def test_missing_line_of_totals():
     text = GOOD_SHELF.replace("Totals:", "Sums:")
     assert rp.shelf(text, rp.Roadmap(data()), "A-algebra.md")[2] == ["A-algebra.md: no lines of totals"]
@@ -193,10 +232,13 @@ def test_volume_yaml(tmp_path):
     f = tmp_path / "content/A1-two/volume.yaml"
     f.write_text("code: A1\nbudget: 250\nprerequisites: []\n")
     (tmp_path / "content/N2-five/volume.yaml").write_text("code: N7\nbudget: 1\n")
+    (tmp_path / "content/X").mkdir()
+    (tmp_path / "content/X/volume.yaml").write_text("budget: 1\n")
     assert rp.folders(tmp_path, r) == [
         "content/A1-two/volume.yaml: budget is 250, and the roadmap has 200",
         "content/A1-two/volume.yaml: prerequisites is [], and the roadmap has ['S1']",
         "content/N2-five/volume.yaml: N7 is not in roadmap.yaml",
+        "content/X/volume.yaml: None is not in roadmap.yaml",
     ]
 
 
@@ -204,7 +246,7 @@ def test_main_writes_and_then_finds_nothing(tmp_path, capsys):
     d = handbook(tmp_path)
     (d / "paths.md").write_text(GOOD_PATHS.replace("N1, A2", "A2, N1"))
     (d / "volumes.md").write_text(GOOD_VOLUMES.replace("| 400 |", "| 450 |").replace("| 1,400 |", "| 1,450 |"))
-    (tmp_path / "docs/roadmap.md").write_text(GOOD_TOTALS.replace("3,100", "3,000"))
+    (tmp_path / "docs/roadmap.md").write_text(GOOD_TOTALS.replace("| 3,100", "| 3,000"))
     assert rp.main([str(tmp_path)]) == 1
     assert "faults: 4" in capsys.readouterr().out
     assert rp.main([str(tmp_path), "--write"]) == 0

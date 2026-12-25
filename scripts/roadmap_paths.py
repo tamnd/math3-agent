@@ -13,7 +13,7 @@ HANDBOOK is a checkout of math3-handbook. The script reads the volumes from road
 - docs/plan/roadmap/volumes.md: the prerequisites and the pages in the row of each volume, and the tables of totals;
 - the shelf files (docs/plan/roadmap/A-algebra.md and so on): the prerequisites and the pages in the summary table, and
   the line of totals below it;
-- docs/roadmap.md: the table of totals.
+- docs/roadmap.md: the table of totals and the sentence before it.
 
 The reading order goes through the volumes by level, year, shelf and number, and takes a volume as soon as all its
 prerequisites are there. So each volume comes after its prerequisites.
@@ -105,11 +105,11 @@ def row(xs: list[str]) -> str:
 
 def paths(text: str, r: Roadmap) -> tuple[str, list[str], list[str], list[str]]:
     """paths.md with the right rows, the wrong rows, the faults that stay, and the volumes that no goal needs."""
-    out, wrong, stay, notes, rows = [], [], [], [], 0
+    out, wrong, stay, notes, rows = [], [], [], [], []
     for line in text.split("\n"):
         if PATH.match(line):
-            rows += 1
             number, reader, goals, codes, _, _ = cells(line)
+            rows.append(int(number))
             aims, have = re.split(r",\s*", goals), re.split(r",\s*", codes)
             if bad := [c for c in dict.fromkeys(aims + have) if c not in r.volumes]:
                 stay.append(f"path {number}: not in roadmap.yaml: {', '.join(bad)}")
@@ -126,6 +126,8 @@ def paths(text: str, r: Roadmap) -> tuple[str, list[str], list[str], list[str]]:
         out.append(line)
     if not rows:
         stay.append("paths.md: no row of a path")
+    elif rows != list(range(rows[0], rows[0] + len(rows))):
+        stay.append(f"paths.md: the numbers of the paths are {', '.join(map(str, rows))}")
     return "\n".join(out), wrong, stay, notes
 
 
@@ -189,17 +191,34 @@ def shelf(text: str, r: Roadmap, name: str) -> tuple[str, list[str], list[str]]:
     whole = f"Totals: {len(codes)} volumes, {sum(r.pages[c] for c in codes):,}"
     new = re.sub(r"^Totals: \d+ volumes, [\d,]+", whole, old)
     lines[at[0]] = new = PART.sub(part, new)
+    found = {m["of"] for m in PART.finditer(new)}
+    parts = dict.fromkeys(k for c in codes for k in (r.volumes[c]["level"], f"year {r.volumes[c].get('year')}"))
+    stay += [f"{name}: {k} misses in the line of totals" for k in parts if k not in found and k != "year None"]
     if new != old:
         wrong.append(f"{name}:\n  is     {old}\n  should {new}")
     return "\n".join(lines), wrong, stay
 
 
+def front(text: str, r: Roadmap) -> tuple[str, list[str], list[str]]:
+    """docs/roadmap.md with the right totals in the table and in the sentence before it, as volumes()."""
+    name = "docs/roadmap.md"
+    text, wrong, stay = totals(text, r, name, [*r.levels, "total"])
+    should = f"The roadmap has {len(r.volumes)} volumes and {sum(r.pages.values()):,} pages of budget."
+    if not (m := re.search(r"The roadmap has [\d,]+ volumes and [\d,]+ pages of budget\.", text)):
+        return text, wrong, [*stay, f"{name}: no sentence with the totals"]
+    if m[0] != should:
+        wrong.append(f"{name}:\n  is     {m[0]}\n  should {should}")
+    return text.replace(m[0], should), wrong, stay
+
+
 def folders(handbook: pathlib.Path, r: Roadmap) -> list[str]:
     """The differences between roadmap.yaml and the volume.yaml of each volume that has a folder in content/."""
-    out = []
-    for f in sorted(handbook.glob("content/*/volume.yaml")):
+    out, files = [], sorted(handbook.glob("content/*/volume.yaml"))
+    if not files:
+        out.append("content/: no volume.yaml (is this a sparse checkout?)")
+    for f in files:
         v = yaml.safe_load(f.read_text(encoding="utf-8"))
-        c, name = v["code"], f.relative_to(handbook)
+        c, name = v.get("code"), f.relative_to(handbook)
         if c not in r.volumes:
             out.append(f"{name}: {c} is not in roadmap.yaml")
             continue
@@ -217,12 +236,14 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     r = Roadmap(yaml.safe_load((a.handbook / "roadmap.yaml").read_text(encoding="utf-8")))
     d = a.handbook / "docs/plan/roadmap"
+    wrong, stay = [], folders(a.handbook, r)
     checks = [(d / "paths.md", lambda t: paths(t, r)), (d / "volumes.md", lambda t: volumes(t, r))]
     for s in r.shelves:
         files = sorted(d.glob(f"{s}-*.md"))
         checks += [(f, lambda t, n=f.name: shelf(t, r, n)) for f in files]
-    checks.append((a.handbook / "docs/roadmap.md", lambda t: totals(t, r, "docs/roadmap.md", [*r.levels, "total"])))
-    wrong, stay = [], folders(a.handbook, r)
+        if len(files) != 1:
+            stay.append(f"docs/plan/roadmap: {len(files) or 'no'} files for the shelf {s}")
+    checks.append((a.handbook / "docs/roadmap.md", lambda t: front(t, r)))
     for f, check in checks:
         old = f.read_text(encoding="utf-8")
         new, bad, left, *notes = check(old)
