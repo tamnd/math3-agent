@@ -12,7 +12,6 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - `mhb check`: the fault R013, a reference with a capital in its kind, as `@Thm:x`. The kind of a label is lower case, so this was no reference: the page and the book printed "@Thm:x" as it is, and the check said nothing. The fault is in the text of the pages and in the captions of the figures, in English and in each language, and not in code or formulas. The hint gives the reference in lower case. No book gets a new key (#121).
 - `MHB_JOBS` counts for `mhb check` too: the processes of a check are `--jobs`, else `MHB_CHECK_JOBS`, else `MHB_JOBS`, else the cores less two (#121).
 - The reader: a translated page whose English file changed since the translation (a stale file, or a draft that is behind) shows the older text, as before, and now has a short note that says so, with a link to the English page (`site.page_stale`, in `WEB_ONLY`: no book is built again).
-- `mhb publish`: the summary has a line "disk": the free space of the disk of the state folder at the start, the least during the run (read every 10 s, with its time and the step before it) and at the end. So the log of a run tells which step needs the space.
 
 ### Changed
 
@@ -24,13 +23,24 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 - The reader: the note on the page of a translated volume gives the count of translated files and "The rest is in English" only while some files are English. With every file translated it says only that the translation is a draft, or nothing.
 - `mhb check`: two processes of a check that write the store of the rendered formulas at the same time lose no formula of the other. They now read the store again and write it while they hold a lock file (`katex-*.txt.lock`). Before, a process could write over the formulas that the other one had just added, and the next check rendered them again (#121).
-- `mhb publish` on a Mac: the disk peak of the site build. tex.mjs wrote the pages faster than site/squeeze.py compressed them, so in the run 20261225-214337 about 4 GB of the disk came back only with the last pass after tex.mjs, and the hourly releases stopped for want of space. Now the command that squeeze.py watches (tex.mjs, fingerprint.py) stops while more than `MHB_SQUEEZE_MB` megabytes (default 256) of the files it wrote are plain, and goes on when they are compressed. The line of squeeze.py gives the most plain megabytes that waited. No byte of the site changes.
 
 - The PDF: a paragraph that is only a bold head (for example "**Hints.**" or "**What you need.**") stays with the list, the table, the display or the listing after it. Before, the head could stand by itself at the foot of a page.
 - The PDF: the page number of a reference ("Exercise 1.18, p. 44") is the page of the head it names. When an environment moved to the next page, its anchor stayed on the page before, so about 1 in 20 of these numbers was one too small. The same change puts right the pages of the solutions, of the check boxes and of the figures.
 - `scripts/overfull.py` reads the new command `\mhbstheadline`, so it names the head near a wide line.
 
 These changes are in `tex/` and `filters/`, so each book (PDF and EPUB, each language) gets a new key and is built again once. No figure is drawn again: the figure keys do not change.
+
+## [0.2.50] - 2026-12-26
+
+A patch of 0.2.49 for `mhb publish` on a Mac, so that the build of the site needs less free space on the disk. The books, the figures and the pages of the site do not change, and they keep their keys: only mhb/publish.py and site/squeeze.py change.
+
+### Added
+
+- `mhb publish`: the summary has a line "disk": the free space of the disk of the state folder at the start, the least during the run (read every 10 s, with its time and the step before it) and at the end. So the log of a run tells which step needs the space.
+
+### Fixed
+
+- `mhb publish` on a Mac: the disk peak of the site build. tex.mjs wrote the pages faster than site/squeeze.py compressed them, so in the run 20261225-214337 about 4 GB of the disk came back only with the last pass after tex.mjs, and the hourly releases stopped for want of space. Now the command that squeeze.py watches (tex.mjs, fingerprint.py) stops while more than `MHB_SQUEEZE_MB` megabytes (default 256) of the files it wrote are plain, and goes on when they are compressed. The line of squeeze.py gives the most plain megabytes that waited. No byte of the site changes.
 
 ## [0.2.49] - 2026-12-24
 
@@ -788,7 +798,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.49...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.50...HEAD
+
+[0.2.50]: https://github.com/tamnd/math3-agent/compare/v0.2.49...v0.2.50
 
 [0.2.49]: https://github.com/tamnd/math3-agent/compare/v0.2.48...v0.2.49
 
