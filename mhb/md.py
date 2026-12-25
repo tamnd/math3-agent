@@ -122,6 +122,9 @@ _ATTR = re.compile(r'([a-z_]+)=(?:"([^"]*)"|([^\s"]+))')
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*(?:\{([^{}]*)\})?\s*$")
 _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
+# R013: a reference whose kind has a capital, as @Thm:x, is no reference (LABEL is lower case), and the page and the
+# book print it as it is
+_CAPREF = re.compile(r"(?<![\w@\\/`])@([A-Z][A-Za-z]*):([a-z0-9]+(?:-[a-z0-9]+)*)")
 # R012: a noun of a numbered thing at the end of the text before a reference, by the language of the text. In
 # Vietnamese a word that ends in such a syllable is another word: "mô hình" is a model, "danh mục" a list
 _NOUNS = {
@@ -600,6 +603,9 @@ class Converter:
             s = _CONCEPT.sub(lambda m: self._concept(m, i, plain), s)
         s = CITE.sub(lambda m: self._cite(m, i), s)
         s = _XREF.sub(lambda m: self._xref(m, i), s)
+        for m in _CAPREF.finditer(s):
+            self.fault(i, "R013", f"{m[0]} is no reference: the kind of a label is lower case, so the page and the "
+                       "book print it as it is", f"write @{m[1].lower()}:{m[2]}")
         if "idx" in s:
             s = index.plain(s)
         while "\x00" in s:

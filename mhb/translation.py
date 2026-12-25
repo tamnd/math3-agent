@@ -16,9 +16,9 @@ The checks of a translated file, beside the text rules of style.py (W001 dashes,
   are not compared. The front matter names the English file in `source` and keeps the English fields; a YAML file
   keeps every key and value but `title`. When the translation is behind its English file (its `source_hash` is not
   the hash of the English file now), a difference of the structure, of the references or of a kept field is a
-  warning: an English fix must not break the check, and a release leaves out a volume with a file that is behind
-  (languages.whole). A wrong `source`, a missing field of the front matter, a field that English does not have and a
-  file that translates no English file stay faults.
+  warning: an English fix must not break the check, and the books of a release print that file as the website shows
+  it (languages.chapter_whole). A wrong `source`, a missing field of the front matter, a field that English does not
+  have and a file that translates no English file stay faults.
 - I002 (warning): the terms. The bold term at the home of a concept is the term of the language in the concept
   registry (concepts/<shelf>.yaml, `term: vi:`), and a reference [[id]] to a concept with no term in the language
   gives its text, as [[id|text]], so that no English word is left in the text.
@@ -87,6 +87,7 @@ def overlay(book: content.Book, lang: languages.Language, diags: Diags) -> None:
         v.back = [swap(f) for f in v.back]
         for ch in v.chapters:
             ch.english = not os.path.exists(os.path.join(root, languages.translated(lang, ch.yaml_rel)))
+            ch.whole = languages.chapter_whole(root, lang, ch)
             ch.title = title(ch.yaml_rel, ch.title)
             ch.sections = [swap(f) for f in ch.sections]
             for part in ("index", "notes", "summary", "exercises", "solutions"):

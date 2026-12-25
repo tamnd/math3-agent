@@ -80,6 +80,8 @@ RULES = (
     Rule("R011", WARNING, "No kind word right before a reference that prints it again, as \"Theorem @thm:x\""),
     Rule("R012", WARNING, "No other noun of a numbered thing right before a reference, as \"Weyl's theorem @cor:x\", "
          "which prints \"Weyl's theorem Corollary 8.2\": put the reference in parentheses"),
+    Rule("R013", FAULT, "No reference with a capital in its kind, as `@Thm:x`: it is no reference, and the page and "
+         "the book print it as it is (code and formulas are left out)"),
 
     Rule("C001", FAULT, "Each bold term is the term of a concept whose home is that section"),
     Rule("C002", "fault, warning", "Each concept homed in a volume has its bold term at its home and is in the "

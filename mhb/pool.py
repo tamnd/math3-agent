@@ -9,9 +9,9 @@ the messages are the same as with one process; only the time changes. Each proce
 (a fork for each volume), so the memory of the figure programs of a volume goes back to the system after the volume: in
 one process the programs of all the volumes of `mhb check --lang vi` grew to 4.9 GB.
 
-The count of processes is `--jobs`, else $MHB_CHECK_JOBS, else the cores less two (as `mhb build`), and not more than
-the cores. On a shared check host, set MHB_CHECK_JOBS low. With 1, or where the system has no fork, the volumes run one
-after another in the check itself, as before mhb 0.2.47.
+The count of processes is `--jobs`, else $MHB_CHECK_JOBS, else $MHB_JOBS (the count of `mhb build`), else the cores
+less two (as `mhb build`), and not more than the cores. On a shared check host, set MHB_CHECK_JOBS or MHB_JOBS low.
+With 1, or where the system has no fork, the volumes run one after another in the check itself, as before mhb 0.2.47.
 
 A fork copies one thread of the check, and on macOS a library that had started before the fork (the Objective-C
 runtime under the system frameworks) can stop the child with a crash. A process that ends with no result does not
@@ -32,12 +32,17 @@ from collections.abc import Callable, Iterable
 
 
 def jobs() -> int:
-    """The processes of a check: $MHB_CHECK_JOBS (`mhb check --jobs` sets it), else the cores less two (one pandoc,
-    KaTeX or figure program uses one core, and two stay for the rest of the computer), at most the cores."""
-    try:
-        n = int(os.environ.get("MHB_CHECK_JOBS") or 0)
-    except ValueError:
-        n = 0
+    """The processes of a check: $MHB_CHECK_JOBS (`mhb check --jobs` sets it), else $MHB_JOBS, the one count of a
+    host for the checks and the builds, else the cores less two (one pandoc, KaTeX or figure program uses one core, and
+    two stay for the rest of the computer), at most the cores. A value that is no number counts as not set."""
+    n = 0
+    for name in ("MHB_CHECK_JOBS", "MHB_JOBS"):
+        try:
+            n = int(os.environ.get(name) or 0)
+        except ValueError:
+            n = 0
+        if n > 0:
+            break
     cores = os.cpu_count() or 1
     return max(1, min(n or cores - 2, cores))
 

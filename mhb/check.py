@@ -11,7 +11,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels with a
    wrong prefix or defined twice (R001), references to no label (R002 in a complete volume; R010, a warning, an open
    reference, in a draft volume, whose label may come with a chapter not written yet), a kind word right before a
-   reference that prints it again (R011, a warning) or another noun of a numbered thing there (R012, a warning),
+   reference that prints it again (R011, a warning) or another noun of a numbered thing there (R012, a warning), a
+   reference with a capital in its kind, as `@Thm:x`, which prints as it is (R013),
    figures that come before the text refers to them (R004), citations of works that are not in refs/ (R005), an
    exercise with two solutions or two hints (E002), figures with no program (F001), bold terms that are not at the home
    of their concept (C001), concepts used before their home (C003) or from a volume that is not a prerequisite (C006),

@@ -226,7 +226,9 @@ def test_i002_a_long_term_or_a_form_of_the_registry_at_its_home(copy):
     assert ("I002", HOME) not in warnings(copy)
 
 
-def test_whole_and_behind(copy):
+def test_whole_chapters_and_behind(copy):
+    """A chapter is whole when all its files have a translation; a draft of an older English text counts."""
+    from conftest import translate
     vi = languages.language("vi", copy)
     rel = "content/Z0-even-and-odd/00-front/preface.md"
     assert languages.state(copy, vi, rel).state == "draft"
@@ -235,8 +237,17 @@ def test_whole_and_behind(copy):
     s = languages.state(copy, vi, rel)
     assert s.state == "draft" and s.behind
     states = [languages.state(copy, vi, r) for r in languages.sources(Book(copy).volume("Z0"))]
-    assert not languages.whole(states)
     assert languages.counts(states)["behind"] == 1
+    assert languages.chapters_done(copy, vi, Book(copy).volume("Z0")) == (0, 2)
+    assert [ch.whole for ch in Book(copy, "vi").volume("Z0").chapters] == [False, False]
+    made = translate(copy, "/01-parity/")
+    assert sorted(os.path.basename(p) for p in made) == ["02-sums.md", "exercises.md", "notes.md", "solutions.md"]
+    with open(os.path.join(copy, "content/Z0-even-and-odd/01-parity/02-sums.md"), "a", encoding="utf-8") as f:
+        f.write("\nOne more line.\n")
+    assert languages.chapters_done(copy, vi, Book(copy).volume("Z0")) == (1, 2)
+    assert [ch.whole for ch in Book(copy, "vi").volume("Z0").chapters] == [True, False]
+    os.remove(os.path.join(copy, VI, "01-parity", "solutions.md"))       # the solutions are part of the chapter
+    assert languages.chapters_done(copy, vi, Book(copy).volume("Z0")) == (0, 2)
 
 
 def test_the_vietnamese_order_of_the_index():
@@ -283,3 +294,15 @@ def test_r012_a_vietnamese_noun_before_a_reference(copy, word, code):
     edit(copy, HOME, "theo @thm:even-or-odd[(b)]", f"theo {word} @thm:even-or-odd[(b)]")
     d = [x for x in check(Book(copy, "vi")) if x.code in ("R011", "R012")]
     assert [(x.code, x.level, x.path) for x in d] == ([(code, "warning", HOME)] if code else [])
+
+
+def test_r013_a_capital_kind_in_a_translation_and_in_a_caption(copy):
+    """R013 in a Vietnamese page and in the captions of the figures, in English and in Vietnamese."""
+    en = "content/Z0-even-and-odd/01-parity/index.md"
+    edit(copy, f"{VI}/01-parity/index.md", "Ta có ba cặp", "Theo @Thm:x, ta có ba cặp")
+    edit(copy, HOME, "\n\n", "\n\nXem @Def:y.\n\n")
+    edit(copy, en, "Three pairs form", "By @Thm:x, three pairs form")
+    vi = [(d.path, d.msg.split()[0], d.level) for d in check(Book(copy, "vi")) if d.code == "R013"]
+    assert sorted(vi) == [(HOME, "@Def:y", "fault"), (f"{VI}/01-parity/index.md", "@Thm:x", "fault")]
+    got = [(d.path, d.msg.split()[0]) for d in check(Book(copy)) if d.code == "R013"]
+    assert got == [(en, "@Thm:x")]

@@ -251,6 +251,36 @@ def test_no_noun_before_a_reference(handbook, text):
     assert [d for d in check(Book(root)) if d.code == "R012"] == []
 
 
+@pytest.mark.parametrize("text, ref", [
+    ("by @Thm:three", "@Thm:three"),
+    ("as @Exr:to-three says", "@Exr:to-three"),
+    ("by @THM:three and @thm:three", "@THM:three"),
+    ("by Theorem @Thm:three", "@Thm:three"),
+])
+def test_a_reference_with_a_capital_kind(handbook, text, ref):
+    """R013: the kind of a label is lower case, so "@Thm:x" is no reference, and the page and the book printed it as it
+    is with no word of the check before mhb 0.2.50."""
+    root = handbook({PAIRS: page("Pairs", f"It is so, {text}.")})
+    got = [d for d in check(Book(root)) if d.code == "R013"]
+    assert [(d.level, d.path, d.line) for d in got] == [("fault", PAIRS, 5)]
+    kind, rest = ref[1:].split(":")
+    assert got[0].msg.startswith(f"{ref} is no reference") and got[0].hint == f"write @{kind.lower()}:{rest}"
+
+
+@pytest.mark.parametrize("text", [
+    "by `@Thm:three`",                          # code
+    "by $x @Thm:three$",                        # a formula
+    "by\n\n$$\n@Thm:three\n$$\n",               # a display formula
+    "by\n\n```text\n@Thm:three\n```\n",         # a block of code
+    "write to a@Thm:three",                     # an address
+    "by @thm:three",                            # a reference
+    "by @Thm: three",                           # no label after the colon
+])
+def test_no_reference_with_a_capital_kind(handbook, text):
+    root = handbook({PAIRS: page("Pairs", f"It is so, {text}.")})
+    assert [d for d in check(Book(root)) if d.code == "R013"] == []
+
+
 def test_a_citation_needs_its_work(handbook):
     root = handbook({PAIRS: page("Pairs", "As [@nobody2020] says.")})
     assert ("R005", PAIRS, 5) in codes(root)

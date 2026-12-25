@@ -1631,10 +1631,12 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
         status = (s("site.status_complete", total=len(written)) if complete
                   else s("site.status_draft", done=len(written), total=total_chapters(v)))
         tr = getattr(v, "translation", None) or {}
+        whole = len(written)
         if tr.get("total"):
-            english_ch = [ch for ch in written if getattr(ch, "english", False)]
-            if english_ch:
-                status = s("site.status_translated", done=len(written) - len(english_ch), total=len(written))
+            # a chapter is translated when all its files are (languages.chapter_whole), as in the books of the language
+            whole = sum(1 for ch in written if getattr(ch, "whole", True))
+            if whole < len(written):
+                status = s("site.status_translated", done=whole, total=len(written))
         level_name = word(s, f"level.{v.level}")
         shelf_label = word(s, f"shelf.{v.shelf}")
         art = cover_file(covers.art_svg(v.code, v.title, getattr(v, "yaml_rel", "") or ""), v, w.url, out, prefix,
@@ -1647,6 +1649,9 @@ def run(book, out: str, layout: str = "", volumes: str = "all", prefix: str = "/
             files_note = f'<p class="vol-note">{html.escape(s("site.no_files"))}</p>\n'
         elif not complete:
             files_note = f'<p class="vol-note">{html.escape(s("site.files_draft"))} {" ".join(dl)}</p>\n'
+        if dl and whole < len(written):
+            part = s("site.files_partial", done=whole, total=len(written))
+            files_note += f'<p class="vol-note">{html.escape(part)}</p>\n'
         actions = f'<a class="btn" href="{first}">{html.escape(s("site.start"))}</a>'
         if dl and complete:
             actions += " " + " ".join(dl)
