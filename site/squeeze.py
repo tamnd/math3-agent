@@ -12,7 +12,11 @@ a file. A program that writes to a compressed file makes it a plain file again, 
 the pages is followed by a pass of this script.
 
 --during takes a file only when COMMAND has written it (its time is after the start) and not in the last SETTLE
-seconds. COMMAND must write each file one time only, as tex.mjs does.
+seconds. COMMAND must write each file one time only, as tex.mjs does. When the plain files that COMMAND has written
+come to more than MHB_SQUEEZE_MB megabytes (default MOST_MB), COMMAND stops (SIGSTOP) until they are compressed, and
+then goes on (SIGCONT). Without this, tex.mjs wrote the pages faster than ditto compressed them, and the site was
+almost all plain at the end of tex.mjs: in the run 20261225-214337 of mhb publish, the disk had about 4 GB less
+free space until the last pass. The line at the end gives the most plain bytes that waited.
 
 On other systems, without ditto, or with MHB_SQUEEZE=0, it compresses nothing and only runs COMMAND.
 Only the Python standard library.
@@ -22,6 +26,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -32,7 +37,8 @@ TEXT = (".html", ".svg", ".json", ".js", ".css", ".xml", ".txt")
 SMALL = 4096        # a file of one block gets no smaller
 BATCH = 256
 SETTLE = 3.0
-PAUSE = 5.0
+PAUSE = 2.0
+MOST_MB = 256       # the plain bytes of COMMAND that may wait for ditto before COMMAND stops (MHB_SQUEEZE_MB)
 
 
 def active() -> bool:
@@ -57,6 +63,15 @@ def candidates(root: str, since: int = 0, settle: float = 0.0) -> list[tuple[str
                     and st.st_mtime_ns > since and (not settle or st.st_mtime_ns < last)):
                 out.append((path, st))
     return out
+
+
+def most() -> int:
+    """The bytes of plain files that may wait: MHB_SQUEEZE_MB megabytes (at least 1), else MOST_MB."""
+    raw = os.environ.get("MHB_SQUEEZE_MB", "").strip()
+    try:
+        return max(1, int(raw)) * 2**20 if raw else MOST_MB * 2**20
+    except ValueError:
+        return MOST_MB * 2**20
 
 
 def same(a: os.stat_result, b: os.stat_result) -> bool:
@@ -93,24 +108,44 @@ def squeeze(root: str) -> int:
 
 
 def during(root: str, cmd: list[str]) -> int:
+    """Run cmd and compress the files that it writes below root while it runs. When the plain files that it has
+    written come to more than most() bytes, cmd stops until those that it has not written in the last SETTLE seconds
+    before the stop are compressed."""
     if not active():
         return subprocess.run(cmd).returncode
     start = time.time_ns()
+    limit = most()
     p = subprocess.Popen(cmd)
-    n = 0
+    n = peak = waits = 0
+    stopped = False
     try:
         while True:
             try:
                 p.wait(PAUSE)
                 break
             except subprocess.TimeoutExpired:
-                n += compress(root, candidates(root, since=start, settle=SETTLE))
+                pass
+            files = candidates(root, since=start)
+            plain = sum(st.st_size for _, st in files)
+            peak = max(peak, plain)
+            if plain > limit:           # cmd writes faster than ditto compresses: it waits
+                os.kill(p.pid, signal.SIGSTOP)
+                stopped = True
+                waits += 1
+            cut = time.time_ns() - int(SETTLE * 1e9)      # a file written since then may be half written
+            n += compress(root, [(f, st) for f, st in files if st.st_mtime_ns < cut])
+            if stopped:
+                os.kill(p.pid, signal.SIGCONT)
+                stopped = False
     except BaseException:
+        if stopped:
+            os.kill(p.pid, signal.SIGCONT)
         p.terminate()
         p.wait()
         raise
     n += squeeze(root)
-    print(f"squeeze: {n} files are compressed on the disk", file=sys.stderr)
+    print(f"squeeze: {n} files are compressed on the disk; at most {peak / 2**20:.0f} MB of plain files waited"
+          + (f", and the command waited {waits} times for ditto" if waits else ""), file=sys.stderr)
     return p.returncode
 
 
