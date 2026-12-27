@@ -1,10 +1,15 @@
-"""The lists that print wrong with no word from pandoc: S016 and S017.
+"""The lists that print wrong with no word from pandoc: S016, S017 and S018.
 
 - S016: a list, a heading, a table or a quote directly under a line of a paragraph, with no blank line between them.
   Pandoc reads it as more text of the paragraph, so the page prints "Then 1. the set is open 2. the set is closed".
   A display is a part of its paragraph, so a list directly under `$$ ... $$` is the same fault.
 - S017: an ordered list whose numbers do not run on, as 1, 2, 3, 5. Pandoc keeps the first number and counts from
   there, so the page prints 1, 2, 3, 4, and a reference to part 5 names nothing.
+- S018: a line, a list item, a quote or a definition whose text starts with a citation and a colon, as
+  "- [@marker2002, Section 3.1]: quantifier elimination". Pandoc reads `[...]: text` at the start of a block as a link
+  reference definition: up to mhb 0.2.52 the item printed empty, and another citation with the same text became a
+  link to the text (F8, 2026-12-27). md.py now escapes the colon, but the text is still one that another reader of
+  Markdown, or an older mhb, prints wrong.
 
 The steps of an algorithm are not a list of pandoc: md.py prints them line by line. The rule reads the source of a
 file, in English and in each language, so the line of a fault is that of the file.
@@ -15,12 +20,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .refs import CITE
 from .style import Fault, front_end
 
 _ITEM = re.compile(r"^( *)(?:(\d+)([.)])|[-*+]) +\S")
 _FENCE = re.compile(r"^ *(`{3,}|~{3,})")
 _COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
 _OPEN = re.compile(r"^:::+\s*(\w*)")
+# the marks before the text of a block: list items, quotes and definitions, as "- ", "1. ", "> " or ": "
+MARKS = re.compile(r"^ *(?:(?:[-*+]|\d+[.)]|[:~]) +|> ?)*")
 _BLOCKS = ((re.compile(r"^#{1,6} +\S"), "heading"), (re.compile(r"^\|.*\|$"), "table"), (re.compile(r"^> "), "quote"))
 # where a line stands: after a blank line or a block, in a paragraph, in a list, in an algorithm
 _FREE, _TEXT, _LIST, _STEPS = "free", "text", "list", "steps"
@@ -63,7 +71,7 @@ def _number(faults: list[Fault], lists: list[_Numbers], m: re.Match, i: int):
 
 
 def check(text: str) -> list[Fault]:
-    """S016 and S017 in the text of a Markdown file."""
+    """S016, S017 and S018 in the text of a Markdown file."""
     lines = text.split("\n")
     faults: list[Fault] = []
     lists: list[_Numbers] = []
@@ -87,6 +95,7 @@ def check(text: str) -> list[Fault]:
             continue
         if display:
             continue
+        _cite_colon(faults, line, i)
         o = _OPEN.match(line)
         if o:
             where, lists = _STEPS if o.group(1) == "algorithm" else _FREE, []
@@ -97,6 +106,18 @@ def check(text: str) -> list[Fault]:
         else:
             where = _block(faults, lists, line, i, where)
     return faults
+
+
+def _cite_colon(faults: list[Fault], line: str, i: int):
+    """S018: the text of the line, after its marks, starts with a citation and a colon."""
+    at = MARKS.match(line).end()
+    m = CITE.match(line, at)
+    if m and line.startswith(":", m.end()):
+        faults.append(Fault(i, at + 1, "S018", f"pandoc reads {m[0]}: at the start of a line, a list item, a quote or "
+                            "a definition as a link reference definition: with mhb 0.2.52 and older the item prints "
+                            "empty, and another citation with the same text becomes a link to the text",
+                            "start with the words and put the citation after them, as \"Quantifier elimination in a "
+                            f"graduate text {m[0]}.\""))
 
 
 def _block(faults: list[Fault], lists: list[_Numbers], line: str, i: int, where: str) -> str:

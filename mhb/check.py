@@ -6,8 +6,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    concepts/*.yaml (S003, C002 for a home that is no section, C005 for the graph) and the notation registry
    notation/registry.yaml (S003, C007, C008).
 2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), with
-   letters.py (S015, a letter that no font of the books has) and lists.py (S016 and S017, the lists
-   that pandoc prints wrong), and the prose checks of prose.py on each Markdown file (W002 to W006).
+   letters.py (S015, a letter that no font of the books has) and lists.py (S016, S017 and S018, the lists
+   and items that pandoc prints wrong), and the prose checks of prose.py on each Markdown file (W002 to W006).
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels with a
    wrong prefix or defined twice (R001), references to no label (R002 in a complete volume; R010, a warning, an open
    reference, in a draft volume, whose label may come with a chapter not written yet), a kind word right before a
@@ -105,7 +105,7 @@ def _style_salt(book: Book) -> bytes:
 
 
 def _style(book: Book, diags: Diags):
-    """W001, S015, S016, S017 and the faults of prose.py, file by file. The faults of a file are kept in
+    """W001, S015, S016, S017, S018 and the faults of prose.py, file by file. The faults of a file are kept in
     check_store()/style/ by the sha256 of its text and of _style_salt(), so a check after a change of one chapter
     reads the style of that chapter only (MHB_NO_CHECK_CACHE=1 reads all again)."""
     import hashlib
@@ -655,6 +655,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
 FIGURE = re.compile(r"^(\w+): the figure (\S+) is not drawn")
 KEPT = re.compile(r"^\w+: the heading .* of (\S+) prints its attributes$")
 EMPTY_CAPTION = re.compile(r"^\w+: the figure \S+ of (\S+) has an empty caption$")
+EMPTY_ITEM = re.compile(r"^\w+: \d+ list items? of (\S+) prints? empty$")
 
 
 def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True) -> None:
@@ -744,6 +745,11 @@ def _web_volume(book: Book, b: Book, v) -> list[Diag]:
         if e:
             path = e.group(1) or path
             hint = "write the caption of the figure: the text between its line ::: figure and its :::"
+        e = EMPTY_ITEM.match(f)
+        if e:
+            path = e.group(1) or path
+            hint = ("an item whose text starts with a citation and a colon (S018) or an empty item: start the item "
+                    "with its words")
         diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
     for path, line, msg, hint, fault in dict.fromkeys(math):
         path = path or v.yaml_rel

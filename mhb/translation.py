@@ -7,7 +7,7 @@ the volume and of the chapters from the translated volume.yaml and chapter.yaml.
 English and is marked `fallback`: a draft build prints it with the note "not translated yet" of the strings.
 
 The checks of a translated file, beside the text rules of style.py (W001 dashes, S005) and
-of lists.py (S016, S017):
+of lists.py (S016, S017, S018):
 
 - I001 (fault): the translation has the structure of its English file. A Markdown file has the same blocks, of the
   same kinds, with the same labels and attributes, the same headings, the same display math and the same code, in
