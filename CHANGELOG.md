@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.51] - 2026-12-27
+
+New rules of `mhb check` (S015, R012, R013 and the empty caption of a figure as P001), the whole text of a caption or a box title that starts with "(a) " on the site, a Vietnamese book for each volume with a whole chapter in Vietnamese, and a PDF that keeps a bold head with what follows it and gives the right page of a reference. Each book is built again once; no figure is drawn again.
+
 ### Added
 
 - `mhb check` and `scripts/precheck.py`: the faults S016 and S017 for lists that pandoc prints wrong, in English and in each language. S016: a list, a heading, a table or a quote directly under a line of a paragraph or a display, with no blank line; the page prints it as text of the paragraph ("Then 1. the set is open 2. the set is closed"). The handbook had 255 such places in 196 files. S017: an ordered list whose numbers do not run on, as 1, 2, 3, 5, which prints as 1, 2, 3, 4, so that a reference to part 5 names nothing (tamnd/math3-handbook#3483). `mhb/lists.py` has both. No book gets a new key.
@@ -26,7 +30,6 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 - The site: a caption or a box title that starts with a list marker, as "(a) ", "(i) ", "1. ", "A.  " or "a) ", shows its whole text, with each marker printed once as written. Pandoc reads such a text as an ordered list, and `filters/site.lua` took only a paragraph, so the caption was empty. The PDF and the EPUB (`filters/mhb.lua`) now also keep the later items of a list on more lines, the paragraphs after the first and the roman markers after "(x)".
 - The reader: the note on the page of a translated volume gives the count of translated files and "The rest is in English" only while some files are English. With every file translated it says only that the translation is a draft, or nothing.
 - `mhb check`: two processes of a check that write the store of the rendered formulas at the same time lose no formula of the other. They now read the store again and write it while they hold a lock file (`katex-*.txt.lock`). Before, a process could write over the formulas that the other one had just added, and the next check rendered them again (#121).
-
 - The PDF: a paragraph that is only a bold head (for example "**Hints.**" or "**What you need.**") stays with the list, the table, the display or the listing after it. Before, the head could stand by itself at the foot of a page.
 - The PDF: the page number of a reference ("Exercise 1.18, p. 44") is the page of the head it names. When an environment moved to the next page, its anchor stayed on the page before, so about 1 in 20 of these numbers was one too small. The same change puts right the pages of the solutions, of the check boxes and of the figures.
 - `scripts/overfull.py` reads the new command `\mhbstheadline`, so it names the head near a wide line.
@@ -801,7 +804,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.50...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.51...HEAD
+
+[0.2.51]: https://github.com/tamnd/math3-agent/compare/v0.2.50...v0.2.51
 
 [0.2.50]: https://github.com/tamnd/math3-agent/compare/v0.2.49...v0.2.50
 
