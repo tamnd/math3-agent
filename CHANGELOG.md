@@ -4,10 +4,18 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.53] - 2026-12-27
+
+A citation and a colon at the start of a line prints on the site, in the PDF and in the EPUB, with the new fault S018 for that text and a fault of the reader for a list item that prints empty; a picture of a language that did not draw is the committed one of the language on the page, and the pages give rc 1. Only the two books of F8 (English and Vietnamese) get a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again. The CI installs pandoc 3.15, the pandoc of the rebuild.
+
 ### Added
 
 - `mhb check`, `mhb check --lang` and `scripts/precheck.py`: the fault S018 for a line, a list item, a quote or a definition whose text starts with a citation and a colon, as `- [@marker2002, Section 3.1]: quantifier elimination`. Pandoc reads that as a link reference definition (see Fixed), and so does an older mhb. The hint says to put the words first and the citation after them. On the handbook of 2026-12-27 it finds 11 lines, all in the notes of F8 (8 English, 3 Vietnamese).
 - The reader: a list item that prints empty (`<li></li>`) is a fault. `mhb site pages` stops, and `mhb check` gives P001 at the file of the item. On the build of 2026-12-27 only the four F8 pages of the notes of Chapters 2 and 4 had one, out of 13,112 pages.
+
+### Changed
+
+- The CI of math3-agent installs pandoc 3.15 (it was 3.14), the pandoc of the rebuild of the handbook. 3.12 and 3.15 give the same books.
 
 ### Fixed
 
@@ -826,7 +834,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.52...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.53...HEAD
+
+[0.2.53]: https://github.com/tamnd/math3-agent/compare/v0.2.52...v0.2.53
 
 [0.2.52]: https://github.com/tamnd/math3-agent/compare/v0.2.51...v0.2.52
 
