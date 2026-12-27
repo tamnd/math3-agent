@@ -519,10 +519,10 @@ def html_name(text: str) -> str:
 
 
 def replace_html(path: str, text: str) -> int:
-    """In a run of `mhb publish` ($MHB_REPLACE_SINCE, bookstore.replace_since): remove the older HTML of the same
+    """In a run of `mhb publish` ($MHB_REPLACE_SINCE, replace.replace_since): remove the older HTML of the same
     volume and language as the new file `path`, which no one used since the start of the run. A build of all the
     pages then needs about no more space than the HTML it replaces. Give back the bytes freed."""
-    from .bookstore import replace_since
+    from .replace import replace_since
     since = replace_since()
     name = html_name(text[:8192]) if since is not None else ""
     if not name:

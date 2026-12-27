@@ -107,17 +107,6 @@ def put(key: str, files: list[str]) -> None:
         raise
 
 
-def replace_since() -> float | None:
-    """The time from which a run uses the entries of the stores ($MHB_REPLACE_SINCE, which `mhb publish` sets to its
-    start), or None: then no new entry replaces an old one. The pandoc HTML of reader.py and the pages of
-    site/tex.mjs read it too."""
-    try:
-        t = float(os.environ.get("MHB_REPLACE_SINCE") or "nan")
-    except ValueError:
-        return None
-    return t if t == t else None
-
-
 _OPF_ID = re.compile(r"<dc:identifier[^>]*>urn:math3:(.+):[^:<]*</dc:identifier>")
 _OPF_LANG = re.compile(r"<dc:language>([^<]+)</dc:language>")
 _NAMES: dict[str, str] = {}          # the folder of an entry: book_name() of it, read once in a process
@@ -141,6 +130,7 @@ def replace_old(key: str) -> int:
     """In a run of `mhb publish` (replace_since()): remove the other books of the volume and the language of the book
     under `key` that the run has not used, that is, the entries with the same book_name() that no one touched since
     the start of the run. Give back the bytes freed. Out of such a run, do nothing."""
+    from .replace import replace_since
     since = replace_since()
     name = book_name(key) if since is not None else ""
     if not name:

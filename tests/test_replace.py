@@ -19,6 +19,7 @@ import pytest
 from mhb import bookstore, publish, reader
 from mhb.__main__ import main
 from mhb.paths import asset
+from mhb.replace import replace_since
 
 OPF = ('<package><metadata><dc:identifier id="epub-id-1">urn:math3:{slug}:{version}</dc:identifier>'
        "<dc:language>{lang}</dc:language></metadata></package>")
@@ -60,7 +61,7 @@ def test_a_new_book_replaces_only_the_old_books_of_its_volume_that_the_run_did_n
     assert all(os.path.isdir(d) for d in (used, vi, other, new))
     assert bookstore.replace_old("f" * 32) == 0
     monkeypatch.setenv("MHB_REPLACE_SINCE", "soon")
-    assert bookstore.replace_since() is None
+    assert replace_since() is None
 
 
 def page_html(first: str, title: str, body: str = "x") -> str:
