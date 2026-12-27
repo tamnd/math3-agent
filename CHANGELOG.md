@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- `mhb site pages`, `mhb site sync` and `mhb publish`: a picture of a language that the cache does not have (its draw failed) is the committed `figs/<code>/<name>.vi.svg` (or `.png`) on the page and in the EPUB, not the English picture; the English one is taken only when the language has none. When a picture of a language fails to draw, the pages are still written but the command gives rc 1, so `mhb publish` does not deploy them; before, the run printed the count and went on with the English picture. A run in which all pictures draw writes the same Markdown as before, so no book and no page gets a new key. The dry runs of the reader in `mhb check` run once again (`reader.py` changed).
+
 ## [0.2.52] - 2026-12-27
 
 New faults of `mhb check` for lists that pandoc prints wrong (S016, S017), `scripts/f003.py` for the pictures that are behind their programs, and a run of `mhb publish` that builds all again with less free disk. No book gets a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again.

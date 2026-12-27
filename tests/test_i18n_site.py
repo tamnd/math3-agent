@@ -909,3 +909,77 @@ def test_a_group_over_the_limit_keeps_its_pages(copy, tmp_path, monkeypatch):
     with pytest.raises(reader.Fault, match="1901 static rules"):
         reader.redirects(["/read/"], moved)
     assert reader.redirects(["/read/"], moved[:-1]).count(" 301\n") == reader.STATIC_RULES + len(reader.FOLDED)
+
+
+def test_a_picture_of_the_language_that_is_not_drawn_comes_from_beside_the_program(copy):
+    """A Vietnamese picture that the cache does not have (its draw failed) is the committed figs/<code>/<name>.vi.svg
+    in the Markdown of the volume (the web and the EPUB) and in the reader, not the English picture. The cache wins
+    when it has one, and the English picture is taken only when the language has none."""
+    book = Book(copy, "vi")
+    v = book.volume("Z0")
+    cache = book.figdir(v)
+    committed = os.path.join(copy, "figs", "Z0", "z0-pairs.vi.svg")
+    assert os.path.exists(committed) and not os.path.exists(os.path.join(cache, "z0-pairs.vi.svg"))
+    assert reader.figure_file(book, v, "z0-pairs", ".vi") == committed
+    assert f'svg="{committed}"' in book.markdown(v)[0]
+    assert f'pdf="{os.path.join(cache, "z0-pairs.pdf")}"' in book.markdown(v)[0]      # LaTeX takes no SVG
+
+    os.makedirs(cache, exist_ok=True)
+    for e in (".pdf", ".svg"):
+        write(copy, f".cache/figs/Z0/z0-pairs.vi{e}", "drawn")
+    book = Book(copy, "vi")
+    assert reader.figure_file(book, v, "z0-pairs", ".vi") == os.path.join(cache, "z0-pairs.vi.svg")
+    md = book.markdown(book.volume("Z0"))[0]
+    assert f'svg="{os.path.join(cache, "z0-pairs.vi.svg")}"' in md
+    assert f'pdf="{os.path.join(cache, "z0-pairs.vi.pdf")}"' in md
+
+    for p in (committed, os.path.join(cache, "z0-pairs.vi.svg"), os.path.join(cache, "z0-pairs.vi.pdf")):
+        os.remove(p)
+    assert reader.figure_file(book, v, "z0-pairs", ".vi") == os.path.join(copy, "figs", "Z0", "z0-pairs.svg")
+    assert reader.figure_file(book, v, "z0-pairs") == os.path.join(copy, "figs", "Z0", "z0-pairs.svg")
+
+
+def test_draw_figures_gives_back_the_pictures_of_a_language_that_failed(copy, monkeypatch, capsys):
+    from mhb import website
+
+    calls = []
+
+    def run(root, code="all", **k):
+        calls.append(k.get("lang", ""))
+        return (3, ["Z0/z0-pairs"] if k.get("lang") else ["Z0/z0-gnomons"])
+
+    monkeypatch.setattr(figs, "run", run)
+    assert website.draw_figures(copy, [SimpleNamespace(tag="vi")]) == ["vi: Z0/z0-pairs"]   # English keeps its own
+    assert calls == ["", "vi"]
+    err = capsys.readouterr().err
+    assert "3 figures drawn, 1 failed" in err and "3 figures drawn with the labels of vi, 1 failed" in err
+    monkeypatch.setattr(figs, "run", lambda root, code="all", **k: (0, []))
+    assert website.draw_figures(copy, [SimpleNamespace(tag="vi")]) == []
+
+
+def test_the_pages_fail_when_a_picture_of_a_language_fails_to_draw(copy, tmp_path, monkeypatch, capsys):
+    """`mhb site sync` (and so `mhb publish`) does not deploy pages whose picture of a language did not draw; the
+    page shows the committed picture of the language meanwhile, not the English one."""
+    from mhb import website
+
+    if not shutil.which("pandoc"):
+        pytest.skip("needs pandoc")
+    s = tmp_path / "site"
+    (s / "shell" / "layout").mkdir(parents=True)
+    (s / "shell" / "layout" / "page.html").write_text('<html lang="{{lang}}"><main>{{body}}</main></html>\n')
+    monkeypatch.setattr(website, "draw_figures", lambda root, langs: ["vi: Z0/z0-pairs"])
+    assert website.write_pages(copy, str(s), downloads="no", draw=True) == 1
+    assert "1 pictures with the labels of a language failed to draw" in capsys.readouterr().err
+
+    def box(svg: str) -> str:
+        return re.search(r'viewBox="([^"]+)"', svg).group(1)
+
+    def shown(*parts: str) -> str:      # the viewBox of the picture z0-pairs in the page
+        page = (s / "site").joinpath(*parts, "read", "z0", "parity", "index.html").read_text(encoding="utf-8")
+        return re.search(r'<svg [^>]*viewBox="([^"]+)"[^>]*data-fig="z0-pairs"', page).group(1)
+
+    vi, en = (open(os.path.join(copy, "figs", "Z0", f"z0-pairs{x}.svg"), encoding="utf-8").read() for x in (".vi", ""))
+    assert box(vi) != box(en)
+    assert shown("vi") == box(vi) and shown() == box(en)       # the committed Vietnamese picture, not the English one
+    monkeypatch.setattr(website, "draw_figures", lambda root, langs: [])
+    assert website.write_pages(copy, str(s), downloads="no", draw=True) == 0
