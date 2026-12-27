@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/f003.py HANDBOOK [VOLUME ...]` lists the committed pictures, in English and in each language, whose record does not have the hash of their program. It reads a shelf in seconds and needs no full check. When one program holds several figures, a change of it makes all of them old, and a draw of only one leaves the others behind.
+
 ## [0.2.51] - 2026-12-27
 
 New rules of `mhb check` (S015, R012, R013 and the empty caption of a figure as P001), the whole text of a caption or a box title that starts with "(a) " on the site, a Vietnamese book for each volume with a whole chapter in Vietnamese, and a PDF that keeps a bold head with what follows it and gives the right page of a reference. Each book is built again once; no figure is drawn again.
