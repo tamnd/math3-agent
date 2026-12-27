@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.52] - 2026-12-27
+
+New faults of `mhb check` for lists that pandoc prints wrong (S016, S017), `scripts/f003.py` for the pictures that are behind their programs, and a run of `mhb publish` that builds all again with less free disk. No book gets a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again.
+
 ### Added
 
 - `mhb check` and `scripts/precheck.py`: the faults S016 and S017 for lists that pandoc prints wrong, in English and in each language. S016: a list, a heading, a table or a quote directly under a line of a paragraph or a display, with no blank line; the page prints it as text of the paragraph ("Then 1. the set is open 2. the set is closed"). The handbook had 255 such places in 196 files. S017: an ordered list whose numbers do not run on, as 1, 2, 3, 5, which prints as 1, 2, 3, 4, so that a reference to part 5 names nothing (tamnd/math3-handbook#3483). `mhb/lists.py` has both. No book gets a new key.
@@ -812,7 +816,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.51...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.52...HEAD
+
+[0.2.52]: https://github.com/tamnd/math3-agent/compare/v0.2.51...v0.2.52
 
 [0.2.51]: https://github.com/tamnd/math3-agent/compare/v0.2.50...v0.2.51
 
