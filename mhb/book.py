@@ -25,6 +25,8 @@ from .strings import Strings
 
 
 class Book:
+    converts = Converter        # the converter of the second pass; a pack has its own (learnpack.py)
+
     def __init__(self, root: str, lang: str = "en"):
         self.root = os.path.abspath(root)
         self.content = content.load(self.root)
@@ -72,10 +74,10 @@ class Book:
         return os.path.join(self.root, ".cache", "figs", v.code)
 
     def converter(self, v: Volume, collect: bool = False) -> Converter:
-        conv = Converter(v, self.s, self.state, self.refs, self.root, self.figdir(v), collect=collect,
-                         diags=self.diags, concepts=self.concepts,
-                         allowed=concepts.closure(self.volumes, v.code), codes=self.codes,
-                         drafts={x.code for x in self.volumes if x.planned})
+        make = Converter if collect else self.converts
+        conv = make(v, self.s, self.state, self.refs, self.root, self.figdir(v), collect=collect, diags=self.diags,
+                    concepts=self.concepts, allowed=concepts.closure(self.volumes, v.code), codes=self.codes,
+                    drafts={x.code for x in self.volumes if x.planned})
         if self.lang is not None:
             conv.fig_variant = "." + self.lang.folder
         return conv
