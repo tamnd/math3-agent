@@ -71,6 +71,8 @@ RULES = (
          "paragraph or a display: with none, pandoc prints it as text of the paragraph"),
     Rule("S017", FAULT, "The numbers of an ordered list run on, as 1, 2, 3 or 4, 5, 6: pandoc counts from the first "
          "number and prints 1, 2, 3, 5 as 1, 2, 3, 4"),
+    Rule("S018", FAULT, "No line, list item, quote or definition starts with a citation and a colon, as "
+         "`- [@key, Section 3.1]: text`: pandoc reads it as a link reference definition, so the item prints empty"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

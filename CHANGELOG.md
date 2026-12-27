@@ -4,8 +4,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb check`, `mhb check --lang` and `scripts/precheck.py`: the fault S018 for a line, a list item, a quote or a definition whose text starts with a citation and a colon, as `- [@marker2002, Section 3.1]: quantifier elimination`. Pandoc reads that as a link reference definition (see Fixed), and so does an older mhb. The hint says to put the words first and the citation after them. On the handbook of 2026-12-27 it finds 11 lines, all in the notes of F8 (8 English, 3 Vietnamese).
+- The reader: a list item that prints empty (`<li></li>`) is a fault. `mhb site pages` stops, and `mhb check` gives P001 at the file of the item. On the build of 2026-12-27 only the four F8 pages of the notes of Chapters 2 and 4 had one, out of 13,112 pages.
+
 ### Fixed
 
+- A line, a list item, a quote or a definition whose text starts with a citation and a colon prints its text on the site, in the PDF and in the EPUB. The converter writes a citation as `[[Marker 2002](#ref-...), Section 3.1]`, and pandoc read that with the colon after it as a link reference definition with the rest of the line as its address. So the item printed empty (`<li></li>`), and another citation on the page with the same text became a link to that address. This stopped the site step of v0.1.63 at the notes of F8 Chapters 2 and 4: 8 items in English and 8 in Vietnamese (the Vietnamese Chapter 4 prints the English notes), and `mhb check` gave no fault. A plain `pandoc -f markdown` of the source does not show it; the brackets of md.py make it. The converter now escapes the colon after a citation that opens the text of a line (`]\:`, which prints a colon). A citation further in a line stays as it was: on the handbook of 2026-12-27 the Markdown of only the two F8 books (English and Vietnamese) changes, so only those get a new key; the other 210 are byte for byte the same. The dry runs of the reader in `mhb check` run once again (`md.py` and `reader.py` changed).
 - `mhb site pages`, `mhb site sync` and `mhb publish`: a picture of a language that the cache does not have (its draw failed) is the committed `figs/<code>/<name>.vi.svg` (or `.png`) on the page and in the EPUB, not the English picture; the English one is taken only when the language has none. When a picture of a language fails to draw, the pages are still written but the command gives rc 1, so `mhb publish` does not deploy them; before, the run printed the count and went on with the English picture. A run in which all pictures draw writes the same Markdown as before, so no book and no page gets a new key. The dry runs of the reader in `mhb check` run once again (`reader.py` changed).
 
 ## [0.2.52] - 2026-12-27

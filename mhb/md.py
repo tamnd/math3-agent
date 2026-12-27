@@ -23,7 +23,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import index
+from . import index, lists
 from .diag import Diags
 from .refs import CITE, Refs
 
@@ -601,7 +601,7 @@ class Converter:
         s = _MATH.sub(hold, s)
         if "[[" in s:
             s = _CONCEPT.sub(lambda m: self._concept(m, i, plain), s)
-        s = CITE.sub(lambda m: self._cite(m, i), s)
+        s = CITE.sub(lambda m: self._cite(m, i, plain), s)
         s = _XREF.sub(lambda m: self._xref(m, i), s)
         for m in _CAPREF.finditer(s):
             self.fault(i, "R013", f"{m[0]} is no reference: the kind of a label is lower case, so the page and the "
@@ -612,7 +612,14 @@ class Converter:
             s = re.sub(r"\x00(\d+)\x00", lambda m: keep[int(m[1])], s)
         return s
 
-    def _cite(self, m: re.Match, i: int) -> str:
+    def _cite(self, m: re.Match, i: int, plain: bool = False) -> str:
+        """A citation as its short forms with links, in brackets: [[Marker 2002](#ref-2-marker2002), Section 3.1].
+        A citation that opens the text of a line, a list item, a quote or a definition (lists.MARKS) and has a colon
+        after it gets the colon escaped: pandoc reads `[...]: text` there as a link reference definition, with the
+        text as its address, so the item printed empty and another citation with the same text became a link to that
+        address (F8, 2026-12-27; S018). `\\:` prints a colon, in the page, the PDF and the EPUB. A citation further
+        in the line stays as it was, so the Markdown of a volume with none at the start, and the key of its book,
+        do not change."""
         keys = [m[1]] + re.findall(r"@([A-Za-z][A-Za-z0-9_+-]*)", m[2] or "")
         out = []
         for k in keys:
@@ -626,7 +633,9 @@ class Converter:
             self.cited_all.add(k)
             out.append(f"[{r.short_in(self.s)}](#{self.cite_anchor(k)})")
         loc = f", {self._locator(m[3])}" if m[3] else ""
-        return "[" + "; ".join(out) + loc + "]"
+        colon = "\\" if (not plain and m.string.startswith(":", m.end())
+                          and lists.MARKS.fullmatch(m.string, 0, m.start())) else ""
+        return "[" + "; ".join(out) + loc + "]" + colon
 
     def _locator(self, loc: str) -> str:
         """The locator of a citation in the language of the page: "Theorems 2.1 and 2.3" is "Định lý 2.1 và 2.3" in

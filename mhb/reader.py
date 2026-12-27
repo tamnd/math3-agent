@@ -602,6 +602,21 @@ def empty_captions(code: str, parts: list[Part]) -> list[str]:
     return out
 
 
+_EMPTY_ITEM = re.compile(r"<li>\s*</li>")
+
+
+def empty_items(code: str, parts: list[Part]) -> list[str]:
+    """A list item that prints empty. Up to mhb 0.2.52 an item whose text starts with a citation and a colon, as
+    "- [@marker2002, Section 3.1]: quantifier elimination", was one: pandoc read it as a link reference definition
+    (S018). One fault for each file, with the number of its empty items."""
+    out = []
+    for x in parts:
+        n = len(_EMPTY_ITEM.findall(x.html))
+        if n:
+            out.append(f"{code}: {n} list item{'s' if n > 1 else ''} of {x.source} print{'' if n > 1 else 's'} empty")
+    return out
+
+
 def plain(s: str) -> str:
     """Text of an HTML title, with the TeX of the math made readable: \\mathbb{R}^n gives R^n."""
     s = re.sub(r'<span class="num">(.*?)</span>', r"\1", s)
@@ -847,7 +862,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     blocks = split(text, parts)
     s = book.s
     vurl = volume_url(prefix, v)
-    faults += kept_attributes(v.code, parts) + empty_captions(v.code, parts)
+    faults += kept_attributes(v.code, parts) + empty_captions(v.code, parts) + empty_items(v.code, parts)
 
     # the pages, in the order of reading
     pages: list[Page] = []
