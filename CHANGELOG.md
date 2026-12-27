@@ -6,6 +6,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Added
 
+- The reader: a figure whose caption has no text after its number is a fault: `mhb site pages` stops, and `mhb check` gives P001 with the file of the figure. Before, about 958 English and 952 Vietnamese figures had an empty caption on the site and nothing told of it.
 - `scripts/roadmap_paths.py HANDBOOK [--write]` compares the roadmap with `roadmap.yaml`: the budget and the prerequisites in the `volume.yaml` of each volume with a folder, the volumes of each reading path with their order, count and pages, the rows and totals of `volumes.md` and of the shelf files, and the table of `docs/roadmap.md`. `--write` corrects the rows of the pages, but never a `volume.yaml`. It names the redundant prerequisites. No book gets a new key.
 - `mhb check` and `scripts/precheck.py`: the fault S015, a letter that no font of the books has, with its file, line and column, in the text (English and translations) and in `refs/`. Before, only the build of the PDF found it. The check reads a table of the letters of the fonts, `mhb/letters.txt` (`python -m mhb.letters` writes it), so it needs no TeX. No book gets a new key.
 - `mhb check`: the warning R012, a noun of a numbered thing right before a reference of another kind: "Weyl's theorem @cor:man-weyl" prints "Weyl's theorem Corollary 8.2". The hint puts the reference in parentheses. R011 stays the warning for the kind word of the reference itself. No book is built again (#106).
@@ -21,6 +22,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Fixed
 
+- The site: a caption or a box title that starts with a list marker, as "(a) ", "(i) ", "1. ", "A.  " or "a) ", shows its whole text, with each marker printed once as written. Pandoc reads such a text as an ordered list, and `filters/site.lua` took only a paragraph, so the caption was empty. The PDF and the EPUB (`filters/mhb.lua`) now also keep the later items of a list on more lines, the paragraphs after the first and the roman markers after "(x)".
 - The reader: the note on the page of a translated volume gives the count of translated files and "The rest is in English" only while some files are English. With every file translated it says only that the translation is a draft, or nothing.
 - `mhb check`: two processes of a check that write the store of the rendered formulas at the same time lose no formula of the other. They now read the store again and write it while they hold a lock file (`katex-*.txt.lock`). Before, a process could write over the formulas that the other one had just added, and the next check rendered them again (#121).
 

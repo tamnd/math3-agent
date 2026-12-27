@@ -654,6 +654,7 @@ def run_checks(book: Book, codes: list[str] | None = None, web_pages: bool = Tru
 
 FIGURE = re.compile(r"^(\w+): the figure (\S+) is not drawn")
 KEPT = re.compile(r"^\w+: the heading .* of (\S+) prints its attributes$")
+EMPTY_CAPTION = re.compile(r"^\w+: the figure \S+ of (\S+) has an empty caption$")
 
 
 def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True) -> None:
@@ -739,6 +740,10 @@ def _web_volume(book: Book, b: Book, v) -> list[Diag]:
         if k:
             path = k.group(1) or path
             hint = "escape a * or _ of the title that opens no emphasis, as C\\*-algebras"
+        e = EMPTY_CAPTION.match(f)
+        if e:
+            path = e.group(1) or path
+            hint = "write the caption of the figure: the text between its line ::: figure and its :::"
         diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
     for path, line, msg, hint, fault in dict.fromkeys(math):
         path = path or v.yaml_rel

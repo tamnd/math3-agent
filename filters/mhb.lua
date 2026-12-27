@@ -68,33 +68,55 @@ function Header(el)
   return pandoc.RawBlock("latex", "\\mhbparagraph{" .. title .. "}{" .. id .. "}")
 end
 
--- A text that starts with "(a) " or "1. " is read as an ordered list. Give back the marker as text, followed by the
--- inlines of the first item.
-local function list_marker(start, style, delim)
-  local m = tostring(start)
-  if style == "LowerAlpha" or style == "UpperAlpha" then
-    m = string.char(string.byte(style == "LowerAlpha" and "a" or "A") + start - 1)
-  elseif style == "LowerRoman" or style == "UpperRoman" then
-    local romans = { "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x" }
-    m = romans[start] or tostring(start)
-    if style == "UpperRoman" then m = m:upper() end
+local ROMAN = { { 1000, "m" }, { 900, "cm" }, { 500, "d" }, { 400, "cd" }, { 100, "c" }, { 90, "xc" }, { 50, "l" },
+  { 40, "xl" }, { 10, "x" }, { 9, "ix" }, { 5, "v" }, { 4, "iv" }, { 1, "i" } }
+
+-- The marker of item n of an ordered list, as the text wrote it: "(a)", "(iv)", "1.", "A.", "a)".
+local function list_marker(n, style, delim)
+  local m = tostring(n)
+  if (style == "LowerAlpha" or style == "UpperAlpha") and n >= 1 and n <= 26 then
+    m = string.char(string.byte(style == "LowerAlpha" and "a" or "A") + n - 1)
+  elseif (style == "LowerRoman" or style == "UpperRoman") and n >= 1 then
+    local r, k = "", n
+    for _, p in ipairs(ROMAN) do
+      while k >= p[1] do r, k = r .. p[2], k - p[1] end
+    end
+    m = style == "UpperRoman" and r:upper() or r
   end
   if delim == "TwoParens" then return "(" .. m .. ")" end
   if delim == "OneParen" then return m .. ")" end
   return m .. "."
 end
 
+-- The inlines of blocks that are one line of text: a caption or a title. Pandoc reads a text that starts with "(a) ",
+-- "(i) ", "1. ", "A.  " or "a) " as an ordered list: each item gives its marker as text and its inlines. Paragraphs,
+-- lists and their items follow one another with a space, so no word of the text is lost.
 local function blocks_inlines(blocks)
+  local out = {}
+  local function add(inl)
+    if #inl == 0 then return end
+    if #out > 0 then table.insert(out, pandoc.Space()) end
+    for _, x in ipairs(inl) do table.insert(out, x) end
+  end
   for _, b in ipairs(blocks) do
-    if b.t == "Para" or b.t == "Plain" then return b.content end
-    if b.t == "OrderedList" and #b.content > 0 then
+    if b.t == "Para" or b.t == "Plain" then
+      add(b.content)
+    elseif b.t == "OrderedList" then
       local a = b.listAttributes
-      local inl = { pandoc.Str(list_marker(a.start, a.style, a.delimiter)), pandoc.Space() }
-      for _, x in ipairs(blocks_inlines(b.content[1])) do table.insert(inl, x) end
-      return inl
+      for k, item in ipairs(b.content) do
+        local inl = { pandoc.Str(list_marker(a.start + k - 1, a.style, a.delimiter)), pandoc.Space() }
+        for _, x in ipairs(blocks_inlines(item)) do table.insert(inl, x) end
+        add(inl)
+      end
+    elseif b.t == "BulletList" then
+      for _, item in ipairs(b.content) do add(blocks_inlines(item)) end
+    elseif b.t == "Div" or b.t == "BlockQuote" then
+      add(blocks_inlines(b.content))
+    elseif b.t == "LineBlock" then
+      for _, line in ipairs(b.content) do add(line) end
     end
   end
-  return {}
+  return out
 end
 
 local function md_inlines(text)
