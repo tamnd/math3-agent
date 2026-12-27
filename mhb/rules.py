@@ -67,6 +67,10 @@ RULES = (
          "the name of a Greek letter or a sign `=`, `<`, `>`, `->` (names of the subject such as \"gamma function\" "
          "or \"beta numbers\" are right)"),
     Rule("S015", FAULT, "Each letter of the text has a font in the books, or LaTeX in mhb/fonts.py that draws it"),
+    Rule("S016", FAULT, "A blank line stands before each list, heading, table and quote that follows a line of a "
+         "paragraph or a display: with none, pandoc prints it as text of the paragraph"),
+    Rule("S017", FAULT, "The numbers of an ordered list run on, as 1, 2, 3 or 4, 5, 6: pandoc counts from the first "
+         "number and prints 1, 2, 3, 5 as 1, 2, 3, 4"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

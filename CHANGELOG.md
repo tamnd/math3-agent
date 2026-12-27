@@ -6,6 +6,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Added
 
+- `mhb check` and `scripts/precheck.py`: the faults S016 and S017 for lists that pandoc prints wrong, in English and in each language. S016: a list, a heading, a table or a quote directly under a line of a paragraph or a display, with no blank line; the page prints it as text of the paragraph ("Then 1. the set is open 2. the set is closed"). The handbook had 255 such places in 196 files. S017: an ordered list whose numbers do not run on, as 1, 2, 3, 5, which prints as 1, 2, 3, 4, so that a reference to part 5 names nothing (tamnd/math3-handbook#3483). `mhb/lists.py` has both. No book gets a new key.
 - `scripts/f003.py HANDBOOK [VOLUME ...]` lists the committed pictures, in English and in each language, whose record does not have the hash of their program. It reads a shelf in seconds and needs no full check. When one program holds several figures, a change of it makes all of them old, and a draw of only one leaves the others behind.
 
 ## [0.2.51] - 2026-12-27
