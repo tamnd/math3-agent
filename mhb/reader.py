@@ -452,7 +452,8 @@ _RUNS_LOCK = threading.Lock()
 
 def pandoc_store() -> str:
     """The HTML that pandoc gave for each Markdown, which all the clones on the computer share: $MHB_PANDOC_DIR,
-    else $XDG_CACHE_HOME/mhb/pandoc, else ~/.cache/mhb/pandoc. The check (P001) and the site use it."""
+    else $XDG_CACHE_HOME/mhb/pandoc, else ~/.cache/mhb/pandoc. The check (P001) and the site use it. In a run of
+    `mhb publish`, a new file replaces the older ones of its volume (replace_html)."""
     if os.environ.get("MHB_PANDOC_DIR"):
         return os.environ["MHB_PANDOC_DIR"]
     base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
@@ -499,7 +500,56 @@ def pandoc(md: str) -> str:
         os.replace(tmp, path)
     except OSError:
         pass                    # a full disk: the next run runs pandoc again
+    else:
+        replace_html(path, r.stdout)
     return r.stdout
+
+
+_FIRST_PAGE = re.compile(r"<!-- mhb-page (\S+) -->\s*<h(\d)[^>]*>(.*?)</h\2>", re.S)
+_HTML_NAMES: dict[str, str] = {}        # a file of pandoc_store(): html_name() of it, read once in a process
+_HTML_LOCK = threading.Lock()
+
+
+def html_name(text: str) -> str:
+    """The volume and the language of the HTML of a volume: the id of its first page and the text of the heading of
+    that page (the same in each version of the volume, and another one in each language); "" when the HTML does not
+    start with a page."""
+    m = _FIRST_PAGE.match(text)
+    return f"{m.group(1)}\0{m.group(3)}" if m else ""
+
+
+def replace_html(path: str, text: str) -> int:
+    """In a run of `mhb publish` ($MHB_REPLACE_SINCE, replace.replace_since): remove the older HTML of the same
+    volume and language as the new file `path`, which no one used since the start of the run. A build of all the
+    pages then needs about no more space than the HTML it replaces. Give back the bytes freed."""
+    from .replace import replace_since
+    since = replace_since()
+    name = html_name(text[:8192]) if since is not None else ""
+    if not name:
+        return 0
+    store, freed = pandoc_store(), 0
+    with _HTML_LOCK:
+        for top, _, files in os.walk(store):
+            for f in files:
+                p = os.path.join(top, f)
+                if p == path or not re.fullmatch(r"[0-9a-f]{38}\.html", f):
+                    continue
+                if p not in _HTML_NAMES:
+                    try:
+                        with open(p, encoding="utf-8", errors="replace") as fh:
+                            _HTML_NAMES[p] = html_name(fh.read(8192))
+                    except OSError:
+                        continue
+                try:
+                    if _HTML_NAMES[p] != name or os.path.getmtime(p) >= since:     # this run uses it
+                        continue
+                    n = os.path.getsize(p)
+                    os.remove(p)
+                except OSError:
+                    continue
+                freed += n
+                del _HTML_NAMES[p]
+    return freed
 
 
 def split(text: str, parts: list[Part]) -> dict[str, str]:

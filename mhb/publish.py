@@ -1211,6 +1211,9 @@ def cmd_publish(args) -> int:
     tee = Tee(run.log, Redactor(secret_values()))
     code, error = OK, ""
     disk = DiskWatch(state, run)
+    was = os.environ.get("MHB_REPLACE_SINCE")
+    if os.environ.get("MHB_REPLACE", "1") != "0":       # a new book, HTML or page replaces the old ones at once
+        os.environ["MHB_REPLACE_SINCE"] = f"{run.started:.3f}"
     try:
         tee.start()
         disk.start()
@@ -1227,6 +1230,10 @@ def cmd_publish(args) -> int:
         traceback.print_exc()
         code, error = FAULT, f"{type(e).__name__}: {e}"
     finally:
+        if was is None:
+            os.environ.pop("MHB_REPLACE_SINCE", None)
+        else:
+            os.environ["MHB_REPLACE_SINCE"] = was
         if line := disk.stop():
             run.note("disk", line)
         text = Redactor(secret_values())(run.summary(code, error))
@@ -1278,7 +1285,10 @@ def prune_caches(state: str, rid: str) -> int:
     run touches each entry it reuses), so the next patch release still finds all that it can reuse. The caches are
     the books of books_store() (and of handbook/.cache/build/ before 0.2.21), the drawn figures of
     figs.store_dir(), the pages of site/tex.mjs, the HTML of reader.pandoc_store() and the dry runs of
-    check.web_store(). Give back the bytes freed."""
+    check.web_store(). Give back the bytes freed. During the run, a new book, a new HTML of a volume and a new page
+    of tex.mjs already replaced the old ones of the same volume or page ($MHB_REPLACE_SINCE, which cmd_publish sets
+    to the start of the run; MHB_REPLACE=0 turns it off): so a run that builds all again does not need the space of
+    the caches twice."""
     from . import check, reader
     runs = []
     try:

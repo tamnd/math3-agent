@@ -160,6 +160,58 @@ def test_one_failed_book_does_not_stop_the_others(handbook, builds, monkeypatch,
     assert builds == ["Y1"]
 
 
+def test_in_a_publish_run_a_book_that_passes_replaces_the_old_book_of_its_volume(handbook, builds, monkeypatch,
+                                                                                capsys):
+    """With $MHB_REPLACE_SINCE (mhb publish), the new book of a volume removes its book of before, which the run did
+    not use, as soon as it passes; a book that fails removes nothing, so the old one stays for the next run."""
+    import zipfile
+
+    from mhb import __main__ as cli
+    from mhb import bookstore
+    from mhb.__main__ import main
+
+    def zipped(book, v, outdir):
+        with zipfile.ZipFile(os.path.join(outdir, "main.epub"), "w") as z:
+            z.writestr("EPUB/content.opf", f"<dc:identifier>urn:math3:{v.code}-x:0.1</dc:identifier>"
+                                           "<dc:language>en</dc:language>")
+        return {"epub_ok": True}
+
+    def keys() -> dict[str, str]:
+        return {k: bookstore.book_name(k) for k in os.listdir(bookstore.root()) if k not in ("keys", "aux")}
+
+    monkeypatch.setattr(epub, "compile_epub", zipped)
+    root = handbook()
+    out = os.path.join(root, "out")
+    assert main(["build", "--root", root, "--version", "0.1.0", "--out", out]) == 0
+    first = keys()
+    assert sorted(first.values()) == ["Y1-x:en", "Y2-x:en"]
+    for k in first:
+        os.utime(bookstore.entry(k), (time.time() - 3600, time.time() - 3600))
+    monkeypatch.setenv("MHB_REPLACE_SINCE", str(time.time() - 60))
+    cli.book_builder_hash.cache_clear()
+    monkeypatch.setattr(cli, "book_builder_hash", lambda: "a new latex.py")
+    inner, fine = latex.prepare, latex.compile_pdf
+
+    def other(book, v, md, *a, **k):
+        info, parts = inner(book, v, md, *a, **k)
+        return info, {**parts, "tex/body.tex": parts["tex/body.tex"] + "%"}
+
+    def y1_fails(book, v, outdir, seed=""):
+        return {"ok": False} if v.code == "Y1" else fine(book, v, outdir, seed)
+
+    monkeypatch.setattr(latex, "prepare", other)
+    monkeypatch.setattr(latex, "compile_pdf", y1_fails)
+    capsys.readouterr()
+    assert main(["build", "--root", root, "--version", "0.1.1", "--out", out]) == 1
+    now = keys()
+    assert sorted(now.values()) == ["Y1-x:en", "Y2-x:en"] and [k for k in now if k in first] == \
+        [k for k in first if first[k] == "Y1-x:en"]
+    assert "the older books of 1 volume removed from the store" in capsys.readouterr().err
+    monkeypatch.setattr(latex, "compile_pdf", fine)
+    assert main(["build", "--root", root, "--version", "0.1.1", "--out", out]) == 0
+    assert sorted(keys().values()) == ["Y1-x:en", "Y2-x:en"] and not set(keys()) & set(first)
+
+
 def test_a_failed_tectonic_keeps_nothing_in_the_store(handbook, builds, monkeypatch):
     from mhb.__main__ import main
     monkeypatch.setattr(latex, "compile_pdf", lambda book, v, outdir, seed="": builds.append(v.code) or {"ok": False,

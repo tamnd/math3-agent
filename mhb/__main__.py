@@ -467,6 +467,7 @@ def cmd_build(args) -> int:
     lang = None if book.lang is None else book.lang.folder
     report, todo, stored = {}, [], 0
     lock = threading.Lock()
+    replaced = [0, 0]         # the older books that new ones replaced in the store (bookstore.replace_old), and bytes
 
     def deliver(info: dict, src_dir: str, name: str):
         for ext in exts:
@@ -528,7 +529,9 @@ def cmd_build(args) -> int:
                 bookstore.touch(bookstore.entry(okey))
                 bookstore.link(ikey, okey)
                 info["cached"] = "sources"
+                gone = bookstore.replace_old(okey)
             else:
+                gone = 0
                 if "pdf" in fmts:
                     info.update(latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d) if use_store else ""))
                 if "epub" in fmts:
@@ -541,8 +544,13 @@ def cmd_build(args) -> int:
                     try:
                         bookstore.put(okey, [os.path.join(d, f"main.{e}") for e in exts])
                         bookstore.link(ikey, okey)
+                        gone = bookstore.replace_old(okey)     # only a book that passed replaces the old ones
                     except OSError as e:
                         log.append(f"the book is not kept in the store {bookstore.root()}: {e}")
+            if gone:
+                with lock:
+                    replaced[0] += 1
+                    replaced[1] += gone
         except Exception:        # noqa: BLE001  a bug or a missing tool in one volume: report it, go on
             info["ok"] = False
             info["error"] = traceback.format_exc()
@@ -581,6 +589,9 @@ def cmd_build(args) -> int:
     print(f"mhb build: {len(todo) - reused - len(failures)} built, {stored + reused} from the store"
           + (f" ({reused} by their sources)" if reused else "")
           + (f", {len(failures)} failed: {', '.join(failures)}" if failures else ""), file=sys.stderr)
+    if replaced[0]:
+        print(f"mhb build: the older books of {replaced[0]} volume{"s" * (replaced[0] != 1)} removed from the store "
+              f"({replaced[1] / 1e6:.1f} MB): new ones replace them", file=sys.stderr)
     return 1 if failures else 0
 
 

@@ -16,6 +16,13 @@ tectonic.
 
 An entry is written into a temporary folder and renamed, so it is whole or absent. A run touches each entry it uses;
 prune() removes the entries that the recent releases did not use and keeps the store under a size cap.
+
+In a run of `mhb publish` (which sets $MHB_REPLACE_SINCE to the time it started), a new book replaces the old ones:
+when a book is built and passes, or found again under its sources, replace_old() removes the other books of the same
+volume and language that the run has not used. So a build of all the books needs about no more space than the books
+it replaces, and not the space of all of them twice until the prune after the release. The volume and the language
+of a book come from the identifier and the language in its EPUB, so the books of an older mhb are found too. A book
+that the run has used is never removed: a run that fails keeps all that the next run reuses.
 """
 
 from __future__ import annotations
@@ -29,7 +36,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+import zipfile
 
 CAP_MB = 3000          # the default size cap of prune() ($MHB_BOOK_CAP_MB): about ten releases of all the books
 
@@ -96,6 +105,57 @@ def put(key: str, files: list[str]) -> None:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
         raise
+
+
+_OPF_ID = re.compile(r"<dc:identifier[^>]*>urn:math3:(.+):[^:<]*</dc:identifier>")
+_OPF_LANG = re.compile(r"<dc:language>([^<]+)</dc:language>")
+_NAMES: dict[str, str] = {}          # the folder of an entry: book_name() of it, read once in a process
+_NAMES_LOCK = threading.Lock()
+
+
+def book_name(key: str) -> str:
+    """The volume and the language of the book under `key`, as "N23-special-functions:en", from the identifier and
+    the language of its EPUB (the version left out); "" when the entry has no EPUB that gives them."""
+    try:
+        with zipfile.ZipFile(os.path.join(entry(key), "main.epub")) as z:
+            opf = next((n for n in z.namelist() if n.endswith(".opf")), "")
+            text = z.read(opf).decode("utf-8", "replace") if opf else ""
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return ""
+    ident, lang = _OPF_ID.search(text), _OPF_LANG.search(text)
+    return f"{ident.group(1)}:{lang.group(1).strip()}" if ident and lang else ""
+
+
+def replace_old(key: str) -> int:
+    """In a run of `mhb publish` (replace_since()): remove the other books of the volume and the language of the book
+    under `key` that the run has not used, that is, the entries with the same book_name() that no one touched since
+    the start of the run. Give back the bytes freed. Out of such a run, do nothing."""
+    from .replace import replace_since
+    since = replace_since()
+    name = book_name(key) if since is not None else ""
+    if not name:
+        return 0
+    freed = 0
+    with _NAMES_LOCK:
+        for d in glob.glob(os.path.join(root(), "*")):
+            k = os.path.basename(d)
+            if k == key or not re.fullmatch(r"[0-9a-f]{20,64}", k) or not os.path.isdir(d):
+                continue
+            if d not in _NAMES:
+                _NAMES[d] = book_name(k)
+            if _NAMES[d] != name:
+                continue
+            try:
+                if os.path.getmtime(d) >= since:     # used by this run, or by another run since its start
+                    continue
+            except OSError:
+                continue
+            n = _size(d)
+            shutil.rmtree(d, ignore_errors=True)
+            if not os.path.exists(d):
+                freed += n
+                del _NAMES[d]
+    return freed
 
 
 def seed_dir(volume_dir: str) -> str:
