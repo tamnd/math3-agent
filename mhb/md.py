@@ -1325,7 +1325,7 @@ class Converter:
             c = self.concepts.get(cid)
             if c is None:
                 self.fault(i, "C003", f"concepts={cid} names no concept of the registry",
-                           "give the ids of concepts/, with commas and no spaces, as {level=2 concepts=basis,dimension}")
+                           "give the ids of concepts/ with commas and no spaces, as {level=2 concepts=basis,dimension}")
             elif c.home is not None and self.allowed is not None and c.home.volume not in self.allowed:
                 self.fault(i, "C006", f"the concept {cid} of the exercise has its home in {c.home.volume}, which is "
                            f"not a prerequisite of {self.volume.code}")

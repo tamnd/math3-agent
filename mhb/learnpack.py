@@ -333,7 +333,8 @@ class Links:
     def item_at(self, label: str) -> str:
         """The section that has the item, or "" for a label that is no item of the pack."""
         lab = self.labels.get(label)
-        if lab is None or lab.kind == "section" or lab.volume not in self.volumes or lab.path.endswith("solutions.md"):
+        if lab is None or lab.kind == "section" or lab.volume not in self.volumes \
+                or os.path.basename(lab.path) == "solutions.md":        # 07-proj-resolutions.md is a section
             return ""
         return path_of(lab.path)
 
@@ -353,12 +354,14 @@ class Links:
 class Fragment:
     """The HTML of a section, a hint, a solution or an answer in the tags and classes of the format."""
 
-    def __init__(self, links: Links, path: str, figure, works: str = "", answer: bool = False):
+    def __init__(self, links: Links, path: str, figure, works: str = "", answer: bool = False,
+                 cite=lambda key: ("", "")):
         self.links = links
         self.path = path
         self.figure_of = figure         # the name of a figure program: (file in the pack, width, height)
         self.works = works              # the section with the works that the chapter cites
         self.answer = answer
+        self.cite = cite                # the key of a work: (its short form, its anchor in the section of the works)
         self.faults: list[str] = []
         self.kinds: set[str] = set()
         self.ids: set[str] = set()      # the ids of the result
@@ -525,8 +528,10 @@ class Fragment:
             return [self.formula(n, False)]
         if "ln" in cs:
             return []
+        if "citation" in cs:
+            return self.citation(text_of(n))
         name = "head" if HEADS & set(cs) else "qed" if "qed" in cs else "note" if "cm" in cs else ""
-        if not name and cs and cs != ["num"]:
+        if not name and set(cs) - {"num", "idx"}:       # idx: the index has no page here
             self.fault(f"the class {' '.join(cs)} of a <span> is not known: {text_of(n)[:60]!r}")
         kids = self.many(n.kids)
         if name == "note" and kids and isinstance(kids[0], str):
@@ -534,10 +539,27 @@ class Fragment:
         attrs = self.ident(n) | ({"class": name} if name else {})
         return [Node("span", attrs, kids)] if attrs else kids
 
+    def citation(self, text: str) -> list:
+        """A citation that the converter left to pandoc, as `a theorem of @hopf1942`: the site prints the key, and a
+        pack has the short form of the work, with a link when the chapter lists the work."""
+        out = []
+        for k, piece in enumerate(re.split(r"@([A-Za-z][A-Za-z0-9_+-]*)", text)):
+            if k % 2 == 0:
+                out.append(piece)
+                continue
+            short, anchor = self.cite(piece)
+            if not short:
+                self.fault(f"the work {piece} is not in refs/")
+            href = self.target("#" + anchor) if anchor and not self._in_a else ""
+            out.append(Node("a", {"href": href}, [short]) if href else short or piece)
+        return [x for x in out if x != ""]
+
     def formula(self, n: Node, display: bool) -> Node:
         tex = text_of(n)
         attrs = ({"display": None} if display else {}) | self.ident(n)
         tags = TAG.findall(tex)
+        if tags == ["?"]:       # a label in a solution has no number, and no text refers to it
+            tex, tags = TAG.sub("", tex), []
         if display and tags:
             number = tags[0]
             for sign, c in SIGNS.items():
@@ -719,6 +741,14 @@ class Packer:
         def figure(name: str) -> tuple[str, int, int] | None:
             return self.figure(book, v, name)
 
+        def cite(works: str):
+            page = by[works].html if works in by else ""
+
+            def one(key: str) -> tuple[str, str]:
+                r, anchor = book.refs.get(key), f"ref-{works.removeprefix('works-')}-{key}"
+                return r.short_in(book.s) if r else "", anchor if f'id="{anchor}"' in page else ""
+            return one
+
         ids: dict[str, set[str]] = {}
         for k, u in enumerate(plan(v, book.s)):
             opening = by.get(u.sections[0].ident)
@@ -734,7 +764,7 @@ class Packer:
                                    and mark.chapter.index is None):
                     continue
                 base = f"{v.code}/{p.chapter.folder}/works" if p.chapter is not None else ""
-                fr = Fragment(self.links, x.path, figure, base)
+                fr = Fragment(self.links, x.path, figure, base, cite=cite(f"works-{u.number}"))
                 self.file(f"sections/{lang}/{x.path}.html", fr.convert(reader.describe(p.html), True))
                 title = "" if not source and x.kind == "opening" and p.chapter.english else conv.title(x.title, expand)
                 done.sections[x.path] = title, "" if source else "draft" if mark.draft else "reviewed"
@@ -750,7 +780,8 @@ class Packer:
             if anchor not in blocks or label not in self.links.labels:
                 continue
             chapter = path_of(self.links.labels[label].path).rsplit("/", 1)[0]
-            fr = Fragment(self.links, chapter, figure, f"{chapter}/works", answer=True)
+            works = f"works-{self.links.labels[label].number.split('.')[0]}"
+            fr = Fragment(self.links, chapter, figure, f"{chapter}/works", answer=True, cite=cite(works))
             name = f"{label.replace(':', '/')}.{kind}.html"
             self.file(f"answers/{lang}/{name}", fr.convert(reader.describe(blocks[anchor]), False))
             done.answers.setdefault(label, []).append(kind)

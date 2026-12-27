@@ -259,9 +259,11 @@ def fragment(path: str = "Y1/01-a/01-b") -> learnpack.Fragment:
     labels = {"eq:one": md.Label("Y1", "equation", "1.1", "eq-one", here, 1),
               "sec:part": md.Label("Y1", "section", "", "sec-part", here, 1),
               "thm:far": md.Label("Y9", "theorem", "1.1", "thm-far", "content/Y9-far/01-a/01-b.md", 1),
+              "def:res": md.Label("Y1", "definition", "1.2", "def-res", "content/Y1-counting/01-a/7-resolutions.md", 1),
               "exr:in": md.Label("Y1", "exercise", "1.1", "exr-in", "content/Y1-counting/01-a/solutions.md", 1)}
     links = learnpack.Links(labels, {x.anchor: k for k, x in labels.items()}, {"sec:b": path}, {"Y1"}, {"set"})
-    return learnpack.Fragment(links, path, lambda name: None, "Y1/01-a/works")
+    works = {"hopf1942": ("Hopf 1942", "ref-1-hopf1942"), "moser1962": ("Moser 1962", "")}
+    return learnpack.Fragment(links, path, lambda name: None, "Y1/01-a/works", cite=lambda k: works.get(k, ("", "")))
 
 
 @pytest.mark.parametrize("text, want", [
@@ -277,6 +279,15 @@ def fragment(path: str = "Y1/01-a/01-b") -> learnpack.Fragment:
     ('<a href="concept:set">a <a href="thm:far">set</a></a>', '<a href="concept:set">a set</a>\n'),
     ('<a href="thm:far">Y9, Theorem 1.1</a>', 'Y9, Theorem 1.1\n'),
     ('<a href="exr:in">it</a>', 'it\n'),
+    # only solutions.md of a chapter is no section
+    ('<a href="def:res">it</a>', '<a href="def:res">it</a>\n'),
+    # a label in a solution has no number
+    ('<div class="tex-d">x\\tag{?}</div>', '<l3-math display>x</l3-math>\n'),
+    # a citation that pandoc read, and a mark of the index that the converter did not
+    ('<p>by <span class="citation" data-cites="hopf1942">@hopf1942</span></p>',
+     '<p>by <a href="/Y1/01-a/works#ref-1-hopf1942">Hopf 1942</a></p>\n'),
+    ('<p><span class="citation" data-cites="moser1962">[@moser1962]</span></p>', '<p>[Moser 1962]</p>\n'),
+    ('<p><span class="idx">over F[x]</span></p>', '<p>over F[x]</p>\n'),
     ('<a href="sec:part">there</a>', '<a href="/Y1/01-a/01-b#sec-part">there</a>\n'),
     ('<a href="#ref-x">X 1900</a>', '<a href="/Y1/01-a/works#ref-x">X 1900</a>\n'),
     ('<pre class="sourceCode python"><code><span class="kw">if</span> a &lt; b:</code></pre>',
@@ -295,6 +306,7 @@ def test_the_html_of_the_format(text, want):
     ("<marquee>x</marquee>", "<marquee> is not a tag of the format"),
     ('<div class="wild">x</div>', "the class wild of a <div> is not known"),
     ('<a href="#nowhere">x</a>', "the link #nowhere leads to nothing"),
+    ('<span class="citation">@nobody1900</span>', "the work nobody1900 is not in refs/"),
     ('<p id="a">x</p><h2 id="b">x</h2><h2 id="b">x</h2>', "the id b is there two times"),
     ('<div class="tex-d">x\\tag{one hundred and one}</div>', "a formula needs one number of letters and digits"),
     ('<figure><img data-fig="y1-x"></figure>', "the figure y1-x has no picture"),
