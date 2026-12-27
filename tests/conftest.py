@@ -316,6 +316,7 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("MHB_PACK", raising=False)
     monkeypatch.delenv("MHB_KATEX", raising=False)
     monkeypatch.delenv("MHB_NICE", raising=False)     # mhb publish sets it: no test keeps it for the next
+    monkeypatch.delenv("MHB_REPLACE_SINCE", raising=False)     # no test replaces the entries of a store unasked
     from mhb import figs
     monkeypatch.setattr(figs, "_PASSED", set())      # the figure passes of a test count for no other test
     # P003 with no npm ci: a KaTeX that renders each formula. The tests of P003 set their own, or none.

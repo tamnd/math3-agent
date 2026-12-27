@@ -14,6 +14,14 @@
 // A rendered page is kept, gzipped, in $MHB_TEX_DIR (default ~/.cache/mhb/tex) under the hash of the page as it came
 // in, of this script and of the version of KaTeX, so the next build renders only the pages that changed. A page with
 // a fault is not kept.
+// mhb-store {
+//
+// In a run of mhb publish (MHB_REPLACE_SINCE, the time it started, in seconds), <store>/pages.json gives the file of
+// the store of each page, and a page rendered again removes its old file when no one used it since the start of the
+// run. So a build that renders all the pages again needs about no more space than the files it replaces. The lines
+// between "mhb-store {" and "mhb-store }" keep the store and change no page: the key reads this script without them
+// (hashed), so a change of them renders no page again.
+// mhb-store }
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -50,8 +58,40 @@ function pages(dir) {
 
 const store = process.env.MHB_TEX_DIR ||
   path.join(process.env.XDG_CACHE_HOME || path.join(process.env.HOME || ".", ".cache"), "mhb", "tex");
-const salt = katex.version + "\0" + fs.readFileSync(fileURLToPath(import.meta.url), "utf8") + "\0" +
+// mhb-store {
+const READ = 'fs.readFileSync(fileURLToPath(import.meta.url), "utf8")';
+const hashed = (text) =>
+  text.replace(/^[ \t]*\/\/ mhb-store \{\n[\s\S]*?^[ \t]*\/\/ mhb-store \}\n/gm, "").replace(`hashed(${READ})`, READ);
+// mhb-store }
+const salt = katex.version + "\0" + hashed(fs.readFileSync(fileURLToPath(import.meta.url), "utf8")) + "\0" +
   fs.readFileSync(fileURLToPath(new URL("./texrender.mjs", import.meta.url)), "utf8");
+// mhb-store {
+const since = Number(process.env.MHB_REPLACE_SINCE || "") * 1000; // 0 or NaN out of mhb publish: replace nothing
+const named = path.join(store, "pages.json");
+let files = {};
+if (since) {
+  try {
+    files = JSON.parse(fs.readFileSync(named, "utf8"));
+  } catch {
+    files = {};
+  }
+}
+
+// The page `where` is in `file` now: remove the file that it had before, if no one used it since the start of the run.
+function replace(where, file) {
+  if (!since) return;
+  const rel = path.relative(store, file);
+  const was = files[where];
+  files[where] = rel;
+  if (typeof was !== "string" || was === rel || !/^[0-9a-f]{2}\/[0-9a-f]{64}\.html\.gz$/.test(was)) return;
+  try {
+    const p = path.join(store, was);
+    if (fs.statSync(p).mtimeMs < since) fs.unlinkSync(p);
+  } catch {
+    // gone already
+  }
+}
+// mhb-store }
 
 function kept(file) {
   try {
@@ -87,6 +127,9 @@ for (const page of pages(out)) {
   if (old !== null) {
     fs.writeFileSync(page, old);
     reused++;
+    // mhb-store {
+    replace(where, file);
+    // mhb-store }
     continue;
   }
   const faults = process.exitCode;
@@ -105,8 +148,23 @@ for (const page of pages(out)) {
     });
   if (html !== src) fs.writeFileSync(page, html);
   if (!process.exitCode) keep(file, html);
+  // mhb-store {
+  if (!process.exitCode) replace(where, file);
+  // mhb-store }
   process.exitCode = process.exitCode || faults;
 }
+// mhb-store {
+if (since) {
+  try {
+    const tmp = `${named}.${process.pid}.tmp`;
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(files));
+    fs.renameSync(tmp, named);
+  } catch {
+    // the store is a help: the next run replaces less
+  }
+}
+// mhb-store }
 
 // The style sheet, with woff2 only (every current browser reads it) and
 // font-display: swap, so text shows while a math font loads.
