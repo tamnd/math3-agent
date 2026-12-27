@@ -1318,11 +1318,19 @@ class Converter:
             if not _figure_exists(self.root, self.volume.code, prog):
                 self.fault(i, "F001", f"the figure program figs/{self.volume.code}/{prog}.py does not exist")
         base = os.path.join(self.figdir, prog)
-        if self.fig_variant and self.text_lang != "en" and any(
-                os.path.exists(base + self.fig_variant + e) for e in (".pdf", ".png")):
-            base += self.fig_variant     # the picture with the labels of the language (mhb figs --lang)
+        pic = base                      # the picture of the web and of the EPUB
+        if self.fig_variant and self.text_lang != "en":
+            if any(os.path.exists(base + self.fig_variant + e) for e in (".pdf", ".png")):
+                base += self.fig_variant     # the picture with the labels of the language (mhb figs --lang)
+                pic = base
+            else:
+                # Not drawn here (its draw failed): the committed picture of the language beside the program, not
+                # the English one. The PDF keeps the English picture, as LaTeX takes no SVG.
+                there = os.path.join(self.root, "figs", self.volume.code, prog + self.fig_variant)
+                if any(os.path.exists(there + e) for e in (".svg", ".png")):
+                    pic = there
         pdf = next((base + e for e in (".pdf", ".png") if os.path.exists(base + e)), base + ".pdf")
-        svg = next((base + e for e in (".svg", ".png") if os.path.exists(base + e)), base + ".svg")
+        svg = next((pic + e for e in (".svg", ".png") if os.path.exists(pic + e)), pic + ".svg")
         width = o.attrs.get("width", "")
         try:
             w = float(width) if width else 0.8

@@ -198,13 +198,7 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     if not os.path.isdir(os.path.join(root, "content")):
         raise SystemExit(f"mhb: {root} has no content/ folder; give the handbook with --root")
     langs = site_languages(root, lang)
-    if draw:
-        from . import figs, pool
-        drawn, failed = figs.run(root, "all", jobs=pool.fig_jobs())
-        print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
-        for x in langs:
-            drawn, failed = figs.run(root, "all", jobs=pool.fig_jobs(), lang=x.tag)
-            print(f"{drawn} figures drawn with the labels of {x.tag}, {len(failed)} failed", file=sys.stderr)
+    lang_failed = draw_figures(root, langs) if draw else []
     out = os.path.abspath(out) if out else os.path.join(site, "site", "read")
     layout = layout or os.path.join(site, "shell", "layout", "page.html")
     want = None if volume == "all" else {c.strip() for c in volume.split(",")}
@@ -266,7 +260,26 @@ def write_pages(root: str, site: str, volume: str = "all", split: str = "auto", 
     except reader.Fault as e:
         print(f"mhb: {e}", file=sys.stderr)
         return 1
-    return 1 if bad else 0
+    if lang_failed:
+        print(f"mhb: {len(lang_failed)} pictures with the labels of a language failed to draw, so their pages show "
+              f"the committed picture or the English one: {', '.join(lang_failed)}", file=sys.stderr)
+    return 1 if bad or lang_failed else 0
+
+
+def draw_figures(root: str, langs) -> list[str]:
+    """Draw the figures of all volumes, in English and with the labels of each language of `langs` (the cache keeps
+    those that did not change). Give back the pictures of a language that failed, as "vi: Z0/z0-pairs": the page of
+    such a figure shows an older picture or the English one, so the pages are not deployed. A failed English
+    picture keeps the committed one beside its program, as before."""
+    from . import figs, pool
+    drawn, failed = figs.run(root, "all", jobs=pool.fig_jobs())
+    print(f"{drawn} figures drawn, {len(failed)} failed", file=sys.stderr)
+    bad = []
+    for x in langs:
+        drawn, failed = figs.run(root, "all", jobs=pool.fig_jobs(), lang=x.tag)
+        print(f"{drawn} figures drawn with the labels of {x.tag}, {len(failed)} failed", file=sys.stderr)
+        bad += [f"{x.tag}: {f}" for f in failed]
+    return bad
 
 
 def report(webs, faults, tag: str = "") -> bool:

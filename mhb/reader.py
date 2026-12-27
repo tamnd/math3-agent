@@ -781,11 +781,13 @@ def inline_svg(svg: str, prefix: str, alt: str, name: str, size: tuple[int, int]
 
 def figure_file(book, v: Volume, name: str, variant: str = "") -> str | None:
     """The picture of a figure, an SVG or, for a program that draws a raster image (mhb/figs.py), a PNG: the one of
-    the cache, else the one beside the program. With a variant (".vi"), the picture with the labels of the language,
-    when the cache has it."""
-    for e in (".svg", ".png"):
-        if variant and os.path.exists(os.path.join(book.figdir(v), name + variant + e)):
-            return os.path.join(book.figdir(v), name + variant + e)
+    the cache, else the one beside the program. With a variant (".vi"), the picture with the labels of the language:
+    the one of the cache, else the one beside the program (a draw that failed), and the English one only when the
+    language has none."""
+    for folder in ((book.figdir(v), os.path.join(book.root, "figs", v.code)) if variant else ()):
+        for e in (".svg", ".png"):
+            if os.path.exists(os.path.join(folder, name + variant + e)):
+                return os.path.join(folder, name + variant + e)
     for base in (os.path.join(book.figdir(v), name), os.path.join(book.root, "figs", v.code, name)):
         for e in (".svg", ".png"):
             if os.path.exists(base + e):
