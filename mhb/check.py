@@ -6,8 +6,8 @@ Each diagnostic has a code of the list of codes, a file, a line and a column. Th
    concepts/*.yaml (S003, C002 for a home that is no section, C005 for the graph) and the notation registry
    notation/registry.yaml (S003, C007, C008).
 2. The text rules of style.py run on each Markdown and YAML file under content/ (W001, S004, S005), with
-   letters.py (S015, a letter that no font of the books has), and the prose checks of prose.py on each Markdown file
-   (W002 to W006).
+   letters.py (S015, a letter that no font of the books has) and lists.py (S016 and S017, the lists
+   that pandoc prints wrong), and the prose checks of prose.py on each Markdown file (W002 to W006).
 3. The converter reads every volume twice, as the build does, and reports the forms it cannot read (S004), labels with a
    wrong prefix or defined twice (R001), references to no label (R002 in a complete volume; R010, a warning, an open
    reference, in a draft volume, whose label may come with a chapter not written yet), a kind word right before a
@@ -58,7 +58,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from . import budget, fonts, languages, lean, letters, notation, pool, prose, style
+from . import budget, fonts, languages, lean, letters, lists, notation, pool, prose, style
 from .book import Book
 from .content import _line_of
 from .diag import FAULT, WARNING, Diag, Diags
@@ -91,12 +91,12 @@ def _files(book: Book):
 
 
 def _style_salt(book: Book) -> bytes:
-    """What the style faults of a file depend on beside its text: the code of style.py, prose.py and letters.py
-    with its table and fonts.py, and the word lists (mhb/i18n/<lang>/style.yaml and style/banned.yaml of the
+    """What the style faults of a file depend on beside its text: the code of style.py, prose.py, lists.py and
+    letters.py with its table and fonts.py, and the word lists (mhb/i18n/<lang>/style.yaml and style/banned.yaml of the
     handbook)."""
     import hashlib
     h = hashlib.sha256()
-    for p in (style.__file__, prose.__file__, letters.__file__, letters.TABLE, fonts.__file__,
+    for p in (style.__file__, prose.__file__, lists.__file__, letters.__file__, letters.TABLE, fonts.__file__,
               os.path.join(prose.HERE, "i18n", book.s.lang, "style.yaml"),
               os.path.join(book.root, "style", "banned.yaml")):
         with contextlib.suppress(OSError):
@@ -105,9 +105,9 @@ def _style_salt(book: Book) -> bytes:
 
 
 def _style(book: Book, diags: Diags):
-    """W001, S015 and the faults of prose.py, file by file. The faults of a file are kept in check_store()/style/ by the
-    sha256 of its text and of _style_salt(), so a check after a change of one chapter reads the style of that
-    chapter only (MHB_NO_CHECK_CACHE=1 reads all again)."""
+    """W001, S015, S016, S017 and the faults of prose.py, file by file. The faults of a file are kept in
+    check_store()/style/ by the sha256 of its text and of _style_salt(), so a check after a change of one chapter
+    reads the style of that chapter only (MHB_NO_CHECK_CACHE=1 reads all again)."""
     import hashlib
     words = None
     salt = _style_salt(book)
@@ -128,7 +128,7 @@ def _style(book: Book, diags: Diags):
             found = style.check_text(text, md) + style.dash_faults(text, md) + letters.check(text)
             if md:
                 words = words or prose.load_words(book.root, book.s.lang)
-                found += prose.check(text, words)
+                found += lists.check(text) + prose.check(text, words)
             with contextlib.suppress(OSError):
                 os.makedirs(os.path.dirname(f_), exist_ok=True)
                 tmp = f"{f_}.{os.getpid()}"
