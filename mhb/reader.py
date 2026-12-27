@@ -538,6 +538,20 @@ def kept_attributes(code: str, parts: list[Part]) -> list[str]:
     return out
 
 
+_FIGCAPTION = re.compile(r'<figure id="([^"]*)"[^>]*>.*?<figcaption>(.*?)</figcaption>', re.S)
+
+
+def empty_captions(code: str, parts: list[Part]) -> list[str]:
+    """A figure whose caption has no text after its number. Up to mhb 0.2.50 each caption that starts with "(a) " had
+    none: pandoc reads it as an ordered list, and filters/site.lua took only a paragraph."""
+    out = []
+    for x in parts:
+        for m in _FIGCAPTION.finditer(x.html):
+            if not plain(re.sub(r'<span class="fig-n">.*?</span>', "", m.group(2), flags=re.S)):
+                out.append(f"{code}: the figure {m.group(1)} of {x.source} has an empty caption")
+    return out
+
+
 def plain(s: str) -> str:
     """Text of an HTML title, with the TeX of the math made readable: \\mathbb{R}^n gives R^n."""
     s = re.sub(r'<span class="num">(.*?)</span>', r"\1", s)
@@ -781,7 +795,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     blocks = split(text, parts)
     s = book.s
     vurl = volume_url(prefix, v)
-    faults += kept_attributes(v.code, parts)
+    faults += kept_attributes(v.code, parts) + empty_captions(v.code, parts)
 
     # the pages, in the order of reading
     pages: list[Page] = []
