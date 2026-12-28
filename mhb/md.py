@@ -125,6 +125,9 @@ _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
 _EQ_ANY = re.compile(r"\$\$\s*\{#([^{}]*)\}\s*$")
 NOT_A_LABEL = "a label has lower-case letters, digits and hyphens after its kind, as eq:nsqz-k or thm:main"
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
+# a reference to an equation alone in parentheses, as "(@eq:sum)": the reference prints its own, "(1.1)", so the
+# parentheses of the text go, and the page does not print "((1.1))". With more text, as "(by @eq:sum)", they stay.
+_EQ_ALONE = re.compile(r"(?<!\\)\(@eq:[a-z0-9]+(?:-[a-z0-9]+)*(?:\[[^\]\n]*\])?\)")
 # R013: a reference whose kind has a capital, as @Thm:x, is no reference (LABEL is lower case), and the page and the
 # book print it as it is
 _CAPREF = re.compile(r"(?<![\w@\\/`])@([A-Z][A-Za-z]*):([a-z0-9]+(?:-[a-z0-9]+)*)")
@@ -615,6 +618,8 @@ class Converter:
             for m in _LEFT_CONCEPT.finditer(s):
                 self._left_concept(m, i)
         s = CITE.sub(lambda m: self._cite(m, i, plain), s)
+        if "(@eq:" in s:
+            s = _EQ_ALONE.sub(lambda m: self._xref(_XREF.match(m.string, m.start() + 1), i, m.start()), s)
         s = _XREF.sub(lambda m: self._xref(m, i), s)
         for m in _CAPREF.finditer(s):
             self.fault(i, "R013", f"{m[0]} is no reference: the kind of a label is lower case, so the page and the "
@@ -853,7 +858,9 @@ class Converter:
         else:
             self.fault(i, "R002", f"@{key} names no label")
 
-    def _xref(self, m: re.Match, i: int) -> str:
+    def _xref(self, m: re.Match, i: int, at: int | None = None) -> str:
+        """The text of a reference. `at` is where the text of a reference to an equation alone in parentheses
+        starts, at its parenthesis, which goes: "N4 (@eq:x)" prints "N4 (7.3)", as "N4, @eq:x" does."""
         key, part = m[1], (m[2] or "")[1:-1]
         text, lab = self.ref_text(key, part)
         if lab is not None or key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
@@ -869,7 +876,8 @@ class Converter:
                 return text
             return m.group(0)          # not a reference, as an address
         if lab.volume != self.volume.code:
-            if re.search(r"(?<![\w.-])" + re.escape(lab.volume) + r",?[ \t]+$", m.string[:m.start()]):
+            before = m.string[:m.start() if at is None else at]
+            if re.search(r"(?<![\w.-])" + re.escape(lab.volume) + r",?[ \t]+$", before):
                 return self.ref_text(key, part, bare=True)[0]       # "A1, @thm:x": the code prints once
             return text
         return f"[{text}](#{lab.anchor})"

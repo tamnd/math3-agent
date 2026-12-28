@@ -16,6 +16,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ### Fixed
 
+- A reference to an equation alone in parentheses, as `(@eq:sum)`, prints one pair: "(1.11)", not "((1.11))", in the PDF, the EPUB and the reader, in each language. The reference prints its own parentheses, so the converter leaves out those of the text. Handbook main has 540 of them in English and 540 in Vietnamese, in 72 volumes (N23 31, G3 24, G14 16, ...). Parentheses with more text, as `(by @eq:sum)` or `(@eq:a and @eq:b)`, stay as they are. An equation of another volume prints its code once: `N4 (@eq:x)` is "N4 (7.3)".
 - The PDF: a long title of a box breaks into lines inside its tab. A title of more than about 70 letters ran past the right edge of the page, as "Một chứng minh trước một kiểu tấn công không phải là chứng minh trước mọi kiểu tấn công" of C9 §5.7 and a box of G9 §11.9 in Vietnamese (v0.1.74). The tab is now at most 30 pt narrower than the box, the lines break at spaces only, and the text of the box starts below a title of two lines. A title of one line, also with the stacked marks of Vietnamese, is as before, and so is the page count: F1 in English, with 369 boxes, has 455 pages before and after, with the same text on each page and, at 40 dpi, the same picture of each page. `tex/math3.sty` changed, so each book gets a new key and builds again; no figure is drawn again.
 
 ## [0.2.55] - 2026-12-28
