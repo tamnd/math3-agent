@@ -17,10 +17,15 @@ stdout. It writes this line also when the run stops early: no slot, too little d
 timeout (rc=124), a TERM or INT (rc=143 or 130, with the word "stopped"). A lost ssh connection does not stop
 the run. Only a KILL signal leaves no line.
 
-Exit 0 only when every language passed, 75 when there is no slot or too little disk, 2 when the fetch or the
-checkout failed.
+The check is the full `mhb check`, as in the CI of the handbook, with the dry run of the web reader (P001 and
+P003 on its pages). That dry run needs pandoc on PATH: with no pandoc the check does not start (rc=3), because
+mhb would leave P001 out. A dry run that passed keeps its key in MHB_WEB_DIR, so a later check of the volume, in
+any checkout and with any mhb that makes the same pages, runs the reader again only when the volume changed.
 
-It needs bash, git, flock and timeout, as on a Linux host.
+Exit 0 only when every language passed, 75 when there is no slot or too little disk, 2 when the fetch or the
+checkout failed, 3 when pandoc is missing.
+
+It needs bash, git, flock, timeout and pandoc, as on a Linux host.
 
 Environment:
   MATH3_ROOT   the work folder (default $HOME/math3): chk/hb.git, chk/pool/, chk/wt/ and chk/logs/ go there
@@ -29,6 +34,10 @@ Environment:
                PATH, else none); MHBSLOTS is passed to it (default 4)
   MHB_CHECK_JOBS the processes of one check (default 2 here: the slots already run checks side by side, and
                the default of mhb, the cores less two, is for a computer with no other work)
+  MHB_WEB_DIR  the keys of the dry runs of the reader that passed (default $MATH3_ROOT/chk/web), shared by all
+               the checks; the key holds the mhb code and the pandoc version that make the pages
+  MHB_PANDOC   need (the default here): with no pandoc on PATH, the dry run of the reader (P001) cannot run, and
+               that is a fault of the check, as in mhb release; empty gives one line "P001 skipped" instead
   MIN_FREE_GB  the free disk that a check needs before it starts (default 6; a checkout is about 1 GB, and
                the pool keeps one for each check that ran at the same time)
   HANDBOOK_URL the repository (default https://github.com/tamnd/math3-handbook.git)
@@ -41,6 +50,9 @@ R=${MATH3_ROOT:-$HOME/math3}; G=$R/chk/hb.git; mkdir -p "$R/chk/logs" "$R/chk/wt
 MHB=${MHB:-mhb}; URL=${HANDBOOK_URL:-https://github.com/tamnd/math3-handbook.git}
 export MHBSLOTS=${MHBSLOTS:-4}
 export MHB_CHECK_JOBS=${MHB_CHECK_JOBS:-2}
+export MHB_PANDOC=${MHB_PANDOC:-need}
+# The dry run of the web reader (P001) keeps the keys of the pages that passed here, for all later checks.
+export MHB_WEB_DIR=${MHB_WEB_DIR:-$R/chk/web}; mkdir -p "$MHB_WEB_DIR"
 
 # stdout is often an ssh connection that can go away. Then a write to it must not stop the run.
 trap '' HUP PIPE
@@ -71,6 +83,10 @@ trap finish EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+# No pandoc, no dry run of the reader: stop before the slot, as the check would not be the check of the CI.
+if [ "$MHB_PANDOC" = need ] && ! command -v pandoc > /dev/null; then
+  result "$lang" 3 "no pandoc on PATH, not started"; exit 3
+fi
 # The slot comes first: a check that waits holds no checkout.
 if [ -z "${VOLCHECK_IN_SLOT:-}" ]; then
   slot=${MHBSLOT-$(command -v mhbslot)}
@@ -121,7 +137,7 @@ for l in $lang; do
   log=$R/chk/logs/$id-$l.log; x=""; [ "$l" = vi ] && x="--lang vi"
   say "log: $log"; cur=$l
   # shellcheck disable=SC2086
-  sub env XDG_CACHE_HOME="$C" timeout "$lim" "$MHB" check --root . --volume "$vol" --no-web $x > "$log" 2>&1
+  sub env XDG_CACHE_HOME="$C" timeout "$lim" "$MHB" check --root . --volume "$vol" $x > "$log" 2>&1
   rc=$?
   tail -4 "$log" 2>/dev/null; result "$l" "$rc"
   [ "$rc" = 0 ] || bad=1
