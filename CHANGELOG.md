@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.56] - 2026-12-29
+
+A long title of a box breaks into lines in the PDF, and a line past the right margin is a warning of `mhb build`, also for a book taken from the store. `mhb check` gives S004 for a `{#...}` that is no label, the dry run of the reader (P001) finds markup left on a page, and the new warning S019 finds a proof block that ends in a hand-written end mark, which printed two marks. A reference to an equation alone in parentheses prints one pair, "(1.11)", not "((1.11))", and the index of a book in a language other than English takes a long bold term: the Vietnamese books get 686 more entries, and three of them give I002, a warning. `tex/math3.sty` changed, so every book gets a new key and builds again, in English and in Vietnamese; no figure is drawn again. The dry runs of the reader in `mhb check` run once again (`reader.py` changed), and so do the text rules of each file (S019). The tables of `docs/quality.md` of the handbook get the row of S019 with `mhb rules --write docs/quality.md`.
+
 ### Added
 
 - `mhb build`: a line past the right margin of the PDF by 5 pt or more is a warning in the log of the build. It gives the width, the kind (text, a display, a table or code) and the line in the Markdown source, at most 10 of them for each volume, and the last line of the build counts them in each volume. The build still passes. The list goes into `report.json` (`overfull` of the volume), and it is kept with the book in the store, so a release that takes a book from there names them again. v0.1.74 had formulas up to 60 pt past the margin (G16, N24), and its log said nothing (#149). `scripts/overfull.py` uses the same code, now in `mhb/overfull.py`.
@@ -877,7 +881,13 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.53...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.56...HEAD
+
+[0.2.56]: https://github.com/tamnd/math3-agent/compare/v0.2.55...v0.2.56
+
+[0.2.55]: https://github.com/tamnd/math3-agent/compare/v0.2.54...v0.2.55
+
+[0.2.54]: https://github.com/tamnd/math3-agent/compare/v0.2.53...v0.2.54
 
 [0.2.53]: https://github.com/tamnd/math3-agent/compare/v0.2.52...v0.2.53
 
