@@ -36,6 +36,9 @@ Environment:
                the default of mhb, the cores less two, is for a computer with no other work)
   MHB_WEB_DIR  the keys of the dry runs of the reader that passed (default $MATH3_ROOT/chk/web), shared by all
                the checks; the key holds the mhb code and the pandoc version that make the pages
+  MHB_CHECK_DIR the store of the checks (default $MATH3_ROOT/chk/check), shared by all the checks: the results
+               by key, the style of each file and the formulas that KaTeX passed (each is written whole, KaTeX
+               under a lock), so a check does not start with a cold store
   MHB_PANDOC   need (the default here): with no pandoc on PATH, the dry run of the reader (P001) cannot run, and
                that is a fault of the check, as in mhb release; empty gives one line "P001 skipped" instead
   MIN_FREE_GB  the free disk that a check needs before it starts (default 6; a checkout is about 1 GB, and
@@ -53,6 +56,9 @@ export MHB_CHECK_JOBS=${MHB_CHECK_JOBS:-2}
 export MHB_PANDOC=${MHB_PANDOC:-need}
 # The dry run of the web reader (P001) keeps the keys of the pages that passed here, for all later checks.
 export MHB_WEB_DIR=${MHB_WEB_DIR:-$R/chk/web}; mkdir -p "$MHB_WEB_DIR"
+# The store of the checks (results, the style of each file, the formulas that KaTeX passed) is shared too: each run
+# has its own XDG_CACHE_HOME, which goes at its end, and a cold store makes the style check of all files again.
+export MHB_CHECK_DIR=${MHB_CHECK_DIR:-$R/chk/check}; mkdir -p "$MHB_CHECK_DIR"
 
 # stdout is often an ssh connection that can go away. Then a write to it must not stop the run.
 trap '' HUP PIPE
