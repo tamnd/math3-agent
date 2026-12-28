@@ -456,7 +456,7 @@ def cmd_build(args) -> int:
     import threading
     import traceback
 
-    from . import bookstore, epub, figs, latex, pool
+    from . import bookstore, epub, figs, latex, overfull, pool
     from .book import out_name
     from .fonts import ensure_fonts
     book = load(args)
@@ -480,6 +480,8 @@ def cmd_build(args) -> int:
                 info[ext] = os.path.join(out, f"{name}.{ext}")
         if "pdf" in info and (n := latex.pdf_pages(info["pdf"])):
             info["pages"] = n
+        if "pdf" in info and (wide := overfull.stored(src_dir)) is not None:
+            info["overfull"] = wide
 
     vols = [v for v in pick(book, args.volume) if v.chapters]
     for v in pick(book, args.volume):
@@ -510,6 +512,8 @@ def cmd_build(args) -> int:
             report[v.code] = info
             stored += 1
             print(f"{v.code} {v.title}: unchanged, from the store", file=sys.stderr)
+            for line in overfull.warning(info.get("overfull", [])):   # the release log names them for each volume
+                print(line, file=sys.stderr)
             continue
         todo.append((v, md, info, d, name, ikey))
 
@@ -537,6 +541,9 @@ def cmd_build(args) -> int:
                 gone = 0
                 if "pdf" in fmts:
                     info.update(latex.compile_pdf(book, v, d, seed=bookstore.seed_dir(d) if use_store else ""))
+                    wide = overfull.of_build(d, [(f.rel, f.text) for f in v.files])
+                    if wide is not None:
+                        info["overfull"] = wide
                 if "epub" in fmts:
                     info.update(epub.compile_epub(book, v, d))
                 deliver(info, d, name)
@@ -545,7 +552,10 @@ def cmd_build(args) -> int:
                     and all(os.path.exists(os.path.join(d, f"main.{e}")) for e in exts)
                 if okey and ok:
                     try:
-                        bookstore.put(okey, [os.path.join(d, f"main.{e}") for e in exts])
+                        kept = [os.path.join(d, f"main.{e}") for e in exts]
+                        if "overfull" in info:          # its wide boxes go with the book: a later build reports them
+                            kept.append(os.path.join(d, overfull.FILE))
+                        bookstore.put(okey, kept)
                         bookstore.link(ikey, okey)
                         gone = bookstore.replace_old(okey)     # only a book that passed replaces the old ones
                     except OSError as e:
@@ -564,6 +574,7 @@ def cmd_build(args) -> int:
                        + ", ".join(f"{c} (U+{ord(c):04X}, {n} times)" for c, n in info["missing_glyphs"].items())
                        + "; add a font to CHAIN or a drawing to LOOKALIKE")
             log += glyph_places(v, info["missing_glyphs"])
+        log += overfull.warning(info.get("overfull", []))      # a warning: the build of the volume goes on
         failed_build = info.get("ok") is False or info.get("epub_ok") is False or bool(info.get("missing_glyphs"))
         text = f"{v.code} {v.title}: " + json.dumps(info) + "\n" + "".join(x.rstrip() + "\n" for x in log)
         if err:
@@ -589,6 +600,10 @@ def cmd_build(args) -> int:
     report = {v.code: report[v.code] for v in pick(book, args.volume) if v.code in report}
     json.dump(report, open(os.path.join(out, "report.json"), "w"), indent=1)
     reused = sum(1 for i in report.values() if i.get("cached") == "sources")
+    if wide := {c: i["overfull"] for c, i in report.items() if i.get("overfull")}:
+        print(f"mhb build: boxes past the right margin by {overfull.MIN_PT:g} pt or more in {len(wide)} volume"
+              f"{"s" * (len(wide) != 1)}: " + ", ".join(f"{c} ({len(b)}, up to {b[0]['pt']:.1f} pt)"
+                                                       for c, b in wide.items()), file=sys.stderr)
     print(f"mhb build: {len(todo) - reused - len(failures)} built, {stored + reused} from the store"
           + (f" ({reused} by their sources)" if reused else "")
           + (f", {len(failures)} failed: {', '.join(failures)}" if failures else ""), file=sys.stderr)

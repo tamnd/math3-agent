@@ -59,3 +59,25 @@ def test_list(tmp_path):
     assert run(*args, "Z1", "--lang", "vi").splitlines() == want
     assert run(*args, "Z2").splitlines()[-1] == "no LaTeX log for Z2"
     assert "4 boxes at least 1 pt" in run(*args, "--min", "1")
+
+
+def test_the_warning_of_a_build():
+    from mhb import overfull
+    found = [{"pt": 60.0 - n, "kind": "display", "at": f"content/Z1-one/01-one.md:{n}"} for n in range(12)]
+    lines = overfull.warning(found)
+    assert lines[0] == ("warning: 12 boxes past the right margin of the PDF by 5 pt or more, up to 60.0 pt "
+                        "(all of them in report.json)")
+    assert lines[1] == "  60.0 pt display: content/Z1-one/01-one.md:0" and lines[-1] == "  and 2 more"
+    assert len(lines) == 12 and overfull.warning([]) == []
+
+
+def test_the_boxes_of_a_build_are_kept_for_the_store(tmp_path):
+    from mhb import overfull
+    (tmp_path / "main.log").write_text(LOG)
+    (tmp_path / "body.tex").write_text(BODY)
+    found = overfull.of_build(str(tmp_path), [("content/Z1-one/01-one.md", SOURCE)])
+    assert [(b["pt"], b["kind"], b["at"]) for b in found] == [
+        (30.5, "text", "near the solution of exr-two"), (26.3, "display", "content/Z1-one/01-one.md:4"),
+        (12.0, "table", "content/Z1-one/01-one.md:6")]
+    assert overfull.stored(str(tmp_path)) == found
+    assert overfull.of_build(str(tmp_path / "none"), []) is None and overfull.stored(str(tmp_path / "none")) is None
