@@ -73,6 +73,8 @@ RULES = (
          "number and prints 1, 2, 3, 5 as 1, 2, 3, 4"),
     Rule("S018", FAULT, "No line, list item, quote or definition starts with a citation and a colon, as "
          "`- [@key, Section 3.1]: text`: pandoc reads it as a link reference definition, so the item prints empty"),
+    Rule("S019", WARNING, "A `::: proof` block does not end in a hand-written end mark (`∎`, `$\\square$`, "
+         "`\\qquad \\square $$`): mhb puts one at the end of each proof block, so the page prints two"),
 
     Rule("R001", FAULT, "Each label is unique in the book and has the prefix of its kind"),
     Rule("R002", FAULT, "Each `@label` exists, and a solution, a hint or an answer names an exercise or a check"),

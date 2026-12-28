@@ -7,7 +7,7 @@ the volume and of the chapters from the translated volume.yaml and chapter.yaml.
 English and is marked `fallback`: a draft build prints it with the note "not translated yet" of the strings.
 
 The checks of a translated file, beside the text rules of style.py (W001 dashes, S005) and
-of lists.py (S016, S017, S018):
+of lists.py (S016, S017, S018) and proofs.py (S019, a warning):
 
 - I001 (fault): the translation has the structure of its English file. A Markdown file has the same blocks, of the
   same kinds, with the same labels and attributes, the same headings, the same display math and the same code, in
@@ -367,7 +367,7 @@ def files(root: str, lang: languages.Language):
 
 def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags) -> None:
     """The checks of the translated files of the volumes `codes` (all when None)."""
-    from . import letters, lists, style
+    from . import letters, lists, proofs, style
 
     root = book.root
     words = banned(root, lang)
@@ -392,6 +392,8 @@ def check(book, lang: languages.Language, codes: list[str] | None, diags: Diags)
         of_md = lists.check(text) if md else []
         for f in style.check_text(text, md) + style.dash_faults(text, md) + letters.check(text) + of_md:
             diags.fault(rel, f.line, f.col, f.code, f.message, f.hint)
+        for f in proofs.check(text) if md else []:
+            diags.warn(rel, f.line, f.col, f.code, f.message, f.hint)
         text_checks(root, rel, text, words, diags)
         en = english.get(rel)
         if en is None:

@@ -7,6 +7,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 ### Added
 
 - `mhb build`: a line past the right margin of the PDF by 5 pt or more is a warning in the log of the build. It gives the width, the kind (text, a display, a table or code) and the line in the Markdown source, at most 10 of them for each volume, and the last line of the build counts them in each volume. The build still passes. The list goes into `report.json` (`overfull` of the volume), and it is kept with the book in the store, so a release that takes a book from there names them again. v0.1.74 had formulas up to 60 pt past the margin (G16, N24), and its log said nothing (#149). `scripts/overfull.py` uses the same code, now in `mhb/overfull.py`.
+- `mhb check`: S019, a warning, for a `::: proof` block that ends in a hand-written end mark, in English and in each language: `∎` after the text, inline math with the mark only, as `$\square$`, or a display that ends in `\qquad \square $$`, also with the closing `$$` alone on the next line. mhb puts its own mark at the end of each proof block, so these proofs printed two marks; G14 Chapter 5 has 24 of them in each language. A formula with `\Box` as an operator and a proof outside a `::: proof` block get no warning. The tables of `docs/quality.md` get the row with `mhb rules --write docs/quality.md` (#153).
 
 ### Changed
 
