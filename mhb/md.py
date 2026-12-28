@@ -125,6 +125,9 @@ _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
 _EQ_ANY = re.compile(r"\$\$\s*\{#([^{}]*)\}\s*$")
 NOT_A_LABEL = "a label has lower-case letters, digits and hyphens after its kind, as eq:nsqz-k or thm:main"
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
+# a reference to an equation alone in parentheses, as "(@eq:sum)": the reference prints its own, "(1.1)", so the
+# parentheses of the text go, and the page does not print "((1.1))". With more text, as "(by @eq:sum)", they stay.
+_EQ_ALONE = re.compile(r"(?<!\\)\(@eq:[a-z0-9]+(?:-[a-z0-9]+)*(?:\[[^\]\n]*\])?\)")
 # R013: a reference whose kind has a capital, as @Thm:x, is no reference (LABEL is lower case), and the page and the
 # book print it as it is
 _CAPREF = re.compile(r"(?<![\w@\\/`])@([A-Z][A-Za-z]*):([a-z0-9]+(?:-[a-z0-9]+)*)")
@@ -525,6 +528,7 @@ class Converter:
         self._n: Counter = Counter()
         self._path, self._line0 = "", 1
         self._names: dict[str, str] | None = None
+        self._terms_of: set[str] | None = None      # the registry terms in the language of the text (_known_term)
 
     # ------------------------------------------------------------------ diagnostics
     def fault(self, i: int, code: str, msg: str, hint: str = "", col: int = 1):
@@ -615,6 +619,8 @@ class Converter:
             for m in _LEFT_CONCEPT.finditer(s):
                 self._left_concept(m, i)
         s = CITE.sub(lambda m: self._cite(m, i, plain), s)
+        if "(@eq:" in s:
+            s = _EQ_ALONE.sub(lambda m: self._xref(_XREF.match(m.string, m.start() + 1), i, m.start()), s)
         s = _XREF.sub(lambda m: self._xref(m, i), s)
         for m in _CAPREF.finditer(s):
             self.fault(i, "R013", f"{m[0]} is no reference: the kind of a label is lower case, so the page and the "
@@ -853,7 +859,9 @@ class Converter:
         else:
             self.fault(i, "R002", f"@{key} names no label")
 
-    def _xref(self, m: re.Match, i: int) -> str:
+    def _xref(self, m: re.Match, i: int, at: int | None = None) -> str:
+        """The text of a reference. `at` is where the text of a reference to an equation alone in parentheses
+        starts, at its parenthesis, which goes: "N4 (@eq:x)" prints "N4 (7.3)", as "N4, @eq:x" does."""
         key, part = m[1], (m[2] or "")[1:-1]
         text, lab = self.ref_text(key, part)
         if lab is not None or key.split(":")[0] in PREFIXES or key.split(":")[0] in ("chk", "pit"):
@@ -869,7 +877,8 @@ class Converter:
                 return text
             return m.group(0)          # not a reference, as an address
         if lab.volume != self.volume.code:
-            if re.search(r"(?<![\w.-])" + re.escape(lab.volume) + r",?[ \t]+$", m.string[:m.start()]):
+            before = m.string[:m.start() if at is None else at]
+            if re.search(r"(?<![\w.-])" + re.escape(lab.volume) + r",?[ \t]+$", before):
                 return self.ref_text(key, part, bare=True)[0]       # "A1, @thm:x": the code prints once
             return text
         return f"[{text}](#{lab.anchor})"
@@ -888,7 +897,11 @@ class Converter:
         self.prose.append(index.Prose(self.sec, len(self.index), self._path, line, ws, refs))
         if "**" not in ln and "idx" not in ln:
             return ln
-        found = index.hits(ln)
+        spans = _concept_spans(ln)
+        if self.text_lang == "en":
+            found = index.hits(ln)
+        else:           # a long term of the language: a term of the registry, or bold in a concept reference
+            found = index.hits(ln, index.WORDS_OTHER, self._known_term, spans)
         names = []
         for h in found:
             if h.kind == "term" and self.concepts is not None:
@@ -898,11 +911,20 @@ class Converter:
         # A term inside a concept reference, as [[derandomization|**Derandomization**]], gets its anchor before the
         # [[: inside it the anchor ([]{#idx-3}) is a bracket in the text of the reference, which _CONCEPT does not
         # read, so up to mhb 0.2.53 the page, the PDF and the EPUB printed the reference as it was written.
-        spans = _concept_spans(ln)
         for h, a in reversed(list(zip(found, names, strict=True))):
             at = next((s for s, e in spans if s < h.pos < e), h.pos)
             ln = ln[:at] + f"[]{{#{a}}}" + ln[at:]
         return ln
+
+    def _known_term(self, text: str) -> bool:
+        """Whether a bold text is a term of a concept of the registry, or one of its forms, in the language of the
+        text."""
+        from .concepts import norm
+        if self._terms_of is None:
+            reg = self.concepts
+            self._terms_of = {norm(x) for c in (reg.concepts.values() if reg is not None else ())
+                              for x in c.names(self.text_lang)}
+        return norm(text) in self._terms_of
 
     def _bold(self, text: str, i: int, col: int):
         """C001: a bold term is the term of a concept whose home is this section. In another language the term is the

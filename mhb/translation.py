@@ -416,8 +416,9 @@ def _english(root: str, rel: str) -> content.File:
 
 
 def _bold_name(body: str, names: list[str]) -> bool:
-    """A bold text of the body is one of the names. The index takes a bold text of at most 6 words as a term, so the
-    converter does not see a longer term, as "phân tích ra thừa số nguyên tố"; this finds it."""
+    """A bold text of the body is one of the names. The converter sees only the bold that the index takes as a term:
+    up to mhb 0.2.55 none of more than 6 words, as "phân tích ra thừa số nguyên tố", and none in a table or the head of
+    a statement; this finds it in the file."""
     want = {norm(x) for x in names}
     return any(norm(ln[x.start(1):x.end(1)]) in want
                for ln in body.split("\n") if "**" in ln for x in _BOLD.finditer(mask(ln)) if not x.group(2))

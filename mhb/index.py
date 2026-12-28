@@ -11,6 +11,10 @@ An entry comes from three places:
   the sub-entry. Bold with the mark `{.noidx}`
   (`**text**{.noidx}` or `[**text**]{.noidx}`) is not a term.
 
+A term has at most 6 words in English (WORDS): a longer bold text is a sentence. In another language it has at most
+10 (WORDS_OTHER), as Vietnamese writes each syllable as a word, and a term of the concept registry in that language, or
+bold inside a concept reference, goes in at any length.
+
 The key of an entry is its text in lower case, without its mathematics. Entries with the same key merge, and a
 plural merges with its singular when the volume has both (the concept registry does not yet say which plurals fold). The
 first word keeps its capital when it is a proper name: a word in bold at the start of a sentence is put in lower
@@ -26,6 +30,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .util import tex
@@ -44,6 +49,10 @@ _NOIDX = re.compile(r"\[\*\*(.+?)\*\*\]\{\.noidx\}")
 _START = re.compile(r"(?:^\s*(?:(?:[-*+]|\d+\.|>)\s+)*|[.!?:]\)?\s+)$")
 _ARTICLE = re.compile(r"^(?:the|a|an)\s+", re.I)
 _WORD = re.compile(r"[^\W\d_](?:[\w'’-]*\w)?")
+# the most words of a bold term: English, and another language, as Vietnamese, which writes each syllable as a word:
+# "Bài toán kích thước mạch nhỏ nhất" (7) is "Minimum circuit size problem" (4)
+WORDS = 6
+WORDS_OTHER = 10
 
 
 @dataclass
@@ -90,23 +99,26 @@ def plain(s: str) -> str:
     return s.replace("**{.noidx}", "**")
 
 
-def is_term(text: str) -> bool:
+def is_term(text: str, words: int = WORDS, known: Callable[[str], bool] | None = None) -> bool:
     """Bold that can be a term: not a run-in head, not a word of pseudocode or of stress, not a reference, with
-    some words outside its mathematics, and not a whole sentence."""
+    some words outside its mathematics, and not a whole sentence: at most `words` words, or any number for a term
+    that `known` knows (a term of the concept registry)."""
     if re.search(r"[.:;,?!]$", text) or "??" in text or "@" in text or "](" in text or _ARTICLE.match(text):
         return False
     k = key(text)
     if not k or k in STOP:
         return False
-    return len(k.split()) <= 6
+    return len(k.split()) <= words or (known is not None and known(text))
 
 
 def _start(masked: str, pos: int) -> bool:
     return bool(_START.search(masked[:pos]))
 
 
-def hits(ln: str) -> list[Hit]:
-    """The terms and marks of one line of prose, in order."""
+def hits(ln: str, words: int = WORDS, known: Callable[[str], bool] | None = None,
+         spans: list[tuple[int, int]] | None = None) -> list[Hit]:
+    """The terms and marks of one line of prose, in order. `words` and `known` are those of is_term; bold inside one
+    of `spans` (the concept references of the line) goes in at any length."""
     m = mask(ln)
     out, taken = [], []
     for x in _MARK.finditer(m):
@@ -122,7 +134,8 @@ def hits(ln: str) -> list[Hit]:
         if x.group(2) or any(a <= x.start() < b for a, b in taken):
             continue
         text = ln[x.start(1):x.end(1)]
-        if is_term(text):
+        linked = any(a < x.start() < b for a, b in spans or ())
+        if is_term(text, words, (lambda _: True) if linked else known):
             out.append(Hit("term", text, "", x.start(), _start(m, x.start())))
     return sorted(out, key=lambda h: h.pos)
 
