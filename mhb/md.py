@@ -684,9 +684,11 @@ class Converter:
             return
         cid = re.sub(r"[^a-z0-9]+", "-", body.lower()).strip("-") or "id"
         text = body.strip() or "text"
+        # with a text after |, as [[nilpotent group|nhóm lũy linh]], only the id changes
+        like = f"[[{cid}|...]]" if m[2] == "|" else f"[[{cid}]] or [[{cid}|{text}]]"
         self.fault(i, "C003", f"{shown} is no concept reference: an id has lower-case letters, digits and hyphens "
                    "only, so the page and the book print it as written",
-                   f"write the id of the concept of the registry, as [[{cid}]] or [[{cid}|{text}]]")
+                   f"write the id of the concept of the registry, as {like}")
 
     def _concept(self, m: re.Match, i: int, plain: bool) -> str:
         """`[[id]]`, `[[id|text]]` or `[[id>]]`: the term (or the text), with a link to the home in this volume, and
