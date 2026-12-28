@@ -141,6 +141,8 @@ _ALG_LINE = re.compile(r"^\s*(\d+)\.\s+((?:\|\s*)*)(.*?)\s*$")
 _RAW_HTML = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
 _SECTION_FILE = re.compile(r"^[0-9]{2}-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 _CONCEPT = re.compile(r"\[\[([a-z0-9]+(?:-[a-z0-9]+)*)(>)?(?:\|([^\[\]|\n]+))?\]\]")
+_LEFT_CONCEPT = re.compile(r"\[\[([^\[\]|\n]*)(\||\]\])")      # a [[...]] that _CONCEPT did not read
+_CONCEPT_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*>?")
 _COMMENT = re.compile(r"^\s*<!--.*-->\s*$")
 _INFO = re.compile(r"^(`{3,}|~{3,})\s*([A-Za-z0-9_+#-]+)\s+(\S.*?)\s*$")   # ```go file=... region=...
 _REGION = re.compile(r"^\s*//\s*region\s+(\S+)\s*$")
@@ -151,6 +153,11 @@ _ENDREGION = re.compile(r"^\s*//\s*endregion\b")
 _TITLE_KEEP = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<![\\$])\$(?:\\[^\n]|[^$\\\n])+\$|\]\([^)\n]*\)|\{[^{}\n]*\}"
                          r"|</?[A-Za-z][^<>\n]*>|\\.")
 _PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+
+
+def _concept_spans(ln: str) -> list[tuple[int, int]]:
+    """Where the concept references of a line stand, outside its code and its math."""
+    return [m.span() for m in _CONCEPT.finditer(index.mask(ln))] if "[[" in ln else []
 
 
 def _flank(s: str, i: int, n: int) -> tuple[bool, bool]:
@@ -602,6 +609,8 @@ class Converter:
         s = _MATH.sub(hold, s)
         if "[[" in s:
             s = _CONCEPT.sub(lambda m: self._concept(m, i, plain), s)
+            for m in _LEFT_CONCEPT.finditer(s):
+                self._left_concept(m, i)
         s = CITE.sub(lambda m: self._cite(m, i, plain), s)
         s = _XREF.sub(lambda m: self._xref(m, i), s)
         for m in _CAPREF.finditer(s):
@@ -661,6 +670,23 @@ class Converter:
         if and_:        # first: the "and" before a kind word is found by the English word
             loc = conj.sub(lambda m: and_, loc)
         return kind.sub(lambda m: words[m[1].lower()], loc)
+
+    def _left_concept(self, m: re.Match, i: int):
+        """C003: a [[...]] that is no concept reference, so the page, the PDF and the EPUB print it as written: an id
+        that is not one of the registry, as [[nilpotent group]] (A15, 2026-12-28), or a text after | with a bracket or
+        a line break in it. A forward reference, [[id>]] or [[id>|text]], is one."""
+        body = m[1]
+        shown = m[0] if m[2] == "]]" else m[0] + "...]]"
+        if _CONCEPT_ID.fullmatch(body):
+            self.fault(i, "C003", f"{shown} prints as written: the text after | has a bracket, or the reference goes "
+                       "on to the next line", "take the brackets out of the text after |, and keep the reference on "
+                       "one line")
+            return
+        cid = re.sub(r"[^a-z0-9]+", "-", body.lower()).strip("-") or "id"
+        text = body.strip() or "text"
+        self.fault(i, "C003", f"{shown} is no concept reference: an id has lower-case letters, digits and hyphens "
+                   "only, so the page and the book print it as written",
+                   f"write the id of the concept of the registry, as [[{cid}]] or [[{cid}|{text}]]")
 
     def _concept(self, m: re.Match, i: int, plain: bool) -> str:
         """`[[id]]`, `[[id|text]]` or `[[id>]]`: the term (or the text), with a link to the home in this volume, and
@@ -864,8 +890,13 @@ class Converter:
                 self._bold(h.text, i, ln.find(h.text) + 1)
             names.append(f"idx-{len(self.index)}")
             self._place(h, names[-1], i, refs)
+        # A term inside a concept reference, as [[derandomization|**Derandomization**]], gets its anchor before the
+        # [[: inside it the anchor ([]{#idx-3}) is a bracket in the text of the reference, which _CONCEPT does not
+        # read, so up to mhb 0.2.53 the page, the PDF and the EPUB printed the reference as it was written.
+        spans = _concept_spans(ln)
         for h, a in reversed(list(zip(found, names, strict=True))):
-            ln = ln[:h.pos] + f"[]{{#{a}}}" + ln[h.pos:]
+            at = next((s for s, e in spans if s < h.pos < e), h.pos)
+            ln = ln[:at] + f"[]{{#{a}}}" + ln[at:]
         return ln
 
     def _bold(self, text: str, i: int, col: int):

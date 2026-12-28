@@ -617,6 +617,28 @@ def empty_items(code: str, parts: list[Part]) -> list[str]:
     return out
 
 
+_RAW_CONCEPT = re.compile(r"\[\[[^\[\]<>|\n]*(?:\||\]\])")
+_VERBATIM_HTML = re.compile(r"<(pre|code|svg|script|style)\b[^>]*>.*?</\1>", re.S)
+
+
+def raw_concepts(code: str, parts: list[Part]) -> list[str]:
+    """A concept reference that prints as it was written, [[id]], [[id>]], [[id|text]] or [[an id with spaces]]: the
+    converter did not read it (C003 of the converter finds the text). Up to mhb 0.2.53 a term in bold inside one, as
+    [[derandomization|**Derandomization**]], was one: the anchor of the index went inside it. Code, inline and
+    displayed, math (<span class="tex">, <div class="tex-d">) and inline SVG are left out, so [[x]] there is no fault.
+    One fault for each file, with the number of its references."""
+    out = []
+    for x in parts:
+        if "[[" not in x.html:
+            continue
+        t = _TEX_DISPLAY.sub("", _TEX_INLINE.sub("", _VERBATIM_HTML.sub("", x.html)))
+        n = len(_RAW_CONCEPT.findall(t))
+        if n:
+            out.append(f"{code}: {n} concept reference{'s' if n > 1 else ''} of {x.source} print{'' if n > 1 else 's'} "
+                       "as written, with [[ ]]")
+    return out
+
+
 def plain(s: str) -> str:
     """Text of an HTML title, with the TeX of the math made readable: \\mathbb{R}^n gives R^n."""
     s = re.sub(r'<span class="num">(.*?)</span>', r"\1", s)
@@ -862,7 +884,8 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     blocks = split(text, parts)
     s = book.s
     vurl = volume_url(prefix, v)
-    faults += kept_attributes(v.code, parts) + empty_captions(v.code, parts) + empty_items(v.code, parts)
+    faults += (kept_attributes(v.code, parts) + empty_captions(v.code, parts) + empty_items(v.code, parts)
+               + raw_concepts(v.code, parts))
 
     # the pages, in the order of reading
     pages: list[Page] = []
