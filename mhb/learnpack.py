@@ -156,7 +156,10 @@ class PackConverter(Converter):
             self._proof = x[1]
         super()._open(m, i)
         o = self._stack[-1]
-        if o.label and o.kind in KINDS and not KINDS[o.kind].refers:
+        if o.kind == "proof":           # `proof thm:x` and `proof {of=thm:x}` name the statement, and are no item
+            if (of := o.attrs.get("of") or o.label) in self.labels:
+                self._proof = of
+        elif o.label and o.kind in KINDS and not KINDS[o.kind].refers:
             if o.kind in PROVED:
                 self._proof = o.label
             self._record(o.label, o.kind, name, self.exercises[-1] if o.kind == "exercise" and self.exercises else None)

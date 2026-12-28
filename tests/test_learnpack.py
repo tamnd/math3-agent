@@ -163,6 +163,35 @@ def test_a_pack_of_one_volume_has_no_links_out_of_it(handbook):
 
 
 @pandoc
+@pytest.mark.parametrize("spec", ["thm:one", "{of=thm:one}", "of=thm:one", "(Proof of @thm:one)"])
+def test_a_proof_that_names_its_statement_is_no_item(handbook, spec):
+    root = handbook({"content/Y2-adding/01-sums/01-two-sets.md": f"""
+        ---
+        title: Late proofs
+        ---
+
+        ::: definition def:late (Late)
+        A proof is late when another statement stands before it.
+        :::
+
+        ::: theorem thm:one (One)
+        One is one.
+        :::
+
+        ::: theorem thm:two (Two)
+        Two is two.
+        :::
+
+        ::: proof {spec}
+        See @def:late.
+        :::
+    """})
+    items = pack(root).items()
+    assert items["thm:one"]["kind"] == "theorem" and items["thm:one"]["title"] == {"en": "One"}
+    assert items["thm:one"]["uses"] == ["def:late"] and "uses" not in items["thm:two"]
+
+
+@pandoc
 def test_the_concepts_of_an_exercise(handbook):
     root = handbook({"content/Y1-counting/01-small-numbers/exercises.md": """
         ---
