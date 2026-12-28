@@ -92,8 +92,9 @@ RULES = (
     Rule("C001", FAULT, "Each bold term is the term of a concept whose home is that section"),
     Rule("C002", "fault, warning", "Each concept homed in a volume has its bold term at its home and is in the "
          "`concepts` of its chapter; a home that is not written yet is a warning"),
-    Rule("C003", FAULT, "No concept used with `[[...]]` before its home in the same volume, unless marked forward; "
-         "a prerequisite volume counts as read first wherever it stands in series.yaml"),
+    Rule("C003", FAULT, "Each `[[...]]` names a concept of the registry by its id, so that it does not print as "
+         "written; no concept is used with `[[...]]` before its home in the same volume, unless marked forward; a "
+         "prerequisite volume counts as read first wherever it stands in series.yaml"),
     Rule("C004", PLANNED, "The prerequisites of a chapter in the text match the concept graph"),
     Rule("C005", FAULT, "The concept graph has no cycle, and each prerequisite concept exists"),
     Rule("C006", FAULT, "A volume uses only concepts from itself and its prerequisite volumes (forward references "

@@ -656,6 +656,7 @@ FIGURE = re.compile(r"^(\w+): the figure (\S+) is not drawn")
 KEPT = re.compile(r"^\w+: the heading .* of (\S+) prints its attributes$")
 EMPTY_CAPTION = re.compile(r"^\w+: the figure \S+ of (\S+) has an empty caption$")
 EMPTY_ITEM = re.compile(r"^\w+: \d+ list items? of (\S+) prints? empty$")
+RAW_CONCEPT = re.compile(r"^\w+: \d+ concept references? of (\S+) prints? as written, with \[\[ \]\]$")
 
 
 def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True) -> None:
@@ -750,6 +751,11 @@ def _web_volume(book: Book, b: Book, v) -> list[Diag]:
             path = e.group(1) or path
             hint = ("an item whose text starts with a citation and a colon (S018) or an empty item: start the item "
                     "with its words")
+        e = RAW_CONCEPT.match(f)
+        if e:
+            path = e.group(1) or path
+            hint = ("the converter did not read a concept reference (C003): an id has lower-case letters, digits "
+                    "and hyphens only, as [[nilpotent-group]], and the text after | has no brackets and no line break")
         diags.fault(path, 0, 0, "P001", f"{who}the web reader cannot make the pages: {f}", hint)
     for path, line, msg, hint, fault in dict.fromkeys(math):
         path = path or v.yaml_rel

@@ -8,6 +8,16 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 - `mhb pack`: the handbook as one file for [learn3](https://github.com/tamnd/learn3), `build/math-<edition>.pack`. It has the volumes, chapters and sections, the concepts, the items (statements, exercises, figures and equations) with what each one uses, the Lean statements and the notation as JSON, and each section, hint and solution as HTML, in English and in each language with a translated file. A reference in the HTML is the label itself (`thm:x`) and a concept is its id, also into another volume. `--volume` and `--lang` take a part of the handbook, and `--edition` gives the number of the edition. `--after OLD.pack` fails when a label, a section or a concept of the older pack is gone and `redirects.yaml` of the handbook does not say its new name.
 - An exercise can name the concepts that it trains: `{level=2 concepts=basis,dimension}`. `mhb check` gives C003 for an id that the registry does not have, and C006 for a concept with its home in a volume that is not a prerequisite. The books and the site do not change.
+- `mhb check` and `mhb check --lang`: C003 for a `[[...]]` that the converter does not read as a concept reference, so that the site, the PDF and the EPUB print it as written. That is an id that is not one of the registry, as `[[nilpotent group]]` with a space or `[[Group]]` with a capital (an id has lower-case letters, digits and hyphens only), or a text after `|` with a bracket in it or that goes on to the next line. The hint gives the id of the form of the registry, as `[[nilpotent-group]]`. The forward form, `[[id>]]` and `[[id>|text]]`, is a reference and gives no fault; code and mathematics, as `$k[[x]]$`, are not read. On the handbook of 2026-12-28 it finds the 5 places of A15 Chapter 2 in each language, and nothing else.
+- The reader: a concept reference that prints as written, with `[[`, in the text of a page is a fault. `mhb site pages` stops, and `mhb check` gives P001 at the file of the reference. The text of `pre`, `code`, `svg` and the mathematics are not read, so `[[2]int` of a program and $[[a, b], [c]]$ give none. Of the books of v0.1.72, D14, T3, G12 and A15 had such references (134, 12, 3 and 5 in English).
+
+### Changed
+
+- The text of the rule C003 in `mhb rules` and docs/quality.md: each `[[...]]` names a concept of the registry by its id, so that it does not print as written.
+
+### Fixed
+
+- A term in bold inside a concept reference, as `[[derandomization|**Derandomization**]]`, prints as a link to the home of the concept on the site, in the PDF and in the EPUB. The converter put the anchor of the index for the bold term right before the term, inside the reference (`[[derandomization|[]{#idx-0}**Derandomization**]]`), and a reference with a bracket in its text is no reference, so it printed as written, with its brackets and its `|`; `mhb check` gave no fault. The anchor now goes before the `[[`. It was so in all versions of mhb. On the handbook of 2026-12-28 this changes the books of D14 (136 references), T3 (12) and G12 (3), in English and in Vietnamese, and no other Markdown: the other books keep their key. The dry runs of the reader in `mhb check` run once again (`md.py` and `reader.py` changed).
 
 ## [0.2.53] - 2026-12-27
 
