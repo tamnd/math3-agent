@@ -4,7 +4,7 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
-## [0.2.56] - 2026-12-28
+## [0.2.56] - 2026-12-29
 
 A long title of a box breaks into lines in the PDF, and a line past the right margin is a warning of `mhb build`, also for a book taken from the store. `mhb check` gives S004 for a `{#...}` that is no label, the dry run of the reader (P001) finds markup left on a page, and the new warning S019 finds a proof block that ends in a hand-written end mark, which printed two marks. A reference to an equation alone in parentheses prints one pair, "(1.11)", not "((1.11))", and the index of a book in a language other than English takes a long bold term: the Vietnamese books get 686 more entries, and three of them give I002, a warning. `tex/math3.sty` changed, so every book gets a new key and builds again, in English and in Vietnamese; no figure is drawn again. The dry runs of the reader in `mhb check` run once again (`reader.py` changed), and so do the text rules of each file (S019). The tables of `docs/quality.md` of the handbook get the row of S019 with `mhb rules --write docs/quality.md`.
 
