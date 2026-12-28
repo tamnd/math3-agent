@@ -4,6 +4,7 @@
     mhb build  [--volume A1|all] [--lang vi] [--formats tex,pdf,epub] [--out build] [--date YYYY-MM-DD]
                [--no-cache] [--jobs N]
     mhb figs   [--volume A1|all] [--only NAME] [--force] [--index] [--where NAME|fig:LABEL] [--lang vi]
+    mhb pack   [--volume A1|all] [--lang vi|all] [--out build] [--edition 2026.12.28] [--after OLD.pack] [--jobs N]
     mhb number [--volume A1|all]
     mhb figlint [--volume A1|all] [--only NAME] [--lang vi] [--format text|tsv|json] [FILE.svg ...]
     mhb i18n status [--lang vi|all] [--volume A1|all] [--files]
@@ -35,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-from . import __version__, figlint, publish, release, rules, website, yamlio
+from . import __version__, figlint, learnpack, publish, release, rules, website, yamlio
 from .paths import ASSETS, HERE
 
 
@@ -78,8 +79,9 @@ def edition_warning(root: str) -> str:
     return f"mhb: warning: EDITION pins math3-agent {pin}, but this is mhb {__version__}"
 
 
-def load(args, lang: str = ""):
-    """The book of the handbook, in the language of --lang (English by default)."""
+def load(args, lang: str = "", cls=None):
+    """The book of the handbook, in the language of --lang (English by default). `cls` is a kind of Book, as the one of
+    a pack."""
     from .book import Book
     root = find_root(args.root)
     if not os.path.isdir(os.path.join(root, "content")):
@@ -88,7 +90,7 @@ def load(args, lang: str = ""):
         print(w, file=sys.stderr)
     lang = lang or getattr(args, "lang", "en") or "en"
     try:
-        return Book(root, lang)
+        return (cls or Book)(root, lang)
     except ValueError as e:
         raise SystemExit(f"mhb: {e}") from None
 
@@ -341,10 +343,11 @@ _NICE_AS_HASHED = ('def nice() -> list[str]:\n'
                    '    return ["nice", "-n", "10"] if shutil.which("nice") else []\n\n\n')
 
 
-# The messages of mhb/i18n/*/strings.yaml that no book reads: those of the web reader that came after mhb 0.2.48.
+# The messages of mhb/i18n/*/strings.yaml that no book reads: those of the web reader that came after mhb 0.2.48, and
+# the names of the front and the back matter in a pack of learn3 (mhb pack).
 # book_builder_hash leaves out their lines (each one line, "key: text"), so that a new message of the site builds no
 # book again. A message that the PDF or the EPUB shows may not be here.
-WEB_ONLY = ("site.on_page", "site.files_partial", "site.page_stale")
+WEB_ONLY = ("site.on_page", "site.files_partial", "site.page_stale", "pack.front", "pack.back")
 
 # The messages that md.py writes into the Markdown of a volume, and that came after mhb 0.2.48: the input key of a
 # volume holds its Markdown, so a new message of this kind builds again only the books that print it.
@@ -369,8 +372,8 @@ def book_builder_hash() -> str:
     """A hash of what shapes a book besides its Markdown: the modules of BOOK_MODULES, the templates and the fonts of
     tex/, the filters, the strings of mhb/i18n/, and the versions of pandoc and tectonic. The version of mhb is not in
     it: a release of mhb that does not change these builds no book again. Nor is the priority of the tools
-    (latex.nice, _NICE_AS_HASHED), nor a message of the site alone (WEB_ONLY), nor a message that the Markdown of a
-    volume holds (IN_MARKDOWN)."""
+    (latex.nice, _NICE_AS_HASHED), nor a message of the site or of a pack alone (WEB_ONLY), nor a message that the
+    Markdown of a volume holds (IN_MARKDOWN)."""
     h = hashlib.sha256()
     files = [os.path.join(HERE, m) for m in BOOK_MODULES]
     files += sorted(glob.glob(os.path.join(HERE, "i18n", "*", "strings.yaml")))    # not the style rules of the check
@@ -650,6 +653,7 @@ def main(argv=None) -> int:
     publish.add_parser(sub, common)
     rules.add_parser(sub, common)
     figlint.add_parser(sub, common)
+    learnpack.add_parser(sub, common)
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -658,7 +662,7 @@ def main(argv=None) -> int:
     cmds = {"check": cmd_check, "build": cmd_build, "figs": cmd_figs, "number": cmd_number, "i18n": cmd_i18n,
             "site": website.cmd_site, "release": release.cmd_release,
             "publish": publish.cmd_publish, "rules": rules.cmd_rules,
-            "figlint": figlint.cmd_figlint}
+            "figlint": figlint.cmd_figlint, "pack": learnpack.cmd_pack}
     return cmds[args.cmd](args)
 
 

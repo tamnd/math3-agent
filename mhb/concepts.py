@@ -74,6 +74,7 @@ class Concept:
     lean: str = ""
     mathlib: str = ""
     home: Home | None = None       # None for a promise, or when the home is not in the book
+    first_met: str = ""            # the school volume where the reader meets the idea first
 
     def term_of(self, lang: str = "en") -> str:
         return self.term.get(lang) or self.term.get("en", self.id)
@@ -224,7 +225,8 @@ def _entry(reg: Registry, d, rel: str, lines: dict[str, int], diags: Diags):
     if home and (not isinstance(home, str) or not HOME.match(home)):
         bad(f"`home` must be CODE/NN-chapter/NN-section, not {home}")
         home = ""
-    c = Concept(cid, term, forms, home, list(req), rel, line, str(d.get("lean") or ""), str(d.get("mathlib") or ""))
+    c = Concept(cid, term, forms, home, list(req), rel, line, str(d.get("lean") or ""), str(d.get("mathlib") or ""),
+                first_met=str(d.get("first_met") or ""))
     if home:
         key = home[:-len("/index")] if home.endswith("/index") else home
         c.home = reg.homes.get(key)

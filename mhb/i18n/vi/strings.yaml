@@ -152,5 +152,7 @@ shelf.D: Toán rời rạc
 shelf.P: Xác suất và thống kê
 shelf.C: Tính toán và ứng dụng
 shelf.X: Hướng nghiên cứu mới
+pack.front: Trước khi bắt đầu
+pack.back: Phụ lục
 # The face with the Vietnamese letters (math3 shell/fonts/).
 site.font: libertinus-serif-vi-regular

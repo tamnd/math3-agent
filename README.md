@@ -37,6 +37,7 @@ mhb i18n status --lang vi --files                  # the state of the Vietnamese
 mhb check --lang vi --volume S1                    # the checks of the Vietnamese files of S1
 mhb build --volume S1 --lang vi                    # build/S1-numbers-<version>-vi.pdf and .epub
 mhb figs --volume S23 --lang vi                    # draw the figures of S23 with the Vietnamese labels of i18n/vi/figs/
+mhb pack --volume A1,F1                            # build/math-<date>.pack, the text as one file for learn3
 mhb rules --check docs/quality.md                  # the table of the rules in docs/quality.md is the list of mhb
 ```
 
@@ -214,6 +215,31 @@ uv run mhb build --root testdata/handbook --volume Z0     # testdata/handbook/bu
 
 When the format gets a new form, add it to Z0 and to the list in `tests/test_z0.py`.
 
+## The pack for learn3
+
+[learn3](https://github.com/tamnd/learn3) is a place to learn with other people, and it shows the handbook in its own reader. `mhb pack` writes the handbook as one file for it, `build/math-<edition>.pack`: a zip file with tables in JSON (volumes, chapters, concepts, theorems, exercises, Lean statements, notation) and one piece of HTML for each section, hint and solution, in each language. The format is in [docs/pack.md](https://github.com/tamnd/learn3/blob/main/docs/pack.md) of learn3, and `learn3 pack check <file>` checks a pack.
+
+```sh
+mhb pack                                            # all volumes that have a chapter, all languages
+mhb pack --volume S1,A1 --lang en                   # two volumes in English
+mhb pack --edition 2026.12.28 --after OLD.pack      # fail when a name of the edition before is gone
+```
+
+The edition is the date of the commit, unless `--edition` gives another one, and the same commit gives the same bytes. The pack has the committed pictures of the figures, so `mhb pack` draws nothing and needs only pandoc. A tag, a link or a picture that the format does not have is a fault, with the name of the file, and then there is no pack.
+
+People write about theorems and exercises in learn3, and what they write points to a label. So a label that is in one edition must be in the next one, or its new name must be in `redirects.yaml` at the root of the handbook. `--after` with the pack of the edition before finds each name that is gone:
+
+```yaml
+labels:
+  thm:old-name: thm:new-name
+sections:
+  A1/02-systems/03-old: A1/02-systems/03-new
+concepts:
+  old-id: new-id
+```
+
+An exercise can name the concepts that it trains, as `::: exercise exr:rank-of-sum {level=2 concepts=basis,dimension}`. The books and the site do not print them. The pack has them, and learn3 shows the exercise on the pages of these concepts. `mhb check` gives C003 for an id that is not in the registry, and C006 for a concept whose home is in a volume that is not a prerequisite.
+
 ## Releases
 
 `mhb release` publishes the PDF and the EPUB of each volume that has written chapters as a GitHub release of the handbook. Run it in a clean checkout of main of tamnd/math3-handbook, with `gh` logged in.
@@ -362,6 +388,7 @@ The default is no `--remote`: the books build on the Mac. A measure on 2026-12-1
 | `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
 | `mhb/publish.py`, `mhb/gitsync.py`, `mhb/csp.py`, `mhb/stamp.py` | `mhb publish`: the lock, the log, the clones, the check of the CSP, the build stamp and the checks after a deploy |
+| `mhb/learnpack.py` | `mhb pack`: the pack of the handbook for learn3 |
 | `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`mhb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `fingerprint.py` (the hash of each style sheet and script in its links), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
 | `testdata/handbook/` | The test volume Z0, a small handbook that uses each form of the format |

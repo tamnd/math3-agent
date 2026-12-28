@@ -154,5 +154,7 @@ shelf.D: Discrete mathematics
 shelf.P: Probability and statistics
 shelf.C: Computation and applications
 shelf.X: Frontiers
+pack.front: Before you start
+pack.back: Appendices
 # The regular face that the pages preload, a woff2 file in /fonts/ of the site (math3 shell/fonts/).
 site.font: libertinus-serif-regular

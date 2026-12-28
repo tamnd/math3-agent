@@ -4,6 +4,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb pack`: the handbook as one file for [learn3](https://github.com/tamnd/learn3), `build/math-<edition>.pack`. It has the volumes, chapters and sections, the concepts, the items (statements, exercises, figures and equations) with what each one uses, the Lean statements and the notation as JSON, and each section, hint and solution as HTML, in English and in each language with a translated file. A reference in the HTML is the label itself (`thm:x`) and a concept is its id, also into another volume. `--volume` and `--lang` take a part of the handbook, and `--edition` gives the number of the edition. `--after OLD.pack` fails when a label, a section or a concept of the older pack is gone and `redirects.yaml` of the handbook does not say its new name.
+- An exercise can name the concepts that it trains: `{level=2 concepts=basis,dimension}`. `mhb check` gives C003 for an id that the registry does not have, and C006 for a concept with its home in a volume that is not a prerequisite. The books and the site do not change.
+
 ## [0.2.53] - 2026-12-27
 
 A citation and a colon at the start of a line prints on the site, in the PDF and in the EPUB, with the new fault S018 for that text and a fault of the reader for a list item that prints empty; a picture of a language that did not draw is the committed one of the language on the page, and the pages give rc 1. Only the two books of F8 (English and Vietnamese) get a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again. The CI installs pandoc 3.15, the pandoc of the rebuild.

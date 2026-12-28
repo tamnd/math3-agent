@@ -255,6 +255,7 @@ class Exercise:
     path: str
     line: int
     text: str = ""     # the body, for the checks
+    concepts: tuple[str, ...] = ()     # what the exercise trains, from concepts=basis,dimension
 
 
 @dataclass
@@ -1305,7 +1306,7 @@ class Converter:
             self.cited_all.add(src)
         yes = ("true", "yes")
         ex = Exercise(o.label, num, level, src, o.attrs.get("lean") in yes, o.attrs.get("compute") in yes,
-                      self._path, self._line0 + i)
+                      self._path, self._line0 + i, concepts=self._trains(o.attrs.get("concepts", ""), i))
         if not self.collect:
             self.exercises.append(ex)
         stars = self.s("exercise.stars", level=level) if level else ""
@@ -1313,6 +1314,22 @@ class Converter:
         head = self._head_text(self.s("kind.exercise"), num, name, i, (f" {stars}" if stars else "") + marks)
         self._emit(f"{o.close} {{#{o.anchor} .exercise latex-env=\"{k.env}\"}}")
         o.head = f"[{head}]{{latex-cmd=\"mhbsthead\"}}"
+
+    def _trains(self, value: str, i: int) -> tuple[str, ...]:
+        """The concepts that an exercise trains, from {concepts=basis,dimension}. The text does not print them. A pack
+        (`mhb pack`) has them, so that learn3 can show the exercises of a concept."""
+        ids = tuple(dict.fromkeys(c.strip() for c in value.split(",") if c.strip()))
+        if self.concepts is None:
+            return ids
+        for cid in ids:
+            c = self.concepts.get(cid)
+            if c is None:
+                self.fault(i, "C003", f"concepts={cid} names no concept of the registry",
+                           "give the ids of concepts/ with commas and no spaces, as {level=2 concepts=basis,dimension}")
+            elif c.home is not None and self.allowed is not None and c.home.volume not in self.allowed:
+                self.fault(i, "C006", f"the concept {cid} of the exercise has its home in {c.home.volume}, which is "
+                           f"not a prerequisite of {self.volume.code}")
+        return ids
 
     def _open_figure(self, o: _Open, name: str | None, k: Kind, i: int):
         num = self._numbered(o, k, i)
