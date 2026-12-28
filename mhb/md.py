@@ -121,6 +121,9 @@ _SPEC = re.compile(r"^([a-z]+)(?:\s+(" + LABEL + r"))?(?:\s+\(((?:[^()]|\([^()]*
 _ATTR = re.compile(r'([a-z_]+)=(?:"([^"]*)"|([^\s"]+))')
 _HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*(?:\{([^{}]*)\})?\s*$")
 _EQ = re.compile(r"^(.*?)\$\$\s*\{#(" + LABEL + r")\}\s*$")
+# S004: a {#...} after $$ that is no label, as {#eq:nsqz-K}: _EQ does not read it, so the page and the books print it
+_EQ_ANY = re.compile(r"\$\$\s*\{#([^{}]*)\}\s*$")
+NOT_A_LABEL = "a label has lower-case letters, digits and hyphens after its kind, as eq:nsqz-k or thm:main"
 _XREF = re.compile(r"(?<![\w@\\/`])@(" + LABEL + r")(\[[^\]\n]*\])?")
 # R013: a reference whose kind has a capital, as @Thm:x, is no reference (LABEL is lower case), and the page and the
 # book print it as it is
@@ -1127,6 +1130,10 @@ class Converter:
         if m:
             self._equation(m, i)
             return
+        bad = _EQ_ANY.search(ln) if ends else None
+        if bad:
+            self.fault(i, "S004", f"{{#{bad.group(1)}}} after $$ is not a label, so it prints as text", NOT_A_LABEL,
+                       col=bad.start(0) + 1 + ln[bad.start(0):].find("{"))
         self._emit(ln)
         if ends:
             self._display = None
@@ -1239,7 +1246,7 @@ class Converter:
         anchor_id = label_id(key) if key else ""
         if key:
             if not re.fullmatch(LABEL, key):
-                self.fault(i, "S004", f"{key} is not a label")
+                self.fault(i, "S004", f"{key} is not a label", NOT_A_LABEL)
             self.register(key, "section", self.sec if self.chap else "", anchor_id, i, title)
         if self._link and level <= self._link[1]:
             self._link = None
@@ -1263,13 +1270,20 @@ class Converter:
         colons, spec = m.group(1), m.group(2)
         s = _SPEC.match(spec)
         if not s or s.group(1) not in KINDS:
-            word = spec.split()[0]
-            self.fault(i, "S004", f"::: {word} is not a block of the format",
-                       f"the blocks are {', '.join(KINDS)}")
+            word, *rest = spec.split()
+            if word in KINDS and rest and ":" in rest[0] and not re.fullmatch(LABEL, rest[0]):
+                self.fault(i, "S004", f"::: {word} {rest[0]}: {rest[0]} is not a label", NOT_A_LABEL)
+            else:
+                self.fault(i, "S004", f"::: {word} is not a block of the format",
+                           f"the blocks are {', '.join(KINDS)}")
             self._stack.append(_Open("unknown", start=i, close=colons))
             self._emit(f"{colons} {{.unknown}}")
             return
         kind, key, name, a = s.group(1), s.group(2) or "", s.group(3), attrs(s.group(4) or s.group(5) or "")
+        if s.group(4) and re.search(r"(?:^|\s)#\S", re.sub(r'"[^"]*"', "", s.group(4))):
+            like = f"{s.group(1)} {KINDS[s.group(1)].prefix or 'thm'}:x"
+            self.fault(i, "S004", f"::: {s.group(1)} {{{s.group(4)}}}: a {{#...}} of a block is not read",
+                       f"the label of a block goes after its kind, as ::: {like}")
         k = KINDS[kind]
         if key and k.prefix and key.split(":")[0] != k.prefix:
             what = "name" if k.refers else "have"
@@ -1560,6 +1574,11 @@ class Converter:
                 elif self._listing is not None:
                     self._listing.lines.append(ln)
                 continue
+            lab = _EQ_ANY.search(ln)
+            if lab and not self.collect:
+                self.fault(at, "S004", f"{{#{lab.group(1)}}}: a display in an algorithm has no number, so its label "
+                           "prints as text", "leave the label out, or put the display outside the algorithm",
+                           col=ln.rfind("{#") + 1)
             m = _ALG_LINE.match(ln)
             if not m:
                 self._out.append(self.inline(ln, o.start + 1 + j))
