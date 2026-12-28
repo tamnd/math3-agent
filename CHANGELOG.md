@@ -4,6 +4,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- `mhb check` gives S004 for a `{#...}` that is no label after `$$`, as `$$ ... $$ {#eq:nsqz-K}`: the converter reads only a label in lower case, so the page and the EPUB of G16 in v0.1.74 printed "{#eq:nsqz-K}" as text, and mhb 0.2.52 said nothing. The same for a `:::` block whose label is no label (before, "is not a block of the format") and for a `{#...}` in the braces of a block, which the converter does not read. A labelled display in a step of an `::: algorithm`, which the converter does not number, gets S004 too (G8 `eq:jac-program`, G9 `eq:trnv-krawczyk` and P7 `eq:mnlb-cv` printed their labels in v0.1.74). A heading had the fault already; it now gives the form of a label.
+- The dry run of the reader (P001) finds markup left in the text of a page, whatever the cause: a `{#`, a `[[` or `]]` that is no concept reference, and a `:::` at the start of a line, outside code, math and SVG. One fault at each file, with the marks and their number, beside the fault for a concept reference that prints as written.
+
 ## [0.2.55] - 2026-12-28
 
 The fault of the reader for a concept reference that prints as written reads only the text of a page, not the attributes of its tags. With mhb 0.2.54 the alt of a picture with `[[` in it gave P001 with no reference in the text. No book gets a new key and no figure is drawn again; the dry runs of the reader in `mhb check` run once again (`reader.py` changed). The fix can only take faults away: a volume with no fault under 0.2.54 has none under 0.2.55.

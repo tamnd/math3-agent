@@ -576,14 +576,18 @@ def heading(part: Part) -> tuple[str, str]:
     return inner, plain(inner)
 
 
+_HEADING = re.compile(r"<h[1-6][^>]*>(.*?)</h[1-6]>", re.S)
+_KEPT = re.compile(r"\{#[A-Za-z]")
+
+
 def kept_attributes(code: str, parts: list[Part]) -> list[str]:
     """A heading that prints its attributes, as `C*-algebras {#sec-x num="11.5"}`: pandoc did not read it as a heading
     with attributes, so the page and the menu show the braces and the section has no anchor (math3-agent#94)."""
     out = []
     for x in parts:
-        for m in re.finditer(r"<h[1-6][^>]*>(.*?)</h[1-6]>", x.html, re.S):
+        for m in _HEADING.finditer(x.html):
             t = plain(m.group(1))
-            if re.search(r"\{#[A-Za-z]", t):
+            if _KEPT.search(t):
                 out.append(f"{code}: the heading {t[:120]!r} of {x.source} prints its attributes")
     return out
 
@@ -638,6 +642,32 @@ def raw_concepts(code: str, parts: list[Part]) -> list[str]:
         if n:
             out.append(f"{code}: {n} concept reference{'s' if n > 1 else ''} of {x.source} print{'' if n > 1 else 's'} "
                        "as written, with [[ ]]")
+    return out
+
+
+_RAW_MARK = re.compile(r"\{#|\[\[|\]\]|^[ \t]*:::", re.M)
+_CITED = re.compile(r"\[<a\b[^>]*>.*?</a>\]", re.S)      # a citation in its brackets, [<a href="#ref-x">Euclid</a>]
+
+
+def raw_markup(code: str, parts: list[Part]) -> list[str]:
+    """Markup of the format left in the text of a page: a {#...} (as {#eq:nsqz-K} after $$, a label with a capital,
+    which G16 printed in v0.1.74), [[ or ]] that is no concept reference of raw_concepts, or a ::: at the start of a
+    line. The converter did not read it, for a cause that S004 knows or for one that nobody thought of. Code, math and
+    inline SVG are left out, as in raw_concepts, and so are the tags with their attributes; a citation in brackets,
+    [[@x]], is no fault. A heading that prints its attributes is left to kept_attributes, so it gives one fault, not
+    two. One fault for each file, with the marks and their number."""
+    out = []
+    for x in parts:
+        if "{#" not in x.html and "[[" not in x.html and "]]" not in x.html and ":::" not in x.html:
+            continue
+        t = _HEADING.sub(lambda m: "" if _KEPT.search(plain(m.group(1))) else m.group(0), x.html)
+        t = _TEX_DISPLAY.sub("", _TEX_INLINE.sub("", _VERBATIM_HTML.sub("", t)))
+        t = _CITED.sub("cited", _RAW_CONCEPT.sub(" ", t))
+        t = html.unescape(re.sub(r"<[^>]+>", "\n", _NO_ATTRS.sub("\n", t)))
+        marks = [m.group(0).strip() for m in _RAW_MARK.finditer(t)]
+        if marks:
+            kinds = ", ".join(f"{k} ({marks.count(k)})" for k in dict.fromkeys(marks))
+            out.append(f"{code}: {x.source} prints markup as written: {kinds}")
     return out
 
 
@@ -887,7 +917,7 @@ def build_volume(book, v: Volume, prefix: str, split_mode: str, out: str, faults
     s = book.s
     vurl = volume_url(prefix, v)
     faults += (kept_attributes(v.code, parts) + empty_captions(v.code, parts) + empty_items(v.code, parts)
-               + raw_concepts(v.code, parts))
+               + raw_concepts(v.code, parts) + raw_markup(v.code, parts))
 
     # the pages, in the order of reading
     pages: list[Page] = []
