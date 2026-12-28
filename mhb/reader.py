@@ -619,20 +619,22 @@ def empty_items(code: str, parts: list[Part]) -> list[str]:
 
 _RAW_CONCEPT = re.compile(r"\[\[[^\[\]<>|\n]*(?:\||\]\])")
 _VERBATIM_HTML = re.compile(r"<(pre|code|svg|script|style)\b[^>]*>.*?</\1>", re.S)
+# A tag with no attributes: the alt of a picture, as "[[a, b]] above and [[a], [b]] below" of F6, is no text of a page
+_NO_ATTRS = re.compile(r"""<(/?\w+)(?:[^>"']|"[^"]*"|'[^']*')*>""")
 
 
 def raw_concepts(code: str, parts: list[Part]) -> list[str]:
     """A concept reference that prints as it was written, [[id]], [[id>]], [[id|text]] or [[an id with spaces]]: the
     converter did not read it (C003 of the converter finds the text). Up to mhb 0.2.53 a term in bold inside one, as
     [[derandomization|**Derandomization**]], was one: the anchor of the index went inside it. Code, inline and
-    displayed, math (<span class="tex">, <div class="tex-d">) and inline SVG are left out, so [[x]] there is no fault.
-    One fault for each file, with the number of its references."""
+    displayed, math (<span class="tex">, <div class="tex-d">), inline SVG and the attributes of the tags, as the alt of
+    a picture, are left out, so [[x]] there is no fault. One fault for each file, with the number of its references."""
     out = []
     for x in parts:
         if "[[" not in x.html:
             continue
         t = _TEX_DISPLAY.sub("", _TEX_INLINE.sub("", _VERBATIM_HTML.sub("", x.html)))
-        n = len(_RAW_CONCEPT.findall(t))
+        n = len(_RAW_CONCEPT.findall(_NO_ATTRS.sub(r"<\1>", t)))
         if n:
             out.append(f"{code}: {n} concept reference{'s' if n > 1 else ''} of {x.source} print{'' if n > 1 else 's'} "
                        "as written, with [[ ]]")
