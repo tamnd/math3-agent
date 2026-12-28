@@ -248,6 +248,42 @@ def test_a_letter_that_no_font_has_fails_the_build(handbook, builds, monkeypatch
     assert sorted(builds) == ["Y1", "Y1", "Y2"]
 
 
+def test_a_box_past_the_margin_is_a_warning_also_from_the_store(handbook, builds, monkeypatch, capsys):
+    """A line past the right margin, an Overfull \\hbox of 5 pt or more in the log of TeX, is a warning in the log of
+    the build with its source line, and goes into report.json; the build passes. The boxes are kept with the book in
+    the store, so a release that takes the book from there names them again: v0.1.74 had formulas up to 60 pt past
+    the margin, and its log said nothing (math3-agent#149)."""
+    from mhb.__main__ import main
+    inner = latex.compile_pdf
+    text = "A set has members, and this line of text runs past the margin."
+
+    def wide(book, v, outdir, seed=""):
+        info = inner(book, v, outdir, seed)
+        if v.code == "Y1":
+            open(os.path.join(outdir, "body.tex"), "w").write("\\section{Sets}\\label{sec-sets}\n" + text + "\n")
+            open(os.path.join(outdir, "main.log"), "w").write(
+                "Overfull \\hbox (52.1pt too wide) in paragraph at lines 2--2\n"
+                "Overfull \\hbox (3.0pt too wide) in paragraph at lines 2--2\n")
+        return info
+
+    monkeypatch.setattr(latex, "compile_pdf", wide)
+    root = handbook()
+    with open(os.path.join(root, SETS), "a", encoding="utf-8") as f:
+        f.write("\n" + text + "\n")
+    line = open(os.path.join(root, SETS), encoding="utf-8").read().splitlines().index(text) + 1
+    out = os.path.join(root, "out")
+    for version in ("0.1.0", "0.1.1"):
+        assert main(["build", "--root", root, "--version", version, "--out", out]) == 0
+        err = capsys.readouterr().err
+        assert "warning: 1 box past the right margin of the PDF by 5 pt or more, up to 52.1 pt" in err
+        assert f"  52.1 pt text: {SETS}:{line}\n" in err
+        assert "mhb build: boxes past the right margin by 5 pt or more in 1 volume: Y1 (1, up to 52.1 pt)" in err
+        report = json.load(open(os.path.join(out, "report.json")))
+        assert report["Y1"]["overfull"] == [{"pt": 52.1, "kind": "text", "at": f"{SETS}:{line}"}]
+        assert "overfull" not in report["Y2"]           # no log of TeX: no list, and no warning
+    assert sorted(builds) == ["Y1", "Y2"]                # the second build took both books from the store
+
+
 def test_the_cache_line_counts_the_figures_and_the_pages(monkeypatch):
     monkeypatch.setattr(figs, "COUNTS", {"drawn": 12, "reused": 1460, "failed": 0})
     monkeypatch.setattr(reader, "PANDOC_RUNS", {"run": 2, "reused": 40})

@@ -55,6 +55,7 @@
 \RequirePackage{fvextra}
 \fvset{breaklines=true,breakanywhere=true,breaksymbolleft={},breakanywheresymbolpre={}}
 \RequirePackage[most]{tcolorbox}
+\RequirePackage{varwidth}     % the title of a box breaks into lines (varwidth boxed title*)
 \RequirePackage{enumitem}
 \setlist{itemsep=1pt,topsep=3pt,parsep=1pt}
 % a deep proof or tree can nest lists more than four levels
@@ -287,12 +288,20 @@
 \newif\ifmhbaftersrc
 
 % ------------------------------------------------------------------ the boxes of a chapter
-% \begin{mhbpitfall}{Title} ... \end{mhbpitfall}: a box with its title set on the frame
+% \begin{mhbpitfall}{Title} ... \end{mhbpitfall}: a box with its title set on the frame. A boxed title is one line
+% at its own width: a title in capitals of more than about 70 letters ran off the page (C9 Section 5.7 and G9 Section
+% 11.9 in Vietnamese, v0.1.74). varwidth boxed title* keeps a short title as it was and breaks a long one into lines
+% no wider than the box less 30pt (the shift of 8pt, the padding and the frame), flush left and with no hyphens. The
+% frame goes through the middle of the title. A title of one line is 13.8pt to 17.7pt high (Vietnamese capitals
+% with two marks, as Ấ) and keeps the top of 9pt, so its box is as before; a title of two lines or more (23.5pt and
+% up) puts the text lower (yshifttext), so that 2pt stay between the title and the text.
 \newcommand\mhbnewbox[4]{% name, frame colour, back colour, title colour
   \newtcolorbox{#1box}[1]{enhanced,breakable,colback=#3,colframe=#2,boxrule=0.5pt,arc=2.5pt,
     left=9pt,right=9pt,top=9pt,bottom=6pt,before skip=12pt plus 2pt,after skip=10pt plus 2pt,
     title={\MakeUppercase{##1}},fonttitle=\sffamily\bfseries\scriptsize\addfontfeatures{LetterSpace=6},
-    coltitle=#4,attach boxed title to top left={xshift=8pt,yshift=-\tcboxedtitleheight/2},
+    varwidth boxed title*=-30pt,halign title=flush left,before title={\hyphenpenalty=10000\exhyphenpenalty=10000},
+    coltitle=#4,attach boxed title to top left={xshift=8pt,yshift=-\tcboxedtitleheight/2,
+      yshifttext={\ifdim\tcboxedtitleheight>20pt 7pt-\tcboxedtitleheight/2\else 0pt\fi}},
     boxed title style={colback=#3,colframe=#2,boxrule=0.5pt,arc=2pt,left=4pt,right=4pt,top=1.5pt,bottom=1pt}}
   \newenvironment{#1}[1]{\begin{#1box}{##1}\setlength{\parindent}{0pt}\setlength{\parskip}{4pt plus 1pt}}%
     {\end{#1box}\aftergroup\mhbnoindentnext}}

@@ -4,10 +4,18 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `mhb build`: a line past the right margin of the PDF by 5 pt or more is a warning in the log of the build. It gives the width, the kind (text, a display, a table or code) and the line in the Markdown source, at most 10 of them for each volume, and the last line of the build counts them in each volume. The build still passes. The list goes into `report.json` (`overfull` of the volume), and it is kept with the book in the store, so a release that takes a book from there names them again. v0.1.74 had formulas up to 60 pt past the margin (G16, N24), and its log said nothing (#149). `scripts/overfull.py` uses the same code, now in `mhb/overfull.py`.
+
 ### Changed
 
 - `mhb check` gives S004 for a `{#...}` that is no label after `$$`, as `$$ ... $$ {#eq:nsqz-K}`: the converter reads only a label in lower case, so the page and the EPUB of G16 in v0.1.74 printed "{#eq:nsqz-K}" as text, and mhb 0.2.52 said nothing. The same for a `:::` block whose label is no label (before, "is not a block of the format") and for a `{#...}` in the braces of a block, which the converter does not read. A labelled display in a step of an `::: algorithm`, which the converter does not number, gets S004 too (G8 `eq:jac-program`, G9 `eq:trnv-krawczyk` and P7 `eq:mnlb-cv` printed their labels in v0.1.74). A heading had the fault already; it now gives the form of a label.
 - The dry run of the reader (P001) finds markup left in the text of a page, whatever the cause: a `{#`, a `[[` or `]]` that is no concept reference, and a `:::` at the start of a line, outside code, math and SVG. One fault at each file, with the marks and their number, beside the fault for a concept reference that prints as written.
+
+### Fixed
+
+- The PDF: a long title of a box breaks into lines inside its tab. A title of more than about 70 letters ran past the right edge of the page, as "Một chứng minh trước một kiểu tấn công không phải là chứng minh trước mọi kiểu tấn công" of C9 §5.7 and a box of G9 §11.9 in Vietnamese (v0.1.74). The tab is now at most 30 pt narrower than the box, the lines break at spaces only, and the text of the box starts below a title of two lines. A title of one line, also with the stacked marks of Vietnamese, is as before, and so is the page count: F1 in English, with 369 boxes, has 455 pages before and after, with the same text on each page and, at 40 dpi, the same picture of each page. `tex/math3.sty` changed, so each book gets a new key and builds again; no figure is drawn again.
 
 ## [0.2.55] - 2026-12-28
 
