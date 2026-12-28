@@ -416,6 +416,8 @@ def check(book: Book, codes: list[str] | None = None, web_pages: bool = True) ->
         _touch_file(f)
         print("mhb check: nothing that the check reads changed since a check that gave these results; "
               "MHB_NO_CHECK_CACHE=1 checks again", file=sys.stderr)
+        if _no_pandoc(web_pages) and not pandoc_needed():
+            _say_no_pandoc()
         return out
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -557,6 +559,30 @@ def texcheck_needed() -> bool:
     return os.environ.get("MHB_KATEX", "") == "need"
 
 
+def pandoc_needed() -> bool:
+    """MHB_PANDOC=need (mhb release and scripts/volcheck.sh set it): the dry run of the reader (P001) must run, and
+    with no pandoc on PATH it is a fault, not one line on stderr."""
+    return os.environ.get("MHB_PANDOC", "") == "need"
+
+
+NO_PANDOC = ("mhb check: P001 skipped: no pandoc on PATH, so no dry run of the web reader; the CI of the handbook "
+             "installs pandoc and runs it. MHB_PANDOC=need makes this a fault, --no-web says that it is meant")
+_said_pandoc = False        # the line NO_PANDOC goes out once in a check
+
+
+def _no_pandoc(web_pages: bool) -> bool:
+    """The dry run of the reader is asked for (no `--no-web`, no MHB_NO_WEB=1) and cannot run: no pandoc on PATH."""
+    import shutil
+    return web_pages and os.environ.get("MHB_NO_WEB", "") in ("", "0") and shutil.which("pandoc") is None
+
+
+def _say_no_pandoc() -> None:
+    global _said_pandoc
+    if not _said_pandoc:
+        _said_pandoc = True
+        print(NO_PANDOC, file=sys.stderr)
+
+
 def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     """What a check reads: mhb and pandoc, the arguments, the files of the handbook, the page counts of the budgets
     (budget.py, in the clone and in the shared store), and the names of the drawn pictures in .cache/figs/ (the dry
@@ -573,6 +599,8 @@ def check_key(book: Book, codes: list[str] | None, web_pages: bool) -> str:
     for f in ("texrender.mjs", "texcheck.mjs", "package-lock.json"):
         h.update(open(asset("site", f), "rb").read() + b"\0")
     h.update(f"node={shutil.which('node') is not None} need={texcheck_needed()}".encode() + b"\0")
+    # MHB_PANDOC=need with no pandoc: the fault P001 (with pandoc, or with no dry run asked, the results are the same)
+    h.update(f"no-pandoc-fault={pandoc_needed() and _no_pandoc(web_pages)}".encode() + b"\0")
     for rel, blob in _file_ids(book.root, _handbook_files(book.root)).items():
         h.update(rel.encode("utf-8", "surrogateescape") + b"\0" + blob.encode() + b"\0")
     pages = glob.glob(os.path.join(book.root, ".cache", "pages", "*.json"))
@@ -673,7 +701,10 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
 
     from . import texcheck, website
 
-    if os.environ.get("MHB_NO_WEB", "") not in ("", "0") or shutil.which("pandoc") is None:
+    if os.environ.get("MHB_NO_WEB", "") not in ("", "0"):
+        return
+    if shutil.which("pandoc") is None:
+        _web_no_pandoc(book, codes, diags)
         return
     books = [book]
     if english:
@@ -691,6 +722,21 @@ def web(book: Book, codes: list[str] | None, diags: Diags, english: bool = True)
         texcheck.katex_dir()        # npm ci, when it is needed, once and before the processes of the pool
     for found in pool.run(lambda t: _web_volume(book, books[t[0]], books[t[0]].volume(t[1])), todo):
         diags.extend(found)
+
+
+def _web_no_pandoc(book: Book, codes: list[str] | None, diags: Diags) -> None:
+    """No pandoc on PATH, so no dry run of the reader: one line on stderr, or with MHB_PANDOC=need a fault P001 at the
+    first checked volume (its translated folder for `mhb check --lang`), so that the check does not pass."""
+    if not pandoc_needed():
+        _say_no_pandoc()
+        return
+    v = next((v for v in book.volumes if codes is None or v.code in codes), None)
+    path = "content" if v is None else v.yaml_rel
+    if book.lang is not None:
+        path = f"i18n/{book.lang.folder}/" + path.removeprefix("content/")
+    diags.fault(path, 0, 0, "P001", "the web reader did not run: no pandoc on PATH (MHB_PANDOC=need)",
+                "install pandoc, as the CI of the handbook does (PANDOC_VERSION in its workflow), or check with "
+                "--no-web when no dry run is meant")
 
 
 def _web_volume(book: Book, b: Book, v) -> list[Diag]:

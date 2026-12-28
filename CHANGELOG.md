@@ -4,6 +4,11 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- `mhb check` says when the dry run of the web reader (P001) does not run because pandoc is not on PATH: one line on stderr, "P001 skipped: no pandoc on PATH", also for a result from the store of checks. Before, the check skipped P001 without a word and passed, so a check on a computer with no pandoc could pass where the CI of the handbook, which installs pandoc, fails. With `MHB_PANDOC=need` no pandoc is a fault P001 at the first checked volume, as `MHB_KATEX=need` does for KaTeX. `mhb release` sets it for its check, and `scripts/volcheck.sh` sets it unless `MHB_PANDOC` is given.
+- `scripts/volcheck.sh` runs the full check, with the dry run of the web reader: it no longer passes `--no-web`, so its checks give P001 and P003 on the pages as the CI of the handbook does. With no pandoc on PATH it does not start (rc=3). The keys of the dry runs that passed go to `MHB_WEB_DIR`, by default `$MATH3_ROOT/chk/web`, which all its checks share, so a volume that did not change is not rendered again. The store of the checks goes to `MHB_CHECK_DIR`, by default `$MATH3_ROOT/chk/check`, which all its checks share too: before, each run had a cold store under its own `XDG_CACHE_HOME`, so it checked the style of all the files again (about half an hour on a loaded host) and sent every formula through KaTeX again. `--no-web` and `MHB_NO_WEB=1` still skip the dry run with no line and no fault. On 2026-12-28 server4 had no pandoc, so the per-volume checks there had no P001.
+
 ## [0.2.54] - 2026-12-28
 
 A term in bold inside a concept reference, as `[[derandomization|**Derandomization**]]`, prints as a link on the site, in the PDF and in the EPUB, and `mhb check` finds a `[[...]]` that prints as written: C003 for an id that is not valid, as `[[nilpotent group]]`, and a fault of the reader for a reference left on a page. `mhb pack` writes the handbook as one file for learn3. Only the books of D14, T3 and G12 (English and Vietnamese) get a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again.

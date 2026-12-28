@@ -315,6 +315,7 @@ def _pages_store(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("MHB_PACK", raising=False)
     monkeypatch.delenv("MHB_KATEX", raising=False)
+    monkeypatch.delenv("MHB_PANDOC", raising=False)
     monkeypatch.delenv("MHB_NICE", raising=False)     # mhb publish sets it: no test keeps it for the next
     monkeypatch.delenv("MHB_REPLACE_SINCE", raising=False)     # no test replaces the entries of a store unasked
     from mhb import figs
