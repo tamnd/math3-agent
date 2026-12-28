@@ -140,7 +140,8 @@ def test_the_dry_run_of_the_reader_finds_the_references_of_mhb_0_2_53(handbook, 
     assert "C003" in hint and "[[nilpotent-group]]" in hint
 
 
-IDS = ("\nA [[nilpotent group]] here, a [[Set]] there, [[set|a [small] set]] and [[set|sets\n"
+IDS = ("\nA [[nilpotent group]] here, a [[Small Set|small sets]] and a [[Set]] there, [[set|a [small] set]] and "
+       "[[set|sets\n"
        "that go on]].\n\nForward [[set>]] and [[set>|sets]] are references, and so are `[[a b]]` and $[[a, b]]$.\n")
 
 
@@ -158,7 +159,7 @@ def test_mhb_check_finds_a_reference_that_is_none(handbook, lang):
     lines = open(os.path.join(root, path), encoding="utf-8").read().split("\n")
     n = next(k for k, ln in enumerate(lines, 1) if "[[nilpotent group]]" in ln)
     got = sorted({(d.path, d.line, d.msg, d.hint) for d in check(book) if d.code == "C003"}, key=lambda x: x[2])
-    assert [(p, line) for p, line, _, _ in got] == [(path, n)] * 3
+    assert [(p, line) for p, line, _, _ in got] == [(path, n)] * 4
     msgs = {m: h for _, _, m, h in got}
     assert msgs == {
         "[[Set]] is no concept reference: an id has lower-case letters, digits and hyphens only, so the page and the "
@@ -167,6 +168,8 @@ def test_mhb_check_finds_a_reference_that_is_none(handbook, lang):
         "page and the book print it as written":
             "write the id of the concept of the registry, as [[nilpotent-group]] or "
             "[[nilpotent-group|nilpotent group]]",
+        "[[Small Set|...]] is no concept reference: an id has lower-case letters, digits and hyphens only, so the "
+        "page and the book print it as written": "write the id of the concept of the registry, as [[small-set|...]]",
         "[[set|...]] prints as written: the text after | has a bracket, or the reference goes on to the next line":
             "take the brackets out of the text after |, and keep the reference on one line",
     }

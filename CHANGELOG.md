@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.54] - 2026-12-28
+
+A term in bold inside a concept reference, as `[[derandomization|**Derandomization**]]`, prints as a link on the site, in the PDF and in the EPUB, and `mhb check` finds a `[[...]]` that prints as written: C003 for an id that is not valid, as `[[nilpotent group]]`, and a fault of the reader for a reference left on a page. `mhb pack` writes the handbook as one file for learn3. Only the books of D14, T3 and G12 (English and Vietnamese) get a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again.
+
 ### Added
 
 - `mhb pack`: the handbook as one file for [learn3](https://github.com/tamnd/learn3), `build/math-<edition>.pack`. It has the volumes, chapters and sections, the concepts, the items (statements, exercises, figures and equations) with what each one uses, the Lean statements and the notation as JSON, and each section, hint and solution as HTML, in English and in each language with a translated file. A reference in the HTML is the label itself (`thm:x`) and a concept is its id, also into another volume. `--volume` and `--lang` take a part of the handbook, and `--edition` gives the number of the edition. `--after OLD.pack` fails when a label, a section or a concept of the older pack is gone and `redirects.yaml` of the handbook does not say its new name.
