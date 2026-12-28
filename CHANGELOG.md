@@ -4,6 +4,14 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.55] - 2026-12-28
+
+The fault of the reader for a concept reference that prints as written reads only the text of a page, not the attributes of its tags. With mhb 0.2.54 the alt of a picture with `[[` in it gave P001 with no reference in the text. No book gets a new key and no figure is drawn again; the dry runs of the reader in `mhb check` run once again (`reader.py` changed). The fix can only take faults away: a volume with no fault under 0.2.54 has none under 0.2.55.
+
+### Fixed
+
+- The reader: a concept reference that prints as written (new in 0.2.54) was looked for in the attributes of the tags too, as the alt of a picture. The alt of the figure f6-mnd-laws of F6 (v0.1.72), "with [[a, b]] above and [[a], [b]] below", a list of lists, gave P001 at `content/F6-category-theory/08-monads/02-mnd-definition.md`, where the text has no reference. The attributes are now left out, also an attribute in quotes with `>` in it; a `[[` in the text of a page, also right after such a picture or in a caption, is a fault as before.
+
 ## [0.2.54] - 2026-12-28
 
 A term in bold inside a concept reference, as `[[derandomization|**Derandomization**]]`, prints as a link on the site, in the PDF and in the EPUB, and `mhb check` finds a `[[...]]` that prints as written: C003 for an id that is not valid, as `[[nilpotent group]]`, and a fault of the reader for a reference left on a page. `mhb pack` writes the handbook as one file for learn3. Only the books of D14, T3 and G12 (English and Vietnamese) get a new key; no figure is drawn again. The dry runs of the reader in `mhb check` run once again.

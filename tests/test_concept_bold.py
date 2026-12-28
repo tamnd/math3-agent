@@ -117,6 +117,32 @@ def test_the_reader_finds_a_reference_that_prints_as_written():
                                                                        "content/A15/02-b/01-c.md"]
 
 
+# The alt of the picture f6-mnd-laws of F6 (figs/F6/f6-mnd-laws.py of v0.1.72): lists of lists, with [[
+F6_ALT = ("Left: [a, b] at the left and at the right, with [[a, b]] above and [[a], [b]] below; eta_T and T(eta) go "
+          "out of the left copy and mu comes into the right copy. Right: a square from [[[a], [b]], [[a, b]]] to "
+          "[a, b, a, b], through [[a, b], [a, b]] along T(mu) and through [[a], [b], [a, b]] along mu_T.")
+
+
+def test_the_alt_of_a_picture_is_no_reference():
+    """mhb 0.2.54 read the attributes of the tags too: the alt of f6-mnd-laws gave P001 at the file in F6, with no
+    reference in the text of the page. A title of a link, in quotes of either kind, is no text either."""
+    src = "content/F6-category-theory/08-monads/02-mnd-definition.md"
+    fig = part(f'<figure id="fig:mnd-laws">\n<img src="../figs/F6/f6-mnd-laws.svg" data-fig="f6-mnd-laws" '
+               f'alt="{F6_ALT}" />\n<figcaption>The unit laws of a monad, on <span class="tex">[a, b]</span>.'
+               '</figcaption>\n</figure>\n'
+               """<p>A <a href="#c-monad" title='[[monad]] > [[x|y]]'>monad</a>.</p>""", src)
+    assert reader.raw_concepts("F6", [fig]) == []
+
+
+def test_a_reference_beside_an_alt_is_still_found():
+    """A [[ in the text of the page is found as before, also right after a picture with [[ in its alt, inside a
+    caption, and in a part with an attribute with > in it."""
+    src = "content/F6-category-theory/08-monads/02-mnd-definition.md"
+    fig = part(f'<figure>\n<img src="f.svg" alt="{F6_ALT}" />[[monad]]\n<figcaption>A [[monad|monads]] and '
+               '<span title="a > b">[[unit law]]</span></figcaption>\n</figure>', src)
+    assert reader.raw_concepts("F6", [fig]) == [f"F6: 3 concept references of {src} print as written, with [[ ]]"]
+
+
 @needs_pandoc
 @pytest.mark.parametrize("lang", ["en", "vi"])
 def test_the_dry_run_of_the_reader_finds_the_references_of_mhb_0_2_53(handbook, lang, monkeypatch, tmp_path):
