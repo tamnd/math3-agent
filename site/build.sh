@@ -33,7 +33,8 @@ fi
 out="$root/public"
 py="${PYTHON:-python3}"
 
-rm -rf "$out"
+# The split of the build before (mhb/shelves.py) goes with it.
+rm -rf "$out" "$root/shelves"
 mkdir -p "$out"
 
 # The shell, without the templates of the builder.
