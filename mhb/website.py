@@ -4,7 +4,9 @@
     mhb site check  [--site DIR]             check DIR/public/, and that the computed parts of shell/ are current
     mhb site gen    [--site DIR] [--check]   write the computed figures and tables into the pages of shell/
     mhb site deploy [--site DIR] [--no-build] [--dry-run]
-                                             build, check, pack (pack.py) and deploy DIR/public/ with wrangler
+                                             build, check, pack (pack.py) and deploy DIR/public/ with wrangler; with
+                                             MHB_SHELVES=1, split it and deploy one site for each shelf (shelves.py)
+    mhb site shelves [--site DIR]            split the built DIR/public/ into the main site and DIR/shelves/<letter>/
     mhb site pages  [--site DIR] [--root HANDBOOK] [--out DIR] [--volume all] [--split auto] [--downloads auto]
                     [--lang all|en]          write the web reader of the handbook into DIR/site/read/ (reader.py), and
                                              of each active language into DIR/site/<folder>/read/
@@ -129,6 +131,26 @@ def deploy(site: str, no_build: bool = False, dry_run: bool = False) -> int:
     """Deploy public/ with wrangler (deploy.sh). With dry_run, wrangler checks the settings and uploads nothing."""
     return run(["bash", tool("deploy.sh"), *(["--no-build"] if no_build else []), *(["--dry-run"] if dry_run else []),
                 site])
+
+
+def split(site: str) -> int:
+    """Split public/ into the main site and the site of each shelf (shelves.py), in a process of its own, so that
+    squeeze.py keeps the pages compressed on the disk of a Mac while it writes them."""
+    return run([sys.executable, tool("squeeze.py"), "--during", site, "--",
+                sys.executable, "-m", "mhb.shelves", "split", site])
+
+
+def deploy_shelves(site: str, dry_run: bool = False) -> int:
+    """`mhb site deploy` with MHB_SHELVES=1: split public/ when it is not split, check, and deploy each site."""
+    from . import publish, shelves
+    os.environ["MHB_PACK"] = "0"                          # a page in a pack needs Worker code
+    if not shelves.load(site)[0] and (rc := split(site)):
+        return rc
+    faults = (shelves.check(site, int(os.environ.get("MHB_ASSET_MAX") or publish.ASSET_MAX))
+              or shelves.deploy(site, dry_run))
+    for f in faults:
+        print(f"mhb: {f}", file=sys.stderr)
+    return 1 if faults else 0
 
 
 HANDBOOK = "https://github.com/tamnd/math3-handbook"
@@ -314,6 +336,8 @@ def add_parser(sub, common) -> None:
     d.add_argument("--site", **site)
     d.add_argument("--no-build", action="store_true", help="deploy public/ as it is")
     d.add_argument("--dry-run", action="store_true", help="let wrangler check the settings, and upload nothing")
+    h = acts.add_parser("shelves", help="split the built public/ into the main site and one site for each shelf")
+    h.add_argument("--site", **site)
     p = acts.add_parser("pages", parents=[common], help="write the web reader of the handbook into site/read/")
     p.add_argument("--site", **site)
     p.add_argument("--out", default="", help="the output folder (default <site>/site/read)")
@@ -352,6 +376,11 @@ def cmd_site(args) -> int:
         return check(site, args.root)
     if args.action == "gen":
         return gen(site, args.check)
+    if args.action == "shelves":
+        return split(site)
     if not args.no_build and (rc := build(site, check=True, root=args.root)):
         return rc
+    from . import shelves
+    if shelves.on():
+        return deploy_shelves(site, args.dry_run)
     return deploy(site, no_build=True, dry_run=args.dry_run)

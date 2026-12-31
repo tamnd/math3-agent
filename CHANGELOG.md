@@ -4,6 +4,19 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.57] - 2026-12-31
+
+With `MHB_SHELVES=1`, the pages inside the books of each shelf go to a site of their own, as https://math3-a.tamnd.com, and the home pages and lists stay at https://math3.tamnd.com, so that each site has its own limit of 20,000 static files. Without the setting the site is built and deployed as before. No book gets a new key and no figure is drawn again.
+
+### Added
+
+- `mhb publish` and `mhb site deploy` with `MHB_SHELVES=1` split the built site into the main site and one static site for each shelf (`mhb/shelves.py`), check it, deploy the shelves first and the main site last. `mhb site shelves` only splits, and prints the pages and files of each site. The old addresses redirect from the main site with status 302 (`MHB_SHELVES_REDIRECT`).
+- `last.json` of `mhb publish` has `sites`, the static files of each site, when the site is split. `assets` is then the number of the largest one.
+
+### Changed
+
+- The script of the 404 page (`site/moved.js`) finds the links of the page by their path, so that it also works on the site of a shelf, where they name the main site. At https://math3.tamnd.com it does the same as before.
+
 ## [0.2.56] - 2026-12-29
 
 A long title of a box breaks into lines in the PDF, and a line past the right margin is a warning of `mhb build`, also for a book taken from the store. `mhb check` gives S004 for a `{#...}` that is no label, the dry run of the reader (P001) finds markup left on a page, and the new warning S019 finds a proof block that ends in a hand-written end mark, which printed two marks. A reference to an equation alone in parentheses prints one pair, "(1.11)", not "((1.11))", and the index of a book in a language other than English takes a long bold term: the Vietnamese books get 686 more entries, and three of them give I002, a warning. `tex/math3.sty` changed, so every book gets a new key and builds again, in English and in Vietnamese; no figure is drawn again. The dry runs of the reader in `mhb check` run once again (`reader.py` changed), and so do the text rules of each file (S019). The tables of `docs/quality.md` of the handbook get the row of S019 with `mhb rules --write docs/quality.md`.
@@ -881,7 +894,9 @@ The figures, the books and their keys do not change: mhb/cover.py and the string
 - The check I003 of the strings of each language, the plural rule of each language, and the fixed words "Symbols" of the index and the landmarks of the EPUB in `strings.yaml`.
 - The test volume Z0 in `testdata/handbook/`, two short chapters on parity and sums of odd numbers that use each form of the format, with tests that it checks clean and builds to a PDF.
 
-[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.56...HEAD
+[Unreleased]: https://github.com/tamnd/math3-agent/compare/v0.2.57...HEAD
+
+[0.2.57]: https://github.com/tamnd/math3-agent/compare/v0.2.56...v0.2.57
 
 [0.2.56]: https://github.com/tamnd/math3-agent/compare/v0.2.55...v0.2.56
 

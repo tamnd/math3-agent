@@ -17,7 +17,8 @@ The steps, each one in the log of the run:
 5. release   with --release: `gh release create` on that exact commit with the files (mhb/release.py).
 6. site      the reader, site/version.json, the build of public/ with each page marked with the build id, and the
              checks of the site: links, anchors, text rules and the Content-Security-Policy (mhb/website.py).
-7. deploy    `npx wrangler@4 deploy`, with the secrets from the environment or $HOME/data/.env.
+7. deploy    `npx wrangler@4 deploy`, with the secrets from the environment or $HOME/data/.env. With MHB_SHELVES=1,
+             first the split into one site for each shelf (mhb/shelves.py), then each shelf, and the main site last.
 8. verify    over HTTPS: /version.json gives the new build id, the home page and some reader pages give 200 and
              carry the build id, the CSP that the server sends allows what the home page loads, and with a release
              each file downloads from releases/download/<tag>/ and releases/latest/download/.
@@ -460,14 +461,15 @@ def relocated_page(public: str) -> tuple[str, str]:
 def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo: str = "", tag: str = "",
            live_only: bool = False, tries: int = 18, wait: float = 5.0, get=None, sleep=time.sleep,
            packed: tuple[str, str] = ("", ""), moved: tuple[str, str] = ("", ""),
-           relocated: tuple[str, str] = ("", "")) -> list[str]:
+           relocated: tuple[str, str] = ("", ""), home: bool = True) -> list[str]:
     """Check the deployed site and the release over HTTPS; print each result and return the problems. Each
     check is tried again for a while, because the edge can give the old version.json or the old copy of a page
     for some seconds after a deploy. With live_only (a dry run) the build id is not compared and nothing waits.
     packed is (URL path, sha) of a page in a pack (packed_page): the Worker must give its bytes, with the CSP.
     moved is (old URL path, new URL path) of a page that moved (moved_page): the old one must give a 301 to the new.
     relocated is the same for an old URL of a section with no rule in _redirects (relocated_page): it must give the
-    404 page with its script (site/moved.js), and /read/moved.json must send it to the new URL."""
+    404 page with its script (site/moved.js), and /read/moved.json must send it to the new URL.
+    home=False is for the site of a shelf (shelves.py), which has no home page: the CSP check takes its first page."""
     from . import csp, stamp
     get = get or http
     problems: list[str] = []
@@ -495,7 +497,8 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
     else:
         problems.append(f"{vurl}: {r.status}, the build is {live.get('build', 'missing')}, not {build}")
 
-    for path in ["/", *pages]:
+    paths = [*(["/"] if home else []), *pages]
+    for path in paths:
         url = base + path
         for i in range(1 if live_only else tries):     # the edge can serve the old page for a while
             r = get(url)
@@ -511,7 +514,7 @@ def verify(base: str, build: str, pages: list[str], assets: list[str] = (), repo
             problems.append(f"{url}: 200, but the page has the build {got or 'none'}")
             continue
         say(f"{url}: 200" + ("" if live_only else ", same build"))
-        if path == "/":
+        if path == paths[0]:
             faults = csp.check_page(r.body, r.headers.get("content-security-policy", ""), url, base)
             problems += faults
             if not faults:
@@ -1000,7 +1003,10 @@ def stamp_pack(public: str, path: str) -> str:
 def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> None:
     """Pack the pages of the reader, deploy public/ of `site_dir` and verify the live site (and the files of the
     release)."""
-    from . import website
+    from . import shelves, website
+    if shelves.on():
+        ship_shelves(args, run, site_dir, ctx, pages)
+        return
     public = os.path.join(site_dir, "public")
     pack = pack_choice(run, worker_requests())
     os.environ["MHB_PACK"] = "1" if pack else "0"            # deploy.sh runs pack.py again, with no change
@@ -1038,6 +1044,53 @@ def ship_step(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> Non
     else:
         extra = f", {len(assets)} release files download" if assets else ""
         run.note("verify", f"{args.url} serves build {ctx['build']}{extra}")
+
+
+def ship_shelves(args, run: Run, site_dir: str, ctx: dict, pages: list[str]) -> None:
+    """ship_step() with MHB_SHELVES=1: split public/ into the main site and one site for each shelf, stop before any
+    upload when shelves.check() finds a fault, deploy and verify each shelf, and then the main site. When a shelf
+    fails, the main site keeps its version, so the next hourly run sees the old build there and does the rest."""
+    from . import shelves, website
+    run.data["pack_day"] = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
+    run.data["pack"] = "off: MHB_SHELVES=1"
+    os.environ["MHB_PACK"] = "0"                          # a page in a pack needs Worker code
+    if website.split(site_dir) != 0:
+        raise Stop(FAULT, "the split of the site into shelves fails (the lines above and the log give the faults)")
+    data, sites = shelves.load(site_dir)
+    public = os.path.join(site_dir, "public")
+    counts = {data["name"]: asset_count(public), **{s.name: asset_count(s.public) for s in sites}}
+    run.data["sites"] = counts
+    run.data["assets"] = max(counts.values())             # hourly.sh reads it: the site nearest to the limit
+    run.note("shelves", f"{len(counts)} sites, {data['pages_before']} pages; files: "
+                        + ", ".join(f"{k} {n}" for k, n in counts.items()))
+    warn = int(os.environ.get("MHB_ASSET_WARN") or ASSET_WARN)
+    run.warnings += [f"the site {k} has {n} static files, over {warn}: Cloudflare Workers Free deploys at most "
+                     f"{ASSET_LIMIT} for each site" for k, n in counts.items() if n > warn]
+    if faults := shelves.check(site_dir, int(os.environ.get("MHB_ASSET_MAX") or ASSET_MAX)):
+        raise Stop(DEPLOY, "nothing deployed: " + "; ".join(faults[:3]))
+
+    def live(shelf_sites) -> list[str]:
+        return [p for s in shelf_sites for p in shelves.verify(s, data)]
+
+    if faults := shelves.deploy(site_dir, args.dry_run, before_main=None if args.no_verify else live):
+        raise Stop(DEPLOY, "; ".join(faults[:3]))
+    run.note("deploy", "wrangler checked the settings of each site, nothing uploaded (dry run)" if args.dry_run
+             else f"deployed to {args.url} and {len(sites)} shelves, {sum(counts.values())} static files")
+    if args.no_verify:
+        run.note("verify", "skipped (--no-verify)")
+        return
+    assets = [os.path.basename(f) for f in ctx["files"]] if args.release and not args.dry_run else []
+    problems = verify(args.url, ctx["build"], [p for p in pages if not shelves.shelf(p)], assets, args.repo, ctx["tag"],
+                      live_only=args.dry_run)
+    if args.dry_run:
+        run.warnings += [f"live site: {p}" for p in problems]
+        run.note("verify", "read the live main site only (dry run)")
+        return
+    problems += shelves.verify_redirects(args.url, sites, data["status"])
+    if problems:
+        raise Stop(VERIFY, f"{len(problems)} problems: " + "; ".join(problems[:3]))
+    run.note("verify", f"{args.url} and {len(sites)} shelves serve build {ctx['build']}"
+                       + (f", {len(assets)} release files download" if assets else ""))
 
 
 def unpack_and_deploy(args, run: Run, site_dir: str, ctx: dict, pages: list[str], assets: list[str],
@@ -1170,6 +1223,7 @@ def remote_steps(args, run: Run) -> None:
             gitsync.fetch_clean(args.site_git, site_dir, st["site"], keep_ignored=False)
         except gitsync.GitError as e:
             raise Stop(SETUP, str(e)) from e
+        shutil.rmtree(os.path.join(site_dir, "shelves"), ignore_errors=True)      # of a run that was killed
         rsync("--delete", f"{host}:{st['public']}/", os.path.join(site_dir, "public") + "/")
         run.note("site", f"public/ of {host} in {site_dir}")
         ctx = {"hb": st["hb"], "tag": st["tag"], "files": st["files"], "build": st["build"]}
@@ -1187,7 +1241,8 @@ def remote_steps(args, run: Run) -> None:
         ship_step(args, run, site_dir, ctx, st["pages"])
     finally:
         # this computer keeps nothing heavy: the server keeps the build cache
-        shutil.rmtree(os.path.join(site_dir, "public"), ignore_errors=True)
+        for d in ("public", "shelves"):
+            shutil.rmtree(os.path.join(site_dir, d), ignore_errors=True)
 
 
 def cmd_publish(args) -> int:
@@ -1263,11 +1318,12 @@ def cmd_publish(args) -> int:
 def prune_outputs(state: str, deployed: bool) -> int:
     """After a run on the computer that ships: remove the outputs that no later run reads. The books in
     handbook/.cache/release/ are copies of the books store (a run builds them again from it, and a run that resumes
-    a release takes them from GitHub). After a deploy, the site in site/public/ and site/site/ is live, and the next
-    fetch of the site clone removes it anyway. A failed run keeps the site, to look at. Give back the bytes freed."""
+    a release takes them from GitHub). After a deploy, the site in site/public/, site/shelves/ and site/site/ is live,
+    and the next fetch of the site clone removes it anyway. A failed run keeps the site, to look at. Give back the
+    bytes freed."""
     folders = [os.path.join(state, "handbook", ".cache", "release")]
     if deployed:
-        folders += [os.path.join(state, "site", "public"), os.path.join(state, "site", "site")]
+        folders += [os.path.join(state, "site", d) for d in ("public", "site", "shelves")]
     freed = 0
     for d in folders:
         if not os.path.isdir(d):

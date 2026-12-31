@@ -11,6 +11,8 @@
 // - The old page of the notes or the summary of a chapter goes to its place on the chapter page (the rules of
 //   _redirects take only the URL with the slash).
 // - Another path in a volume gets a link to the first page of the volume, in the language of the path.
+// On the site of a shelf (MHB_SHELVES=1, mhb/shelves.py) the links of 404.html name the host of the home page, so the
+// script finds them by their path, and a changed link keeps its host.
 (function () {
   "use strict";
   var WORDS = {
@@ -35,17 +37,21 @@
     location.replace(read + (at < 0 ? to : to.slice(0, at)) + location.search + hash);
   }
 
+  function link(main, path) {
+    return Array.prototype.find.call(main.querySelectorAll("a[href]"), function (a) { return a.pathname === path; });
+  }
+
   function lost() {          // the text of the language of the path, and a link to the volume
     var w = WORDS[lang] || WORDS.en, main = document.getElementById("main");
     if (!main) return;
     if (lang && WORDS[lang]) {          // the page is in English: the text of the language of the path
       document.documentElement.lang = lang;
       var h = main.querySelector("h1"), why = main.querySelector(".lede");
-      var home = main.querySelector('a[href="/"]'), map = main.querySelector('a[href="/map/"]');
+      var home = link(main, "/"), map = link(main, "/map/");
       if (h) h.textContent = w.lost;
       if (why) why.textContent = w.why;
       if (home) {
-        home.href = "/" + lang + "/";
+        home.href = home.origin + "/" + lang + "/";
         home.textContent = w.home;
       }
       if (map) map.textContent = w.map;
