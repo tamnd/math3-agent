@@ -317,6 +317,25 @@ Last, the run fetches https://math3.tamnd.com/version.json until it gives the ne
 
 Only one publish runs at a time. The lock is `~/.cache/mhb/publish/lock`; a run breaks a lock that is older than 2 hours, or whose process on this host has ended, and says so. The folder (`$MHB_PUBLISH_DIR`, else `$XDG_CACHE_HOME/mhb/publish`) also keeps the clones, a log for each run in `logs/`, `last.json` with the summary of the last run and `history.jsonl` with a line for each run. The log and the terminal show the same text, and each secret and each string that looks like a token is replaced by `[redacted]`.
 
+#### One site for each shelf
+
+Cloudflare Workers Free takes at most 20,000 static files in one site. With `MHB_SHELVES=1`, `mhb publish` and `mhb site deploy` split the built and checked site just before the deploy (`mhb/shelves.py`): the pages inside the books of shelf A go to https://math3-a.tamnd.com, those of shelf G to https://math3-g.tamnd.com, and so on, each one a site with its own limit. The home pages, `/read/`, the map, the notation, the tales and the other top pages stay at https://math3.tamnd.com. Without the setting nothing is split, and the site is one Worker as before.
+
+```sh
+export MHB_SHELVES=1
+mhb site shelves --site ../math3           # split the built ../math3/public/ and print the numbers of each site
+mhb site deploy --site ../math3 --dry-run  # build, check, split, and let wrangler check each site
+```
+
+- The letters come from the volumes in `public/`. The tool writes the settings of each shelf (`shelves/<letter>/wrangler.jsonc`) from those of the main site: `math3-a` with the custom domain `math3-a.tamnd.com`. The first deploy of a shelf makes its DNS record and its certificate.
+- The paths stay as they are. The files are moved, not copied, and a link to a page of another host becomes absolute, also the canonical, `hreflang` and `og:url` addresses. A page loads its scripts, style sheets and pictures from its own host, as the Content-Security-Policy asks: each shelf has the shared files, and the main site keeps the pictures of volumes on its pages below `/books/`.
+- `_redirects` of the main site sends each old address of a page to its shelf, with status 302, so the split can be taken back. `MHB_SHELVES_REDIRECT=301` makes the redirects permanent; a browser keeps those. The rules inside a shelf (joined sections, `notes/`, `summary/`) stay 301. No request runs Worker code, so there are no packs (`MHB_PACK=0`).
+- The split stops the run when a link that had its page has none, when a file is lost, when a rule takes the address of a file, or when the policy of a host blocks what a page loads. Before any upload, the run also stops when a shelf has no settings, when a site has more than `MHB_ASSET_MAX` files, or when the number of pages is not the one before the split.
+- The shelves go first. The run waits until each one serves the new build (up to 10 minutes, for a new certificate), checks its pages, and then deploys the main site. When a shelf fails, the main site keeps its version, and the next hourly run does the rest without a new release.
+- `last.json` has the files of each site in `sites`, and in `assets` those of the largest one.
+- To go back, unset `MHB_SHELVES` and publish again: the main site then has each page at its old address. Keep the sites of the shelves for the links that people saved.
+- A browser keeps the choice of the dark theme for each host, so a reader makes it once on each shelf.
+
 #### The caches of a release
 
 A release builds only what changed since the last run, so a patch release after some merges takes minutes. Each output has a key, a hash of all its inputs, and a run reuses an output whose key did not change:
@@ -391,6 +410,7 @@ The default is no `--remote`: the books build on the Mac. A measure on 2026-12-1
 | `filters/site.lua` | The pandoc filter from the Markdown of a volume to the HTML of the web reader |
 | `web/book.css` | The style of the EPUB |
 | `mhb/publish.py`, `mhb/gitsync.py`, `mhb/csp.py`, `mhb/stamp.py` | `mhb publish`: the lock, the log, the clones, the check of the CSP, the build stamp and the checks after a deploy |
+| `mhb/shelves.py` | One static site for each shelf of the library (`MHB_SHELVES=1`): the split of the built site, its checks and the order of the deploy |
 | `mhb/learnpack.py` | `mhb pack`: the pack of the handbook for learn3 |
 | `site/` | The tools of the website: `build.sh`, `deploy.sh`, `publish.sh` (`mhb publish` from any folder, run from a copy of the committed files so that a move of the checkout during a publish does not mix two versions), `gen.py` (the computed figures of the home page), `home.py` (the written chapters on the home page), `tex.mjs` (KaTeX at build time), `fingerprint.py` (the hash of each style sheet and script in its links), `check_site.py`, and the package files of KaTeX |
 | `tests/` | The tests, run with pytest |
