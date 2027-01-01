@@ -5,7 +5,8 @@ It fails on:
   - a local link, image, style sheet or font that does not resolve;
   - a link to a style sheet or a script without the hash of its file
     (?v=..., set by fingerprint.py at the build);
-  - an em dash or an en dash in the text of a page;
+  - an em dash or an en dash in the text of a page (the pages of the old works, classics/read/ and
+    <lang>/classics/read/, keep the dashes of their source);
   - a word of the banned list of `mhb check` (W002; with --handbook DIR or
     $MHB_ROOT, style/banned.yaml of the handbook), on the pages of the site
     (the pages of the reader, read/ and <lang>/read/, come from the handbook,
@@ -157,6 +158,12 @@ def reader_page(rel: Path) -> bool:
     return bool(parts) and (parts[0] == "read" or len(parts) > 1 and parts[1] == "read")
 
 
+def old_text(rel: Path) -> bool:
+    """A page with the text of an old work (classics/read/... or <lang>/classics/read/...): the dashes and the words
+    are those of the author."""
+    return ("classics", "read") in (rel.parts[:2], rel.parts[1:3])
+
+
 BUILD_META = re.compile(rb'<meta name="math3-build" content="[^"]*">')
 VOLATILE = re.compile(rb'<meta name="math3-build" content="[^"]*">|\?v=[0-9a-f]{6,}')
 
@@ -184,9 +191,9 @@ def read_page(rel: Path, html: str, banned) -> dict:
     if re.search(r"\$[^$\s]", " ".join(p.prose)):
         out.append("a dollar sign of TeX in the text")
     for ch, name in DASHES.items():
-        if ch in text:
+        if ch in text and not old_text(rel):
             out.append(f"{name} in the text")
-    for rx, word in [] if reader_page(rel) else banned:
+    for rx, word in [] if reader_page(rel) or old_text(rel) else banned:
         if rx.search(text):
             out.append(f"banned word '{word}'")
     return {"faults": out, "ids": sorted(p.ids), "refs": list(p.refs), "links": fingerprint.links(html)}
