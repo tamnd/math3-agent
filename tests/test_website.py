@@ -350,3 +350,14 @@ def test_the_build_of_a_publish_moves_the_generated_pages(tmp_path):
     assert "the shell" in (site / "public" / "index.html").read_text()
     assert (site / "site" / "index.html").exists()
     assert not (site / "public" / ".gitkeep").exists()
+
+
+def test_the_check_keeps_the_dashes_of_old_texts(tmp_path):
+    """The page of an old work has the dashes of its author, in each language. Other pages may have none."""
+    page = '<!doctype html><html lang="en"><head><title>A</title></head><body><main>a \u2014 b</main></body></html>'
+    for name in ("classics/read/x/orig/01", "vi/classics/read/x/orig/01", "classics"):
+        (tmp_path / name).mkdir(parents=True, exist_ok=True)
+        (tmp_path / name / "index.html").write_text(page, encoding="utf-8")
+    run = subprocess.run([sys.executable, website.tool("check_site.py"), str(tmp_path)], capture_output=True, text=True)
+    assert run.returncode == 1
+    assert run.stdout.splitlines()[:1] == ["classics/index.html: em dash in the text"] and "1 faults" in run.stdout

@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- The check of the site accepts the dashes and the words of the old works on the pages `classics/read/` and `<lang>/classics/read/`, which math3 takes from math3-classics.
+
 ## [0.2.57] - 2026-12-31
 
 With `MHB_SHELVES=1`, the pages inside the books of each shelf go to a site of their own, as https://math3-a.tamnd.com, and the home pages and lists stay at https://math3.tamnd.com, so that each site has its own limit of 20,000 static files. Without the setting the site is built and deployed as before. No book gets a new key and no figure is drawn again.
