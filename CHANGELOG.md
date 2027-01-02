@@ -4,6 +4,10 @@ All notable changes to math3-agent are in this file. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.58] - 2027-01-03
+
+The site check takes the texts of the Classics tab as they are. No book gets a new key and no figure is drawn again.
+
 ### Changed
 
 - The check of the site accepts the dashes and the words of the old works on the pages `classics/read/` and `<lang>/classics/read/`, which math3 takes from math3-classics.
